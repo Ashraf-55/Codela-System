@@ -2,10 +2,12 @@ import { applyBasisPoints } from '@codela/shared';
 import { latinDigits, minutesUntilLocal, type EntityDef, type HookCtx, type ProductDef, type RecordRow } from '../framework';
 import { enqueue } from '../../outbox';
 import { notifyTenant } from '../../notify';
+import { MEDICAL_EXT_ENTITIES, checkCase } from './medical-ext';
 
 const hm = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const INACTIVE_APPT = ['cancelled', 'no_show'];
-const APPT_NEXT: Record<string, string[]> = { scheduled: ['confirmed', 'completed', 'cancelled', 'no_show'], confirmed: ['completed', 'cancelled', 'no_show'], completed: [], cancelled: [], no_show: [] };
+// booked -> confirmed -> arrived (reception) -> in_progress (doctor) -> completed. Direct jumps to completed stay allowed so existing flows keep working.
+const APPT_NEXT: Record<string, string[]> = { scheduled: ['confirmed', 'arrived', 'completed', 'cancelled', 'no_show'], confirmed: ['arrived', 'completed', 'cancelled', 'no_show'], arrived: ['in_progress', 'cancelled'], in_progress: ['completed'], completed: [], cancelled: [], no_show: [] };
 
 const specialty: EntityDef = { key: 'specialty', module: 'specialties', labelEn: 'Specialty', labelAr: 'تخصص', titleField: 'name', searchFields: ['name'],
   fields: { name: { type: 'string', required: true, unique: true }, description: { type: 'text' } }, public: { fields: ['name', 'description'] } };
@@ -38,7 +40,8 @@ const article: EntityDef = { key: 'article', module: 'articles', labelEn: 'Artic
 const patient: EntityDef = { key: 'patient', module: 'patients', labelEn: 'Patient', labelAr: 'مريض', titleField: 'name', subtitleField: '$code', autoCode: 'PT-',
   searchFields: ['name', 'phone', 'email'], filterable: ['gender'], defaultSort: { field: 'createdAt', dir: 'desc' },
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, birthDate: { type: 'date' }, gender: { type: 'enum', values: ['male', 'female'] },
-    nationalId: { type: 'string', max: 30, sensitive: true }, address: { type: 'string' }, notes: { type: 'text' } } };
+    nationalId: { type: 'string', max: 30, sensitive: true }, address: { type: 'string' }, notes: { type: 'text' },
+    insuranceCompanyId: { type: 'ref', entity: 'insuranceCompany' }, policyNo: { type: 'string', max: 40 } } };
 
 function checkAppointment(ctx: HookCtx, data: Record<string, unknown>, existing?: { id: string; data: Record<string, unknown> }) {
   const status = String(data.status ?? 'scheduled');
@@ -46,10 +49,15 @@ function checkAppointment(ctx: HookCtx, data: Record<string, unknown>, existing?
     ctx.fail(409, 'INVALID_TRANSITION', `Cannot change appointment from ${existing.data.status} to ${status}`);
   if (INACTIVE_APPT.includes(status) || status === 'completed') return;
   const start = hm(String(data.startTime)); const end = start + Number(data.durationMin ?? 30);
+  // A group appointment type (capacity > 1) lets several patients share ONE slot (same start time, same type) up to its capacity; anything else that overlaps is still a clash.
+  const gt = data.appointmentTypeId ? ctx.get(String(data.appointmentTypeId)) : undefined; const capacity = gt?.entityType === 'appointmentType' ? Number(gt.data.groupCapacity ?? 1) : 1;
+  let members = 0;
   for (const o of ctx.find('appointment', { doctorId: data.doctorId, date: data.date })) {
     if (o.id === existing?.id || INACTIVE_APPT.includes(String(o.data.status))) continue;
     const os = hm(String(o.data.startTime)), oe = os + Number(o.data.durationMin ?? 30);
-    if (start < oe && os < end) ctx.fail(409, 'SLOT_TAKEN', 'The doctor already has an appointment in this time slot');
+    if (!(start < oe && os < end)) continue;
+    if (capacity > 1 && o.data.appointmentTypeId === data.appointmentTypeId && os === start && ++members < capacity) continue;
+    ctx.fail(409, 'SLOT_TAKEN', 'The doctor already has an appointment in this time slot');
   }
   const sched = ctx.find('doctorSchedule', { doctorId: data.doctorId });
   if (sched.length) {
@@ -59,18 +67,36 @@ function checkAppointment(ctx: HookCtx, data: Record<string, unknown>, existing?
   }
 }
 const appointment: EntityDef = { key: 'appointment', module: 'appointments', labelEn: 'Appointment', labelAr: 'موعد', titleField: '$code', subtitleField: 'date', autoCode: 'AP-',
-  searchFields: ['date'], filterable: ['status', 'doctorId', 'patientId', 'date'], defaultSort: { field: 'date', dir: 'desc' },
+  searchFields: ['date'], filterable: ['status', 'doctorId', 'patientId', 'date', 'caseId', 'appointmentTypeId'], defaultSort: { field: 'date', dir: 'desc' },
   fields: { patientId: { type: 'ref', entity: 'patient', required: true }, doctorId: { type: 'ref', entity: 'doctor', required: true }, serviceId: { type: 'ref', entity: 'service' }, branchId: { type: 'ref', entity: 'branch' },
+    appointmentTypeId: { type: 'ref', entity: 'appointmentType' }, caseId: { type: 'ref', entity: 'treatmentCase' },
     date: { type: 'date', required: true }, startTime: { type: 'time', required: true }, durationMin: { type: 'int', min: 5, max: 480, default: 30 },
-    status: { type: 'enum', values: ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'], default: 'scheduled' }, notes: { type: 'text' } },
-  beforeSave: (ctx, { action, data, existing }) => { checkAppointment(ctx, { status: 'scheduled', ...data }, action === 'update' ? existing : undefined); },
+    status: { type: 'enum', values: ['scheduled', 'confirmed', 'arrived', 'in_progress', 'completed', 'cancelled', 'no_show'], default: 'scheduled' }, notes: { type: 'text' },
+    arrivedAt: { type: 'datetime', readonly: true }, startedAt: { type: 'datetime', readonly: true } },
+  beforeSave: (ctx, { action, data, existing }) => {
+    let d: Record<string, unknown> = { ...data }; const prev = action === 'update' ? existing : undefined;
+    checkCase(ctx, d, prev);
+    // an appointment type fills in the length and the service when it is chosen (or changed); the doctor can still edit the length afterwards
+    if (d.appointmentTypeId && (!prev || prev.data.appointmentTypeId !== d.appointmentTypeId)) {
+      const t = ctx.get(String(d.appointmentTypeId));
+      if (!t || t.entityType !== 'appointmentType' || t.data.active === false) ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown appointment type');
+      d = { ...d, durationMin: Number(t!.data.durationMin ?? d.durationMin ?? 30), ...(!d.serviceId && t!.data.serviceId ? { serviceId: t!.data.serviceId } : {}) };
+    }
+    checkAppointment(ctx, { status: 'scheduled', ...d }, prev);
+    const st = String(d.status ?? 'scheduled'); const stamp: Record<string, unknown> = {};
+    if (action === 'create' && st === 'in_progress') ctx.fail(409, 'INVALID_TRANSITION', 'A new appointment cannot start as in progress');
+    if (st === 'arrived' && prev?.data.status !== 'arrived') stamp.arrivedAt = ctx.now.toISOString(); // walk-ins may be created already arrived
+    if (st === 'in_progress' && prev?.data.status !== 'in_progress') stamp.startedAt = ctx.now.toISOString();
+    return { ...d, ...stamp };
+  },
   // Patient e-mail when an appointment becomes confirmed (queued in the outbox; delivered by the outbox worker; "no_provider" if e-mail is not configured).
   afterSave: (ctx, { record, previous }) => {
     // Visit finished -> a DRAFT invoice is prepared for reception (service price, else the doctor's consultation fee). Never duplicated; skipped when there is no price.
     if (record.data.status === 'completed' && previous && previous.data.status !== 'completed' && !ctx.find('invoice', { appointmentId: record.id }).length) {
       const svc = record.data.serviceId ? ctx.get(String(record.data.serviceId)) : undefined; const doc = ctx.get(String(record.data.doctorId));
-      const price = Number(svc?.data.price ?? doc?.data.consultationFee ?? 0);
-      if (price > 0) ctx.createFull('invoice', { patientId: record.data.patientId, appointmentId: record.id, lines: [{ desc: String(svc?.data.name ?? `Consultation — ${doc?.data.name ?? ''}`).trim(), qty: 1, unitPrice: price }] });
+      const type = record.data.appointmentTypeId ? ctx.get(String(record.data.appointmentTypeId)) : undefined;
+      const price = Number(type?.data.price ?? svc?.data.price ?? doc?.data.consultationFee ?? 0);
+      if (price > 0) ctx.createFull('invoice', { patientId: record.data.patientId, appointmentId: record.id, ...(record.data.caseId ? { caseId: record.data.caseId } : {}), lines: [{ desc: String(svc?.data.name ?? type?.data.name ?? `Consultation — ${doc?.data.name ?? ''}`).trim(), qty: 1, unitPrice: price }] });
     }
     if (record.data.status !== 'confirmed' || previous?.data.status === 'confirmed') return;
     const patient = ctx.get(String(record.data.patientId)); const email = patient?.data.email; if (typeof email !== 'string' || !email) return;
@@ -109,9 +135,17 @@ const apptOf = (ctx: HookCtx, code: unknown, phone: unknown) => {
 
 const sensitiveBase = { sensitive: true as const };
 const medicalRecord: EntityDef = { key: 'medicalRecord', module: 'records', labelEn: 'Medical record', labelAr: 'سجل طبي', titleField: 'complaint', subtitleField: '$code', autoCode: 'MR-', ...sensitiveBase,
-  searchFields: ['complaint', 'diagnosis'], filterable: ['patientId', 'doctorId', 'visitDate'], defaultSort: { field: 'visitDate', dir: 'desc' },
+  searchFields: ['complaint', 'diagnosis'], filterable: ['patientId', 'doctorId', 'visitDate', 'caseId', 'status'], defaultSort: { field: 'visitDate', dir: 'desc' },
   fields: { patientId: { type: 'ref', entity: 'patient', required: true }, doctorId: { type: 'ref', entity: 'doctor', required: true }, appointmentId: { type: 'ref', entity: 'appointment' },
-    visitDate: { type: 'date', required: true }, complaint: { type: 'text', required: true }, diagnosis: { type: 'text' }, treatment: { type: 'text' }, notes: { type: 'text' } } };
+    visitDate: { type: 'date', required: true }, complaint: { type: 'text', required: true }, diagnosis: { type: 'text' }, treatment: { type: 'text' }, notes: { type: 'text' },
+    status: { type: 'enum', values: ['draft', 'final'], default: 'draft' }, templateId: { type: 'ref', entity: 'noteTemplate' }, caseId: { type: 'ref', entity: 'treatmentCase' },
+    sections: { type: 'lines', max: 30, fields: { title: { type: 'string', required: true, max: 80 }, text: { type: 'text', max: 4000 } } } },
+  immutableWhen: { field: 'status', values: ['final'] }, // a saved draft can be edited; a finalised note is locked
+  beforeSave: (ctx, { action, data, existing }) => {
+    checkCase(ctx, data, action === 'update' ? existing : undefined);
+    const a = data.appointmentId ? ctx.get(String(data.appointmentId)) : undefined;
+    if (a && a.data.patientId !== data.patientId) ctx.fail(409, 'APPOINTMENT_PATIENT_MISMATCH', 'This appointment belongs to another patient');
+  } };
 const medicalHistory: EntityDef = { key: 'medicalHistory', module: 'records', labelEn: 'Medical history', labelAr: 'تاريخ مرضي', titleField: 'description', ...sensitiveBase,
   searchFields: ['description'], filterable: ['patientId', 'type'],
   fields: { patientId: { type: 'ref', entity: 'patient', required: true }, type: { type: 'enum', values: ['allergy', 'chronic', 'surgery', 'medication', 'family'], required: true }, description: { type: 'text', required: true }, since: { type: 'date' } } };
@@ -178,7 +212,7 @@ const dispense: EntityDef = { key: 'dispense', module: 'dispensing', labelEn: 'D
 /* ---- Radiology: request -> scheduled -> performed -> reported (a report is required) ---- */
 const IMG_NEXT: Record<string, string[]> = { requested: ['scheduled', 'performed'], scheduled: ['performed'], performed: ['reported'], reported: [] };
 const imagingRequest: EntityDef = { key: 'imagingRequest', module: 'imaging', labelEn: 'Imaging request', labelAr: 'طلب أشعة', titleField: 'bodyPart', subtitleField: '$code', autoCode: 'RAD-', ...sensitiveBase, searchFields: ['bodyPart'], filterable: ['patientId', 'status', 'modality'],
-  fields: { patientId: { type: 'ref', entity: 'patient', required: true }, doctorId: { type: 'ref', entity: 'doctor', required: true }, modality: { type: 'enum', values: ['xray', 'ct', 'mri', 'ultrasound', 'other'], required: true }, bodyPart: { type: 'string', required: true },
+  fields: { patientId: { type: 'ref', entity: 'patient', required: true }, doctorId: { type: 'ref', entity: 'doctor', required: true }, modality: { type: 'enum', values: ['xray', 'ct', 'mri', 'ultrasound', 'panoramic', 'periapical', 'other'], required: true }, bodyPart: { type: 'string', required: true }, tooth: { type: 'string', max: 2 },
     status: { type: 'enum', values: ['requested', 'scheduled', 'performed', 'reported'], default: 'requested' }, scheduledAt: { type: 'datetime' }, reportText: { type: 'text' }, reportedAt: { type: 'datetime', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
     const st = String(data.status ?? 'requested');
@@ -190,14 +224,14 @@ const imagingRequest: EntityDef = { key: 'imagingRequest', module: 'imaging', la
   } };
 
 const invoice: EntityDef = { key: 'invoice', module: 'invoices', labelEn: 'Invoice', labelAr: 'فاتورة', titleField: '$code', subtitleField: 'status', autoCode: 'INV-',
-  filterable: ['status', 'patientId'], immutableWhen: { field: 'status', values: ['paid', 'cancelled'] }, noDelete: true,
-  fields: { patientId: { type: 'ref', entity: 'patient', required: true }, appointmentId: { type: 'ref', entity: 'appointment' },
+  filterable: ['status', 'patientId', 'appointmentId', 'dentalPlanId'], immutableWhen: { field: 'status', values: ['paid', 'cancelled'] }, noDelete: true,
+  fields: { patientId: { type: 'ref', entity: 'patient', required: true }, appointmentId: { type: 'ref', entity: 'appointment' }, caseId: { type: 'ref', entity: 'treatmentCase' }, dentalPlanId: { type: 'ref', entity: 'dentalPlan' },
     lines: { type: 'lines', required: true, max: 100, fields: { desc: { type: 'string', required: true }, qty: { type: 'int', min: 1, default: 1 }, unitPrice: { type: 'money', required: true } } },
     discount: { type: 'money', default: 0 }, taxBp: { type: 'int', min: 0, max: 10000, default: 0 }, notes: { type: 'text' },
     status: { type: 'enum', values: ['draft', 'issued', 'partially_paid', 'paid', 'cancelled'], default: 'draft' },
     subtotal: { type: 'money', readonly: true }, tax: { type: 'money', readonly: true }, total: { type: 'money', readonly: true }, paidAmount: { type: 'money', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
-    if (action === 'create') return { ...computeInvoice(ctx, { ...data, status: 'draft' }), status: 'draft', paidAmount: 0 };
+    if (action === 'create') { checkCase(ctx, data); return { ...computeInvoice(ctx, { ...data, status: 'draft' }), status: 'draft', paidAmount: 0 }; }
     const prev = String(existing!.data.status); const next = String(data.status);
     if (prev !== 'draft') { // issued / partially paid: only cancellation (when nothing was paid) is allowed
       const changed = Object.keys(data).filter((k) => JSON.stringify(data[k]) !== JSON.stringify(existing!.data[k]));
@@ -228,7 +262,7 @@ const appointmentRequest: EntityDef = { key: 'appointmentRequest', module: 'appo
 
 export const medical: ProductDef = {
   slug: 'medical',
-  entities: [specialty, branch, doctor, doctorSchedule, service, patient, appointment, medicalRecord, medicalHistory, prescription, labTest, labRequest, imagingRequest, medication, medicationMovement, dispense, invoice, payment, faq, article, inquiry, appointmentRequest],
+  entities: [specialty, branch, doctor, doctorSchedule, service, patient, appointment, medicalRecord, medicalHistory, prescription, labTest, labRequest, imagingRequest, medication, medicationMovement, dispense, invoice, payment, faq, article, inquiry, appointmentRequest, ...MEDICAL_EXT_ENTITIES],
   kpis: [
     { key: 'pharmacySalesMonth', labelEn: 'Pharmacy sales (month)', labelAr: 'مبيعات الصيدلية (الشهر)', entity: 'dispense', agg: 'sum', field: 'total', where: { status: 'dispensed' }, period: 'month', dateField: 'at', money: true },
     { key: 'openImaging', labelEn: 'Open imaging requests', labelAr: 'طلبات أشعة مفتوحة', entity: 'imagingRequest', agg: 'count', where: { status: ['requested', 'scheduled', 'performed'] } },
@@ -237,11 +271,26 @@ export const medical: ProductDef = {
     { key: 'appointmentsToday', labelEn: 'Appointments today', labelAr: 'مواعيد اليوم', entity: 'appointment', agg: 'count', period: 'today', dateField: 'date' },
     { key: 'revenueMonth', labelEn: 'Revenue this month', labelAr: 'إيراد الشهر', entity: 'payment', agg: 'sum', field: 'amount', period: 'month', dateField: 'paidAt', money: true },
     { key: 'outstanding', labelEn: 'Outstanding invoices', labelAr: 'فواتير مستحقة', entity: 'invoice', agg: 'sum', field: 'total', minusField: 'paidAmount', where: { status: ['issued', 'partially_paid'] }, money: true },
+    { key: 'waitingNow', labelEn: 'Waiting now', labelAr: 'في الانتظار الآن', entity: 'appointment', agg: 'count', where: { status: 'arrived' }, period: 'today', dateField: 'date' },
+    { key: 'visitsMonth', labelEn: 'Visits this month', labelAr: 'زيارات الشهر', entity: 'appointment', agg: 'count', where: { status: 'completed' }, period: 'month', dateField: 'date' },
+    { key: 'appointmentsMonth', labelEn: 'Appointments this month', labelAr: 'مواعيد الشهر', entity: 'appointment', agg: 'count', period: 'month', dateField: 'date' },
+    { key: 'noShowMonth', labelEn: 'No-shows this month', labelAr: 'غياب الشهر', entity: 'appointment', agg: 'count', where: { status: 'no_show' }, period: 'month', dateField: 'date' },
+    { key: 'cancelledMonth', labelEn: 'Cancelled this month', labelAr: 'ملغيات الشهر', entity: 'appointment', agg: 'count', where: { status: 'cancelled' }, period: 'month', dateField: 'date' },
+    { key: 'openCases', labelEn: 'Open cases', labelAr: 'حالات علاجية مفتوحة', entity: 'treatmentCase', agg: 'count', where: { status: 'open' } },
+    { key: 'openClaims', labelEn: 'Open insurance claims', labelAr: 'مطالبات تأمين مفتوحة', entity: 'insuranceClaim', agg: 'count', where: { status: ['pending', 'approved'] } },
   ],
   reports: [
     { key: 'appointmentsByStatus', labelEn: 'Appointments by status', labelAr: 'المواعيد حسب الحالة', entity: 'appointment', groupBy: 'status', agg: 'count' },
     { key: 'invoicesByStatus', labelEn: 'Invoices by status', labelAr: 'الفواتير حسب الحالة', entity: 'invoice', groupBy: 'status', agg: 'count' },
     { key: 'revenueByMethod', labelEn: 'Revenue by payment method', labelAr: 'الإيراد حسب طريقة الدفع', entity: 'payment', groupBy: 'method', agg: 'sum', field: 'amount' },
+    { key: 'visitsByDoctor', labelEn: 'Completed visits by doctor', labelAr: 'الزيارات المكتملة حسب الطبيب', entity: 'appointment', groupBy: 'doctorId', agg: 'count', where: { status: 'completed' } },
+    { key: 'cancelledByDoctor', labelEn: 'Cancelled appointments by doctor', labelAr: 'الملغيات حسب الطبيب', entity: 'appointment', groupBy: 'doctorId', agg: 'count', where: { status: 'cancelled' } },
+    { key: 'noShowByDoctor', labelEn: 'No-shows by doctor', labelAr: 'الغياب حسب الطبيب', entity: 'appointment', groupBy: 'doctorId', agg: 'count', where: { status: 'no_show' } },
+    { key: 'appointmentsByType', labelEn: 'Appointments by type', labelAr: 'المواعيد حسب النوع', entity: 'appointment', groupBy: 'appointmentTypeId', agg: 'count' },
+    { key: 'casesByStatus', labelEn: 'Cases by status', labelAr: 'الحالات العلاجية حسب الحالة', entity: 'treatmentCase', groupBy: 'status', agg: 'count' },
+    { key: 'claimsByStatus', labelEn: 'Insurance claims by status', labelAr: 'مطالبات التأمين حسب الحالة', entity: 'insuranceClaim', groupBy: 'status', agg: 'count' },
+    { key: 'dentalPlansByStatus', labelEn: 'Dental plans by status', labelAr: 'خطط الأسنان حسب الحالة', entity: 'dentalPlan', groupBy: 'status', agg: 'count' },
+    { key: 'dentalLabByStatus', labelEn: 'Dental lab orders by status', labelAr: 'طلبات معمل الأسنان حسب الحالة', entity: 'dentalLabOrder', groupBy: 'status', agg: 'count' },
   ],
   publicForms: [
     { key: 'inquiry', entity: 'inquiry', fields: ['name', 'phone', 'email', 'message'] },
@@ -292,6 +341,16 @@ export const medical: ProductDef = {
     pharmacist: { labelEn: 'Pharmacist', labelAr: 'صيدلي', modules: { medications: ['read', 'create', 'update'], pharmacyStock: ['read', 'create'], dispensing: ['read', 'create', 'update'], prescriptions: ['read'], patients: ['read'] } },
     lab_technician: { labelEn: 'Laboratory technician', labelAr: 'فني معمل', modules: { labs: ['read', 'update'], labTests: ['read', 'create', 'update'], patients: ['read'] } },
     radiology_technician: { labelEn: 'Radiology technician', labelAr: 'فني أشعة', modules: { imaging: ['read', 'update'], patients: ['read'] } },
+    // Phase 1: clinical and front-desk roles. The doctor has no invoices / payments / reports, so clinic income is never shown to them;
+    // the receptionist has no medical records, so diagnoses cannot be read or edited from the front desk.
+    doctor: { labelEn: 'Doctor', labelAr: 'طبيب', modules: { patients: ['read', 'update'], appointments: ['read', 'update'], records: ['read', 'create', 'update'], prescriptions: ['read', 'create', 'update'], labs: ['read', 'create'], labTests: ['read'], imaging: ['read', 'create'],
+      cases: ['read', 'create', 'update'], noteTemplates: ['read'], appointmentTypes: ['read'], doctors: ['read'], specialties: ['read'], services: ['read'], schedules: ['read'], medications: ['read'] } },
+    dentist: { labelEn: 'Dentist', labelAr: 'طبيب أسنان', modules: { patients: ['read', 'update'], appointments: ['read', 'update'], records: ['read', 'create', 'update'], prescriptions: ['read', 'create', 'update'], imaging: ['read', 'create'], cases: ['read', 'create', 'update'], noteTemplates: ['read'], appointmentTypes: ['read'],
+      doctors: ['read'], specialties: ['read'], services: ['read'], schedules: ['read'], medications: ['read'], dentalChart: ['read', 'create'], dentalPlans: ['read', 'create', 'update'], dentalLab: ['read', 'create', 'update'] } },
+    receptionist: { labelEn: 'Receptionist', labelAr: 'موظف استقبال', modules: { patients: ['read', 'create', 'update'], appointments: ['read', 'create', 'update'], doctors: ['read'], specialties: ['read'], services: ['read'], schedules: ['read'], appointmentTypes: ['read'], cases: ['read'],
+      invoices: ['read', 'create', 'update'], payments: ['read', 'create'], insurance: ['read'], inquiries: ['read', 'update'], appointmentRequests: ['read', 'update'] } },
+    accountant: { labelEn: 'Accountant', labelAr: 'محاسب', modules: { invoices: ['read', 'create', 'update'], payments: ['read', 'create'], insurance: ['read', 'create', 'update'], insuranceClaims: ['read', 'create', 'update', 'approve'], patients: ['read'], appointments: ['read'], doctors: ['read'], services: ['read'], reports: ['read'] } },
+    assistant: { labelEn: 'Medical assistant', labelAr: 'مساعد طبي', modules: { patients: ['read', 'update'], appointments: ['read', 'update'], records: ['read'], prescriptions: ['read'], labs: ['read'], imaging: ['read'], doctors: ['read'], cases: ['read'] } },
   },
   employeeModules: { patients: ['read', 'create', 'update'], appointments: ['read', 'create', 'update'], doctors: ['read'], specialties: ['read'], services: ['read'], schedules: ['read'],
     invoices: ['read', 'create', 'update'], payments: ['read', 'create'], inquiries: ['read', 'update'], appointmentRequests: ['read', 'update'] },

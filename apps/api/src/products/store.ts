@@ -1,10 +1,18 @@
-import { and, asc, count, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, count, eq, sql, type SQL } from 'drizzle-orm';
 import { auditLogs, records, type Db } from '@codela/db';
 import { HttpError } from '../errors';
-import { indexEntity, normalize, removeFromIndex } from '../search';
+import { ERROR_MESSAGES } from './labels';
+import { assertNotDuplicate, syncParty, unlinkParty } from '../parties';
+import { bumpTenant, tenantVersion } from '../cache';
+import { heavyQuery } from '../heavy';
+import { ftsQuery, indexEntity, normalize, removeFromIndex } from '../search';
 import { validateData, type EntityDef, type FieldDef, type HookCtx, type ProductDef, type RecordRow } from './framework';
 
-const jf = (field: string) => sql`json_extract(${records.data}, ${'$.' + field})`;
+// Field and entity names come from the product definitions (never from the request) and are checked once more here, then written into the SQL
+// as literals: SQLite can only use an expression index (plan 4.4) when the JSON path is a constant, not a bound parameter.
+const SAFE_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+const jf = (field: string) => { if (!SAFE_NAME.test(field)) throw new HttpError(400, 'BAD_REQUEST', `Cannot sort by ${field}`); return sql.raw(`json_extract(data, '$.${field}')`); };
+const entityIs = (key: string) => { if (!SAFE_NAME.test(key)) throw new Error(`bad entity key ${key}`); return sql`${records.entityType} = ${sql.raw(`'${key}'`)}`; };
 const esc = (t: string) => t.replace(/[\\%_]/g, (c) => `\\${c}`);
 const toRow = (r: typeof records.$inferSelect): RecordRow => ({ id: r.id, tenantId: r.tenantId, entityType: r.entityType, code: r.code, data: r.data, createdAt: r.createdAt, updatedAt: r.updatedAt });
 export const publicRow = (r: RecordRow) => ({ id: r.id, entityType: r.entityType, code: r.code, data: r.data, createdAt: r.createdAt, updatedAt: r.updatedAt });
@@ -27,10 +35,14 @@ function nextCode(db: Db, tenantId: string, entity: string, prefix: string): str
 }
 const eqValue = (f: FieldDef | undefined, v: unknown) => (f?.type === 'bool' ? (v === true || v === 'true' ? 1 : 0) : f?.type === 'int' || f?.type === 'money' ? Number(v) : v);
 
+/** ctx.find() has no LIMIT by design (hooks need every match), so it fails loudly instead of silently loading a huge set into memory (plan 4.4). */
+export const FIND_MAX_ROWS = 20_000;
 function findWhere(db: Db, tenantId: string, entity: string, where: Record<string, unknown> = {}): RecordRow[] {
-  const conds: SQL[] = [eq(records.tenantId, tenantId), eq(records.entityType, entity)];
+  const conds: SQL[] = [eq(records.tenantId, tenantId), entityIs(entity)];
   for (const [k, v] of Object.entries(where)) conds.push(sql`${jf(k)} = ${typeof v === 'boolean' ? (v ? 1 : 0) : v}`);
-  return db.select().from(records).where(and(...conds)).all().map(toRow);
+  const rows = db.select().from(records).where(and(...conds)).limit(FIND_MAX_ROWS + 1).all();
+  if (rows.length > FIND_MAX_ROWS) throw new HttpError(500, 'RESULT_TOO_LARGE', `find(${entity}) matched more than ${FIND_MAX_ROWS} records; this operation needs a bounded query`);
+  return rows.map(toRow);
 }
 
 export function makeHookCtx(c: Ctx, db: Db): HookCtx { return hookCtx(c, db); }
@@ -45,9 +57,10 @@ function hookCtx(c: Ctx, db: Db): HookCtx {
     patch: (id, data) => {
       const cur = getRecord(db, c.tenantId, id)!; const def = defOf(c.product, cur.entityType)!;
       const merged = { ...cur.data, ...data };
-      db.update(records).set({ data: merged, updatedAt: new Date().toISOString() }).where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))).run();
+      db.update(records).set({ data: merged, updatedAt: new Date().toISOString() }).where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))).run(); bumpTenant(c.tenantId);
       const next = getRecord(db, c.tenantId, id)!; reindex(db, c.tenantId, def, next); return next;
     },
+    remove: (id) => { db.delete(records).where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))).run(); },
     fail: (status, code, message) => { throw new HttpError(status, code, message); },
   };
   return self;
@@ -78,30 +91,36 @@ function checkRefs(db: Db, tenantId: string, def: EntityDef, data: Record<string
 }
 const uniqueKeyOf = (def: EntityDef, data: Record<string, unknown>) => {
   const parts = Object.entries(def.fields).filter(([, f]) => f.unique).map(([k]) => String(data[k] ?? '').toLowerCase().trim());
-  return parts.length ? parts.join('|') : null;
+  return parts.length && parts.some((x) => x !== '') ? parts.join('|') : null; // an optional unique field left empty (e.g. a sale with no idempotency key) must not collide with every other empty one
 };
-const validationError = (errors: Record<string, string>) =>
-  new HttpError(400, 'VALIDATION_ERROR', 'Invalid input', Object.fromEntries(Object.entries(errors).map(([k, v]) => [k, [v]])));
+const validationError = (errors: Record<string, string>, codes: Record<string, string> = {}) => {
+  const e = new HttpError(400, 'VALIDATION_ERROR', 'Invalid input', Object.fromEntries(Object.entries(errors).map(([k, v]) => [k, [v]])));
+  // stable codes + Arabic/English text per field so the UI shows the current language (plan 4.1)
+  e.fieldCodes = codes; e.fieldMessages = Object.fromEntries(Object.entries(codes).map(([k, c]) => [k, { ar: ERROR_MESSAGES[c]?.[0] ?? 'قيمة غير صالحة', en: ERROR_MESSAGES[c]?.[1] ?? errors[k] }]));
+  return e;
+};
 const clean = (d: Record<string, unknown>) => Object.fromEntries(Object.entries(d).filter(([, v]) => v !== null && v !== undefined));
 
 function insertRow(c: Ctx, db: Db, def: EntityDef, data: Record<string, unknown>): RecordRow {
   const row = db.insert(records).values({ tenantId: c.tenantId, entityType: def.key, data, createdBy: c.userId,
     code: def.autoCode ? nextCode(db, c.tenantId, def.key, def.autoCode) : null, uniqueKey: uniqueKeyOf(def, data) }).returning().get();
-  const r = toRow(row); reindex(db, c.tenantId, def, r); return r;
+  const r = toRow(row); reindex(db, c.tenantId, def, r); bumpTenant(c.tenantId); return r;
 }
 
-export function createRecord(c: Ctx, def: EntityDef, input: unknown, opts: { system?: boolean } = {}): RecordRow {
+export function createRecord(c: Ctx, def: EntityDef, input: unknown, opts: { system?: boolean; dupCheck?: boolean } = {}): RecordRow {
   if (def.noCreate && !opts.system) throw new HttpError(405, 'METHOD_NOT_ALLOWED', `${def.labelEn} records are created automatically`);
-  const { data, errors } = validateData(def, input, { partial: false });
-  if (Object.keys(errors).length) throw validationError(errors);
+  const { data, errors, codes } = validateData(def, input, { partial: false });
+  if (Object.keys(errors).length) throw validationError(errors, codes);
   try {
     return c.db.transaction((tx) => {
       const db = tx as unknown as Db;
       checkRefs(db, c.tenantId, def, data);
       const ctx = hookCtx(c, db);
       const finalData = clean(def.beforeSave?.(ctx, { action: 'create', data }) ?? data);
+      if (opts.dupCheck) assertNotDuplicate(db, c.tenantId, def.key, finalData);
       const rec = insertRow(c, db, def, finalData);
       def.afterSave?.(ctx, { action: 'create', record: rec });
+      syncParty(db, c.tenantId, def.key, rec);
       db.insert(auditLogs).values({ action: 'record.created', tenantId: c.tenantId, actorId: c.userId, entity: def.key, entityId: rec.id }).run();
       return getRecord(db, c.tenantId, rec.id)!;
     });
@@ -110,8 +129,8 @@ export function createRecord(c: Ctx, def: EntityDef, input: unknown, opts: { sys
 
 export function updateRecord(c: Ctx, def: EntityDef, id: string, input: unknown): RecordRow {
   if (def.noUpdate) throw new HttpError(405, 'METHOD_NOT_ALLOWED', `${def.labelEn} records cannot be edited`);
-  const { data, errors } = validateData(def, input, { partial: true });
-  if (Object.keys(errors).length) throw validationError(errors);
+  const { data, errors, codes } = validateData(def, input, { partial: true });
+  if (Object.keys(errors).length) throw validationError(errors, codes);
   if (!Object.keys(data).length) throw new HttpError(400, 'VALIDATION_ERROR', 'No editable fields provided');
   try {
     return c.db.transaction((tx) => {
@@ -125,9 +144,10 @@ export function updateRecord(c: Ctx, def: EntityDef, id: string, input: unknown)
       const ctx = hookCtx(c, db);
       const finalData = clean(def.beforeSave?.(ctx, { action: 'update', data: merged, existing }) ?? merged);
       db.update(records).set({ data: finalData, uniqueKey: uniqueKeyOf(def, finalData), updatedAt: new Date().toISOString() })
-        .where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))).run();
+        .where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))).run(); bumpTenant(c.tenantId);
       const rec = getRecord(db, c.tenantId, id)!; reindex(db, c.tenantId, def, rec);
       def.afterSave?.(ctx, { action: 'update', record: rec, previous: existing });
+      syncParty(db, c.tenantId, def.key, rec);
       db.insert(auditLogs).values({ action: 'record.updated', tenantId: c.tenantId, actorId: c.userId, entity: def.key, entityId: id }).run();
       return getRecord(db, c.tenantId, id)!;
     });
@@ -156,15 +176,20 @@ export function deleteRecord(c: Ctx, def: EntityDef, id: string): void {
       if (n > 0) throw new HttpError(409, 'IN_USE', `Cannot delete: referenced by ${n} ${other.labelEn} record(s)`);
     }
     def.beforeDelete?.(hookCtx(c, db), existing);
-    db.delete(records).where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))).run();
+    db.delete(records).where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))).run(); bumpTenant(c.tenantId);
+    unlinkParty(db, c.tenantId, def.key, id);
     removeFromIndex(db, c.tenantId, def.key, id);
     db.insert(auditLogs).values({ action: 'record.deleted', tenantId: c.tenantId, actorId: c.userId, entity: def.key, entityId: id }).run();
   });
 }
 
-export interface ListQuery { forced?: Record<string, unknown>; allowedFilters?: string[]; q?: string; page: number; pageSize: number; sort?: string; dir?: 'asc' | 'desc'; params: Record<string, string> }
+export const LIST_COUNT_CAP = 10_000;
+export interface ListQuery { forced?: Record<string, unknown>; allowedFilters?: string[]; q?: string; page: number; pageSize: number; sort?: string; dir?: 'asc' | 'desc'; params: Record<string, string>; cursor?: string }
+const encCursor = (v: unknown, id: string) => Buffer.from(JSON.stringify([v ?? null, id])).toString('base64url');
+const decCursor = (c: string): [unknown, string] => { try { const [v, id] = JSON.parse(Buffer.from(c, 'base64url').toString('utf8')); if (typeof id !== 'string') throw 0; return [v, id]; } catch { throw new HttpError(400, 'BAD_REQUEST', 'Invalid page cursor'); } };
+
 export function listRecords(db: Db, tenantId: string, def: EntityDef, q: ListQuery) {
-  const conds: SQL[] = [eq(records.tenantId, tenantId), eq(records.entityType, def.key)];
+  const conds: SQL[] = [eq(records.tenantId, tenantId), entityIs(def.key)];
   for (const [k, v] of Object.entries(q.forced ?? {})) conds.push(sql`${jf(k)} = ${eqValue(def.fields[k], v)}`);
   for (const f of (q.allowedFilters ?? def.filterable ?? [])) {
     const fd = def.fields[f];
@@ -172,43 +197,145 @@ export function listRecords(db: Db, tenantId: string, def: EntityDef, q: ListQue
     if (q.params[`${f}_from`] !== undefined) conds.push(sql`${jf(f)} >= ${eqValue(fd, q.params[`${f}_from`])}`);
     if (q.params[`${f}_to`] !== undefined) conds.push(sql`${jf(f)} <= ${eqValue(fd, q.params[`${f}_to`])}`);
   }
-  for (const tok of normalize(q.q ?? '').split(' ').filter(Boolean)) {
+  const tokens = normalize(q.q ?? '').split(' ').filter(Boolean);
+  const long = tokens.filter((t) => [...t].length >= 3);
+  // 3+ character words use the FTS5 trigram index over the search index (plan 4.4); 1-2 character words keep the old LIKE on the entity's search fields
+  if (long.length) conds.push(sql`${records.id} in (select s.entity_id from search_fts f join search_index s on s.rowid = f.rowid where search_fts match ${ftsQuery(long)} and s.tenant_id = ${tenantId} and s.entity_type = ${def.key})`);
+  for (const tok of tokens.filter((t) => [...t].length < 3)) {
     const pat = `%${esc(tok)}%`;
     const parts = [sql`lower(coalesce(${records.code}, '')) like ${pat} escape '\\'`, ...(def.searchFields ?? []).map((f) => sql`lower(coalesce(${jf(f)}, '')) like ${pat} escape '\\'`)];
     conds.push(sql`(${sql.join(parts, sql` or `)})`);
   }
-  const where = and(...conds);
   const sortField = q.sort ?? def.defaultSort?.field ?? 'createdAt'; const dir = q.dir ?? def.defaultSort?.dir ?? 'desc';
   const col = sortField === 'createdAt' ? records.createdAt : sortField === 'updatedAt' ? records.updatedAt : sortField === 'code' ? records.code : null;
   if (!col && !(sortField in def.fields && def.fields[sortField].type !== 'lines')) throw new HttpError(400, 'BAD_REQUEST', `Cannot sort by ${sortField}`);
-  const order = col ? (dir === 'asc' ? asc(col) : desc(col)) : (dir === 'asc' ? sql`${jf(sortField)} asc` : sql`${jf(sortField)} desc`);
-  const total = db.select({ c: count() }).from(records).where(where).get()!.c;
-  const rows = db.select().from(records).where(where).orderBy(order, asc(records.id)).limit(q.pageSize).offset((q.page - 1) * q.pageSize).all().map(toRow);
-  return { rows, total };
+  const sortExpr = col ? sql`${col}` : jf(sortField);
+  const order = dir === 'asc' ? sql`${sortExpr} asc` : sql`${sortExpr} desc`;
+  // bounded count: counting 100k rows on every page view is the slowest part of a list, so stop at LIST_COUNT_CAP (the UI shows "10,000+")
+  const where = and(...conds);
+  const counted = (db.get(sql`select count(*) as c from (select 1 from ${records} where ${where} limit ${LIST_COUNT_CAP + 1})`) as { c: number }).c;
+  const capped = counted > LIST_COUNT_CAP; const total = capped ? LIST_COUNT_CAP : counted;
+  // keyset ("seek") paging when the sort value can never be empty; otherwise page numbers with a bounded offset
+  const seekable = !!col && sortField !== 'code' || (!col && def.fields[sortField]?.required === true);
+  let pageWhere = where; let offset = (q.page - 1) * q.pageSize;
+  if (q.cursor && seekable) {
+    const [v, id] = decCursor(q.cursor); const cmp = dir === 'asc' ? sql`>` : sql`<`;
+    pageWhere = and(where, sql`(${sortExpr}, ${records.id}) ${cmp} (${v}, ${id})`); offset = 0;
+  } else if (offset > 5_000) throw new HttpError(400, 'BAD_REQUEST', 'Page is too deep; narrow the search or use the next-page link');
+  const tie = dir === 'asc' ? sql`${records.id} asc` : sql`${records.id} desc`;
+  const rows = db.select().from(records).where(pageWhere).orderBy(order, tie).limit(q.pageSize + 1).offset(offset).all();
+  const hasMore = rows.length > q.pageSize; const pageRows = rows.slice(0, q.pageSize).map(toRow);
+  const last = rows[q.pageSize - 1];
+  const nextCursor = hasMore && seekable && last ? encCursor(col ? (last as Record<string, unknown>)[sortField === 'updatedAt' ? 'updatedAt' : 'createdAt'] : (last.data as Record<string, unknown>)[sortField], last.id) : null;
+  return { rows: pageRows, total, capped, hasMore, nextCursor };
 }
 
-export function kpiValue(db: Db, tenantId: string, k: import('./framework').KpiDef, now = new Date()): number {
-  const conds: SQL[] = [eq(records.tenantId, tenantId), eq(records.entityType, k.entity)];
+/** Summaries are stored in `rollups` and deleted by database triggers whenever a record of that entity changes (migration 0021), so a hit is always current. */
+function rollup<T>(db: Db, tenantId: string, entity: string, key: string, compute: () => T): T {
+  const hit = db.get(sql`select value from rollups where tenant_id = ${tenantId} and entity_type = ${entity} and key = ${key}`) as { value: string } | undefined;
+  if (hit) return JSON.parse(hit.value) as T;
+  const v = compute();
+  db.run(sql`insert or replace into rollups (tenant_id, entity_type, key, value) values (${tenantId}, ${entity}, ${key}, ${JSON.stringify(v)})`);
+  return v;
+}
+function kpiSql(tenantId: string, k: import('./framework').KpiDef, prefix: string): SQL {
+  const conds: SQL[] = [eq(records.tenantId, tenantId), entityIs(k.entity)];
   for (const [f, v] of Object.entries(k.where ?? {})) {
     if (Array.isArray(v)) conds.push(sql`${jf(f)} in (${sql.join(v.map((x) => sql`${x}`), sql`, `)})`);
     else conds.push(sql`${jf(f)} = ${typeof v === 'boolean' ? (v ? 1 : 0) : v}`);
   }
-  if (k.period) {
-    const iso = now.toISOString(); const prefix = k.period === 'today' ? iso.slice(0, 10) : iso.slice(0, 7);
-    conds.push(sql`${jf(k.dateField ?? 'date')} like ${prefix + '%'}`);
-  }
+  if (k.period) conds.push(sql`${jf(k.dateField ?? 'date')} like ${prefix + '%'}`);
   const expr = k.agg === 'count' ? sql`count(*)` : k.minusField ? sql`coalesce(sum(${jf(k.field!)} - coalesce(${jf(k.minusField)}, 0)), 0)` : sql`coalesce(sum(${jf(k.field!)}), 0)`;
-  return (db.get(sql`select ${expr} as v from ${records} where ${and(...conds)}`) as { v: number }).v;
+  return sql`select ${expr} as v from ${records} where ${and(...conds)}`;
 }
-export function reportGroups(db: Db, tenantId: string, r: import('./framework').ReportDef) {
+const kpiPrefix = (k: import('./framework').KpiDef, now: Date) => { const iso = now.toISOString(); return k.period ? (k.period === 'today' ? iso.slice(0, 10) : iso.slice(0, 7)) : ''; };
+export function kpiValue(db: Db, tenantId: string, k: import('./framework').KpiDef, now = new Date()): number {
+  const prefix = kpiPrefix(k, now);
+  return rollup(db, tenantId, k.entity, `kpi:${k.key}:${prefix}`, () => (db.get(kpiSql(tenantId, k, prefix)) as { v: number }).v);
+}
+/** Same value, but a cache miss is computed in a worker thread so the server keeps answering other requests meanwhile. */
+export function kpiValueAsync(db: Db, tenantId: string, k: import('./framework').KpiDef, now = new Date()): Promise<number> {
+  const prefix = kpiPrefix(k, now);
+  return rollupAsync(db, tenantId, k.entity, `kpi:${k.key}:${prefix}`, async () => (await heavyQuery<{ v: number }>(db, kpiSql(tenantId, k, prefix), 'get')).v);
+}
+function reportSql(tenantId: string, r: import('./framework').ReportDef): SQL {
   const expr = r.agg === 'count' ? sql`count(*)` : sql`coalesce(sum(${jf(r.field!)}), 0)`;
   const extra = Object.entries(r.where ?? {}).map(([f, v]) => sql` and ${jf(f)} = ${typeof v === 'boolean' ? (v ? 1 : 0) : v}`);
-  return (db.all(sql`select ${jf(r.groupBy)} as k, ${expr} as v from ${records} where ${records.tenantId} = ${tenantId} and ${records.entityType} = ${r.entity}${sql.join(extra, sql``)} group by k order by v desc`) as { k: unknown; v: number }[])
-    .map((x) => ({ key: x.k === null ? 'unspecified' : String(x.k), value: x.v }));
+  return sql`select ${jf(r.groupBy)} as k, ${expr} as v from ${records} where ${records.tenantId} = ${tenantId} and ${entityIs(r.entity)}${sql.join(extra, sql``)} group by k order by v desc`;
+}
+const reportRows = (rows: { k: unknown; v: number }[]) => rows.map((x) => ({ key: x.k === null ? 'unspecified' : String(x.k), value: x.v }));
+export function reportGroups(db: Db, tenantId: string, r: import('./framework').ReportDef) {
+  return rollup(db, tenantId, r.entity, `report:${r.key}`, () => reportRows(db.all(reportSql(tenantId, r)) as { k: unknown; v: number }[]));
+}
+export function reportGroupsAsync(db: Db, tenantId: string, r: import('./framework').ReportDef) {
+  return rollupAsync(db, tenantId, r.entity, `report:${r.key}`, async () => reportRows(await heavyQuery<{ k: unknown; v: number }[]>(db, reportSql(tenantId, r), 'all')));
+}
+async function rollupAsync<T>(db: Db, tenantId: string, entity: string, key: string, compute: () => Promise<T>): Promise<T> {
+  const hit = db.get(sql`select value from rollups where tenant_id = ${tenantId} and entity_type = ${entity} and key = ${key}`) as { value: string } | undefined;
+  if (hit) return JSON.parse(hit.value) as T;
+  const before = tenantVersion(tenantId); const v = await compute();
+  // a write that landed while the worker was computing makes this answer stale: return it, but do not store it
+  if (tenantVersion(tenantId) === before) db.run(sql`insert or replace into rollups (tenant_id, entity_type, key, value) values (${tenantId}, ${entity}, ${key}, ${JSON.stringify(v)})`);
+  return v;
+}
+
+/** Every record of a list, read page by page with the keyset cursor (no deep OFFSET), up to `max` rows. For exports and other full walks. */
+export function eachRecord(db: Db, tenantId: string, def: EntityDef, base: { q?: string; params?: Record<string, string>; forced?: Record<string, unknown> }, max: number): RecordRow[] {
+  const out: RecordRow[] = []; let cursor: string | undefined;
+  while (out.length < max) {
+    const r = listRecords(db, tenantId, def, { ...base, params: base.params ?? {}, page: 1, pageSize: Math.min(100, max - out.length), sort: 'createdAt', dir: 'asc', cursor });
+    out.push(...r.rows); if (!r.nextCursor) break; cursor = r.nextCursor;
+  }
+  return out;
+}
+/** Stock per product and warehouse straight from the ledger, summed by the database instead of loading every movement into memory. */
+export function stockBalances(db: Db, tenantId: string, plus: string[]) {
+  const inList = sql.join(plus.map((p) => sql`${p}`), sql`, `);
+  return db.all(sql`select ${jf('productId')} as productId, ${jf('warehouseId')} as warehouseId,
+    coalesce(sum(case when ${jf('type')} in (${inList}) then ${jf('qty')} else -${jf('qty')} end), 0) as qty
+    from ${records} where ${records.tenantId} = ${tenantId} and ${entityIs('stockMovement')} group by 1, 2`) as { productId: string; warehouseId: string; qty: number }[];
 }
 export function publicCatalog(db: Db, tenantId: string, def: EntityDef, params: Record<string, string>, page: number, pageSize: number) {
   const pub = def.public!; const sort = params.sort && pub.fields.includes(params.sort) ? params.sort : pub.fields.includes(def.titleField) ? def.titleField : 'createdAt';
   const { rows, total } = listRecords(db, tenantId, def, { q: params.q, page, pageSize, sort, dir: params.dir === 'desc' ? 'desc' : 'asc',
     forced: pub.filter, allowedFilters: pub.filterable ?? [], params });
   return { rows: rows.map((r) => ({ id: r.id, ...Object.fromEntries(pub.fields.filter((f) => r.data[f] !== undefined).map((f) => [f, r.data[f]])) })), total };
+}
+
+/* ---- Clinic summaries (phase 1). Raw JSON SQL stays in this file: routes call these through RecordsRepo (plan 4.4). ---- */
+type Raw = { id: string; data: string; createdAt: string };
+const parse = (x: Raw) => ({ id: x.id, createdAt: x.createdAt, data: JSON.parse(x.data) as Record<string, unknown> });
+export function paymentsForInvoices(db: Db, tenantId: string, invoiceIds: string[]) {
+  if (!invoiceIds.length) return [];
+  return (db.all(sql`select id, code, data, created_at as createdAt from records where tenant_id = ${tenantId} and entity_type = 'payment' and json_extract(data, '$.invoiceId') in (${sql.join(invoiceIds.map((i) => sql`${i}`), sql`, `)}) order by created_at desc limit 200`) as (Raw & { code: string | null })[])
+    .map((x) => ({ ...parse(x), code: x.code }));
+}
+export function toothHistory(db: Db, tenantId: string, patientId: string) {
+  return (db.all(sql`select id, data, created_at as createdAt from records where tenant_id = ${tenantId} and entity_type = 'toothRecord' and json_extract(data, '$.patientId') = ${patientId} order by created_at asc, id asc limit 1000`) as Raw[]).map(parse);
+}
+export function appointmentCounts(db: Db, tenantId: string, from: string, to: string) {
+  return db.all(sql`select json_extract(data, '$.doctorId') as doctorId, json_extract(data, '$.status') as status, count(*) as n from records where tenant_id = ${tenantId} and entity_type = 'appointment' and json_extract(data, '$.date') between ${from} and ${to} group by 1, 2`) as { doctorId: string; status: string; n: number }[];
+}
+export function newRecordsBetween(db: Db, tenantId: string, entity: string, from: string, dayAfterTo: string): number {
+  if (!SAFE_NAME.test(entity)) throw new Error(`bad entity key ${entity}`);
+  return (db.get(sql`select count(*) as n from records where tenant_id = ${tenantId} and entity_type = ${entity} and created_at >= ${from} and created_at < ${dayAfterTo}`) as { n: number }).n;
+}
+export function paymentsTotalBetween(db: Db, tenantId: string, from: string, dayAfterTo: string): number {
+  return (db.get(sql`select coalesce(sum(json_extract(data, '$.amount')), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'payment' and json_extract(data, '$.paidAt') >= ${from} and json_extract(data, '$.paidAt') < ${dayAfterTo}`) as { n: number }).n;
+}
+export function unpaidInvoices(db: Db, tenantId: string): { count: number; amount: number } {
+  return db.get(sql`select count(*) as count, coalesce(sum(json_extract(data, '$.total') - coalesce(json_extract(data, '$.paidAmount'), 0)), 0) as amount from records where tenant_id = ${tenantId} and entity_type = 'invoice' and json_extract(data, '$.status') in ('issued', 'partially_paid')`) as { count: number; amount: number };
+}
+/** Patients whose last completed visit is before `cutoff` and who have no upcoming active appointment (newest first, at most 50). */
+export function patientsWithoutFollowUp(db: Db, tenantId: string, cutoff: string, today: string) {
+  return db.all(sql`select pid, lastDate from (select json_extract(data, '$.patientId') as pid, max(json_extract(data, '$.date')) as lastDate from records where tenant_id = ${tenantId} and entity_type = 'appointment' and json_extract(data, '$.status') = 'completed' group by 1)
+    where lastDate < ${cutoff} and pid not in (select json_extract(data, '$.patientId') from records where tenant_id = ${tenantId} and entity_type = 'appointment' and json_extract(data, '$.date') >= ${today} and json_extract(data, '$.status') in ('scheduled', 'confirmed', 'arrived', 'in_progress'))
+    order by lastDate desc limit 50`) as { pid: string; lastDate: string }[];
+}
+
+/** Open (pending / part-paid) instalments: overdue (due before a date) or due inside a window. Oldest first, at most 200. */
+export function installmentsOpen(db: Db, tenantId: string, q: { before?: string; from?: string; to?: string }) {
+  const range = q.before ? sql`json_extract(data, '$.dueDate') < ${q.before}` : sql`json_extract(data, '$.dueDate') between ${q.from ?? ''} and ${q.to ?? ''}`;
+  return (db.all(sql`select id, code, data, created_at as createdAt from records where tenant_id = ${tenantId} and entity_type = 'installment' and json_extract(data, '$.status') in ('pending', 'partial') and ${range} order by json_extract(data, '$.dueDate') asc limit 200`) as (Raw & { code: string | null })[])
+    .map((x) => ({ ...parse(x), code: x.code }));
 }

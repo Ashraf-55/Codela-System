@@ -41,7 +41,7 @@ function GettingStarted() {
   const left = steps.filter((x) => !x.ok).length; if (!left) return null;
   return (
     <section className="card stack" aria-label={t('ابدأ من هنا', 'Getting started')}><div className="row between"><h3 style={{ margin: 0 }}>{t('ابدأ من هنا', 'Getting started')} <span className="badge info">{steps.length - left}/{steps.length}</span></h3><button className="btn sm" onClick={() => setHide(true)} aria-label={t('إخفاء', 'Dismiss')}>✕</button></div>
-      <div className="bar"><i style={{ width: `${((steps.length - left) / steps.length) * 100}%` }} /></div>
+      <div className="bar"><i style={{ width: `${((steps.length - left) / steps.length) * 100}%` }} /></div><Link className="btn sm" href="/app/setup">{t('افتح معالج الإعداد خطوة بخطوة', 'Open the step-by-step wizard')}</Link>
       <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{steps.map((x, i) => <li key={i} className="row"><span aria-hidden="true">{x.ok ? '✅' : '⬜'}</span>{x.ok ? <span className="muted" style={{ textDecoration: 'line-through' }}>{x.text}</span> : <Link href={x.href}><b>{x.text}</b></Link>}</li>)}</ul></section>
   );
 }

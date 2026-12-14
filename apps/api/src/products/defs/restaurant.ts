@@ -2,14 +2,20 @@ import { applyBasisPoints } from '@codela/shared';
 import { eq } from 'drizzle-orm';
 import { tenants } from '@codela/db';
 import { latinDigits, validateData, type EntityDef, type HookCtx, type ProductDef } from '../framework';
+import { RESTAURANT_EXT_ENTITIES, branchBalance, cancelTickets, createTickets, lowStockAlert, priceMenuLine, weightedCost, wireMoveOrder, type LineExtra, type OPart } from './restaurant-ext';
 
 const menuCategory: EntityDef = { key: 'menuCategory', module: 'menuCategories', labelEn: 'Menu category', labelAr: 'قسم المنيو', titleField: 'name', searchFields: ['name'], filterable: ['active'],
   fields: { name: { type: 'string', required: true, unique: true }, sortOrder: { type: 'int', min: 0, default: 0 }, active: { type: 'bool', default: true } },
   public: { fields: ['name', 'sortOrder'], filter: { active: true } } };
 const menuItem: EntityDef = { key: 'menuItem', module: 'menuItems', labelEn: 'Menu item', labelAr: 'صنف', titleField: 'name', searchFields: ['name', 'description'], filterable: ['categoryId', 'available'],
   fields: { name: { type: 'string', required: true }, categoryId: { type: 'ref', entity: 'menuCategory', required: true }, description: { type: 'text' }, price: { type: 'money', required: true }, image: { type: 'url' },
-    extras: { type: 'lines', max: 30, fields: { name: { type: 'string', required: true }, price: { type: 'money', required: true } } }, prepTimeMin: { type: 'int', min: 0, max: 600 }, available: { type: 'bool', default: true } },
-  public: { fields: ['name', 'categoryId', 'description', 'price', 'image', 'extras', 'prepTimeMin'], filter: { available: true }, filterable: ['categoryId'] } };
+    extras: { type: 'lines', max: 30, fields: { name: { type: 'string', required: true }, price: { type: 'money', required: true } } }, prepTimeMin: { type: 'int', min: 0, max: 600 }, available: { type: 'bool', default: true },
+    sizes: { type: 'lines', max: 10, fields: { name: { type: 'string', required: true }, price: { type: 'money', required: true } } },
+    groupIds: { type: 'lines', max: 10, fields: { groupId: { type: 'ref', entity: 'modifierGroup', required: true } } },
+    isCombo: { type: 'bool', default: false }, comboItems: { type: 'lines', max: 20, fields: { itemId: { type: 'ref', entity: 'menuItem', required: true }, qty: { type: 'int', min: 1, max: 20, required: true } } },
+    onlinePrice: { type: 'money' }, availableFrom: { type: 'time' }, availableTo: { type: 'time' }, stationId: { type: 'ref', entity: 'station' } },
+  beforeSave: (ctx, { data }) => { if (!!data.availableFrom !== !!data.availableTo) ctx.fail(400, 'VALIDATION_ERROR', 'Set both the start and the end of the hours this item is sold'); if (data.isCombo === true && !(data.comboItems as unknown[] | undefined)?.length) ctx.fail(400, 'VALIDATION_ERROR', 'A combo needs at least one item'); return data; },
+  public: { fields: ['name', 'categoryId', 'description', 'price', 'image', 'extras', 'prepTimeMin', 'sizes', 'groupIds', 'isCombo', 'comboItems', 'onlinePrice', 'availableFrom', 'availableTo'], filter: { available: true }, filterable: ['categoryId'] } };
 const branch: EntityDef = { key: 'branch', module: 'branches', labelEn: 'Branch', labelAr: 'فرع', titleField: 'name', searchFields: ['name', 'address'],
   fields: { name: { type: 'string', required: true }, address: { type: 'string' }, phone: { type: 'phone' }, hours: { type: 'string' }, mapUrl: { type: 'url' } },
   public: { fields: ['name', 'address', 'phone', 'hours', 'mapUrl'] } };
@@ -21,7 +27,6 @@ const ingredient: EntityDef = { key: 'ingredient', module: 'ingredients', labelE
   fields: { name: { type: 'string', required: true, unique: true }, unit: { type: 'enum', values: ['g', 'kg', 'ml', 'l', 'pcs'], required: true }, stock: { type: 'int', readonly: true }, reorderLevel: { type: 'int', min: 0 }, unitCost: { type: 'money', default: 0 } }, // cost per stock unit (last purchase price)
   beforeSave: (_c, { action, data, existing }) => ({ ...data, stock: action === 'create' ? 0 : existing!.data.stock }) };
 const PLUS = ['in', 'adjust_up'];
-const branchBalance = (ctx: HookCtx, ingredientId: string, branchId: string) => ctx.find('branchStockLedger', { ingredientId, branchId }).reduce((a, r) => a + Number(r.data.delta ?? 0), 0);
 const ingredientMovement: EntityDef = { key: 'ingredientMovement', module: 'stock', labelEn: 'Ingredient movement', labelAr: 'حركة مكوّن', titleField: '$code', subtitleField: 'type', autoCode: 'IM-', noUpdate: true, noDelete: true, filterable: ['ingredientId', 'type', 'source', 'branchId'],
   fields: { branchId: { type: 'ref', entity: 'branch' }, ingredientId: { type: 'ref', entity: 'ingredient', required: true }, type: { type: 'enum', values: ['in', 'out', 'waste', 'adjust_up', 'adjust_down'], required: true }, qty: { type: 'int', min: 1, required: true }, reason: { type: 'string' }, orderId: { type: 'ref', entity: 'order' }, purchaseId: { type: 'ref', entity: 'purchase' },
     unitCost: { type: 'money' }, cost: { type: 'money', readonly: true }, source: { type: 'string', readonly: true }, at: { type: 'datetime', readonly: true } },
@@ -36,7 +41,7 @@ const ingredientMovement: EntityDef = { key: 'ingredientMovement', module: 'stoc
   },
   afterSave: (ctx, { record }) => {
     const i = ctx.get(String(record.data.ingredientId))!; const sign = PLUS.includes(String(record.data.type)) ? 1 : -1;
-    ctx.patch(i.id, { stock: Number(i.data.stock ?? 0) + sign * Number(record.data.qty) });
+    const before = Number(i.data.stock ?? 0), after = before + sign * Number(record.data.qty); ctx.patch(i.id, { stock: after }); lowStockAlert(ctx, i, before, after);
     if (record.data.branchId) ctx.create('branchStockLedger', { ingredientId: i.id, branchId: record.data.branchId, delta: sign * Number(record.data.qty), kind: 'movement', movementId: record.id, at: ctx.now.toISOString() });
   } };
 /** Per-branch stock ledger. System-written only (movements and transfers); the balance of a branch is the sum of its rows. Total ingredient stock stays the sum over all branches plus unassigned movements. */
@@ -81,7 +86,7 @@ const purchase: EntityDef = { key: 'purchase', module: 'purchasing', labelEn: 'P
   },
   afterSave: (ctx, { record, previous }) => {
     if (record.data.status === 'received' && previous && previous.data.status !== 'received')
-      for (const l of record.data.lines as { ingredientId: string; qty: number; unitCost: number }[]) { ctx.patch(l.ingredientId, { unitCost: l.unitCost }); ctx.createFull('ingredientMovement', { ingredientId: l.ingredientId, type: 'in', qty: l.qty, unitCost: l.unitCost, purchaseId: record.id, reason: `purchase ${record.code}` }); }
+      for (const l of record.data.lines as { ingredientId: string; qty: number; unitCost: number }[]) { ctx.patch(l.ingredientId, { unitCost: weightedCost(ctx, l.ingredientId, l.qty, l.unitCost) }); ctx.createFull('ingredientMovement', { ingredientId: l.ingredientId, type: 'in', qty: l.qty, unitCost: l.unitCost, purchaseId: record.id, reason: `purchase ${record.code}` }); }
   } };
 const supplierPayment: EntityDef = { key: 'supplierPayment', module: 'purchasing', labelEn: 'Supplier payment', labelAr: 'دفعة مورد', titleField: '$code', subtitleField: 'method', autoCode: 'SP-', noUpdate: true, noDelete: true, filterable: ['supplierId', 'purchaseId', 'method'],
   fields: { purchaseId: { type: 'ref', entity: 'purchase', required: true }, supplierId: { type: 'ref', entity: 'supplier', readonly: true }, amount: { type: 'money', required: true }, method: { type: 'enum', values: ['cash', 'bank', 'wallet'], required: true }, reference: { type: 'string', max: 80 } },
@@ -110,13 +115,13 @@ const promotion: EntityDef = { key: 'promotion', module: 'promotions', labelEn: 
   fields: { title: { type: 'string', required: true, max: 120 }, description: { type: 'text' }, validUntil: { type: 'date' }, active: { type: 'bool', default: true } },
   public: { fields: ['title', 'description', 'validUntil'], filter: { active: true } } };
 
-interface OItem { itemId: string; name: string; qty: number; extras: string[]; unitPrice: number; lineTotal: number; note?: string }
+interface OItem extends Partial<LineExtra> { itemId: string; name: string; qty: number; extras: string[]; unitPrice: number; lineTotal: number; note?: string }
 const need = (ctx: HookCtx, items: OItem[]) => {
   const t = new Map<string, number>();
-  for (const it of items) for (const r of ctx.find('recipe', { itemId: it.itemId })) for (const l of r.data.lines as { ingredientId: string; qty: number }[]) t.set(l.ingredientId, (t.get(l.ingredientId) ?? 0) + l.qty * it.qty);
+  for (const it of items) for (const p of (it.parts as OPart[] | undefined) ?? [{ itemId: it.itemId, qty: it.qty }]) for (const r of ctx.find('recipe', { itemId: p.itemId })) for (const l of r.data.lines as { ingredientId: string; qty: number }[]) t.set(l.ingredientId, (t.get(l.ingredientId) ?? 0) + l.qty * p.qty);
   return t;
 };
-function priceLines(ctx: Pick<HookCtx, 'get' | 'fail'>, lines: { itemId: string; qty: number; extras?: string; note?: string }[]) {
+function priceLines(ctx: HookCtx, lines: { itemId: string; qty: number; extras?: string; note?: string; size?: string; modifiers?: string }[], channel = 'pos') {
   if (!lines?.length) ctx.fail(400, 'VALIDATION_ERROR', 'lines are required');
   return lines.map((l) => {
     const it = ctx.get(l.itemId); if (!it || it.entityType !== 'menuItem') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown menu item');
@@ -125,8 +130,9 @@ function priceLines(ctx: Pick<HookCtx, 'get' | 'fail'>, lines: { itemId: string;
     const chosen = String(l.extras ?? '').split(',').map((s) => s.trim()).filter(Boolean).map((n) => {
       const e = defs.find((d) => d.name.toLowerCase() === n.toLowerCase()); if (!e) ctx.fail(400, 'VALIDATION_ERROR', `Unknown extra "${n}" for ${it!.data.name}`); return e!;
     });
-    const unitPrice = Number(it!.data.price) + chosen.reduce((a, e) => a + e.price, 0);
-    return { itemId: it!.id, name: String(it!.data.name), qty: l.qty, extras: chosen.map((e) => e.name), unitPrice, lineTotal: unitPrice * l.qty, ...(l.note ? { note: l.note } : {}) } as OItem;
+    const m = priceMenuLine(ctx, it!, l, channel);
+    const unitPrice = m.base + chosen.reduce((a, e) => a + e.price, 0) + m.modifierTotal;
+    return { itemId: it!.id, name: String(it!.data.name), qty: l.qty, extras: chosen.map((e) => e.name), unitPrice, lineTotal: unitPrice * l.qty, ...m.extra, ...(l.note ? { note: l.note } : {}) } as OItem;
   });
 }
 const OPEN = ['new', 'preparing', 'ready'];
@@ -138,11 +144,18 @@ function nextStates(type: string, from: string): string[] {
   if (from === 'served' || from === 'out_for_delivery') return ['completed'];
   return [];
 }
+/** Take an order's ingredients out of stock (or put them back if a preparing order is cancelled). */
+function moveStock(ctx: HookCtx, record: RecordLike, sign: 'out' | 'in') {
+  for (const [ingredientId, qty] of need(ctx, record.data.items as OItem[])) ctx.createFull('ingredientMovement', { ingredientId, type: sign, qty, reason: `order ${record.code}`, orderId: record.id, ...(record.data.branchId ? { branchId: record.data.branchId } : {}) });
+}
+type RecordLike = { id: string; code: string | null; data: Record<string, unknown> };
+// the kitchen moving an order along does exactly what a manual status change does to stock
+wireMoveOrder((ctx, o, to) => { ctx.patch(o.id, { status: to }); if (to === 'preparing') moveStock(ctx, o as RecordLike, 'out'); });
 const order: EntityDef = { key: 'order', module: 'orders', labelEn: 'Order', labelAr: 'طلب', titleField: '$code', subtitleField: 'status', autoCode: 'ORD-', searchFields: ['customerName', 'customerPhone'], noDelete: true,
   filterable: ['status', 'type', 'paymentStatus', 'tableId', 'paymentMethod', 'branchId'], immutableWhen: { field: 'status', values: ['completed', 'cancelled'] },
   fields: { branchId: { type: 'ref', entity: 'branch' }, type: { type: 'enum', values: ['dine_in', 'takeaway', 'delivery'], required: true }, tableId: { type: 'ref', entity: 'restaurantTable' }, customerName: { type: 'string' }, customerPhone: { type: 'phone' }, address: { type: 'string' },
     channel: { type: 'enum', values: ['pos', 'online'], default: 'pos' },
-    lines: { type: 'lines', required: true, max: 60, fields: { itemId: { type: 'ref', entity: 'menuItem', required: true }, qty: { type: 'int', min: 1, max: 99, required: true }, extras: { type: 'string', max: 300 }, note: { type: 'string', max: 300 } } },
+    lines: { type: 'lines', required: true, max: 60, fields: { itemId: { type: 'ref', entity: 'menuItem', required: true }, qty: { type: 'int', min: 1, max: 99, required: true }, extras: { type: 'string', max: 300 }, size: { type: 'string', max: 60 }, modifiers: { type: 'string', max: 300 }, note: { type: 'string', max: 300 } } },
     discount: { type: 'money', default: 0 }, serviceBp: { type: 'int', min: 0, max: 10000, default: 0 }, taxBp: { type: 'int', min: 0, max: 10000 }, notes: { type: 'text' },
     status: { type: 'enum', values: ['new', 'preparing', 'ready', 'served', 'out_for_delivery', 'completed', 'cancelled'], default: 'new' },
     paymentStatus: { type: 'enum', values: ['unpaid', 'paid'], default: 'unpaid' }, paymentMethod: { type: 'enum', values: ['cash', 'card', 'online', 'mixed'] },
@@ -156,7 +169,7 @@ const order: EntityDef = { key: 'order', module: 'orders', labelEn: 'Order', lab
         if (ctx.get(String(data.tableId))!.data.status === 'out_of_service') ctx.fail(409, 'TABLE_UNAVAILABLE', 'This table is out of service');
       }
       if (type === 'delivery' && (!data.customerPhone || !data.address)) ctx.fail(400, 'VALIDATION_ERROR', 'Delivery orders need customerPhone and address');
-      const items = priceLines(ctx, data.lines as never); const subtotal = items.reduce((a, i) => a + i.lineTotal, 0);
+      const items = priceLines(ctx, data.lines as never, String(data.channel ?? 'pos')); const subtotal = items.reduce((a, i) => a + i.lineTotal, 0);
       const discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal');
       const base = subtotal - discount; const serviceCharge = applyBasisPoints(base, Number(data.serviceBp ?? 0));
       const taxBp = data.taxBp === undefined || data.taxBp === null ? tenantTaxBp(ctx) : Number(data.taxBp); // a POS order that does not state a rate gets the business's default tax
@@ -184,7 +197,7 @@ const order: EntityDef = { key: 'order', module: 'orders', labelEn: 'Order', lab
   },
   afterSave: (ctx, { action, record, previous }) => {
     const d = record.data;
-    if (action === 'create') { if (d.type === 'dine_in') ctx.patch(String(d.tableId), { status: 'occupied' }); return; }
+    if (action === 'create') { if (d.type === 'dine_in') ctx.patch(String(d.tableId), { status: 'occupied' }); createTickets(ctx, record); return; }
     const was = previous!.data;
     if (d.tableId && was.tableId && d.tableId !== was.tableId) {
       const others = ctx.find('order', { tableId: was.tableId }).filter((o) => o.id !== record.id && OPEN.concat(['served']).includes(String(o.data.status)));
@@ -193,7 +206,8 @@ const order: EntityDef = { key: 'order', module: 'orders', labelEn: 'Order', lab
     }
     if (d.status !== was.status) {
       const sign = d.status === 'preparing' ? 'out' : d.status === 'cancelled' && was.status === 'preparing' ? 'in' : null;
-      if (sign) for (const [ingredientId, qty] of need(ctx, d.items as OItem[])) ctx.createFull('ingredientMovement', { ingredientId, type: sign, qty, reason: `order ${record.code}`, orderId: record.id, ...(d.branchId ? { branchId: d.branchId } : {}) });
+      if (sign) moveStock(ctx, record, sign);
+      if (d.status === 'cancelled') cancelTickets(ctx, record.id);
       if ((d.status === 'completed' || d.status === 'cancelled') && d.type === 'dine_in' && d.tableId) {
         const others = ctx.find('order', { tableId: d.tableId }).filter((o) => o.id !== record.id && OPEN.concat(['served']).includes(String(o.data.status)));
         const t = ctx.get(String(d.tableId))!; if (!others.length && t.data.status === 'occupied') ctx.patch(t.id, { status: 'free' });
@@ -249,7 +263,7 @@ const tenantTaxBp = (ctx: HookCtx) => ctx.db.select({ t: tenants.taxBp }).from(t
 const normPhone = (p: unknown) => latinDigits(String(p ?? '')).replace(/[\s\-().]/g, '');
 export const restaurant: ProductDef = {
   slug: 'restaurant',
-  entities: [menuCategory, menuItem, branch, restaurantTable, ingredient, ingredientMovement, branchStockLedger, ingredientTransfer, recipe, supplier, purchase, supplierPayment, orderPayment, promotion, order, invoice, shift, reservation],
+  entities: [menuCategory, menuItem, branch, restaurantTable, ingredient, ingredientMovement, branchStockLedger, ingredientTransfer, recipe, supplier, purchase, supplierPayment, orderPayment, promotion, order, invoice, shift, reservation, ...RESTAURANT_EXT_ENTITIES],
   kpis: [
     { key: 'ordersToday', labelEn: 'Orders today', labelAr: 'طلبات اليوم', entity: 'order', agg: 'count', period: 'today', dateField: 'placedAt' },
     { key: 'salesToday', labelEn: 'Sales today', labelAr: 'مبيعات اليوم', entity: 'order', agg: 'sum', field: 'total', where: { paymentStatus: 'paid' }, period: 'today', dateField: 'paidAt', money: true },
@@ -262,10 +276,13 @@ export const restaurant: ProductDef = {
     { key: 'wasteCostMonth', labelEn: 'Waste cost (month)', labelAr: 'تكلفة الهالك (الشهر)', entity: 'ingredientMovement', agg: 'sum', field: 'cost', where: { type: 'waste' }, period: 'month', dateField: 'at', money: true },
     { key: 'grossProfitMonth', labelEn: 'Gross profit (month)', labelAr: 'مجمل الربح (الشهر)', entity: 'ingredientMovement', agg: 'sum', money: true, derived: { plus: ['salesMonth'], minus: ['cogsMonth', 'wasteCostMonth'] } },
     { key: 'supplierDue', labelEn: 'Owed to suppliers', labelAr: 'مستحق للموردين', entity: 'purchase', agg: 'sum', field: 'total', minusField: 'paidAmount', where: { status: 'received' }, money: true },
+    { key: 'ticketsOpen', labelEn: 'Kitchen tickets in progress', labelAr: 'تذاكر المطبخ الجارية', entity: 'kitchenTicket', agg: 'count', where: { status: ['new', 'preparing'] } },
+    { key: 'stockVarianceMonth', labelEn: 'Stock count variance (month)', labelAr: 'فرق الجرد (الشهر)', entity: 'stockCount', agg: 'sum', field: 'varianceCost', period: 'month', dateField: 'createdAt', money: true },
     { key: 'tablesOccupied', labelEn: 'Occupied tables', labelAr: 'طاولات مشغولة', entity: 'restaurantTable', agg: 'count', where: { status: 'occupied' } },
   ],
   reports: [
     { key: 'stockByBranch', labelEn: 'Net stock movement by branch (all ingredients, stock units)', labelAr: 'صافي حركة المخزون لكل فرع (كل المكوّنات)', entity: 'branchStockLedger', groupBy: 'branchId', agg: 'sum', field: 'delta' },
+    { key: 'ticketsByStation', labelEn: 'Kitchen tickets by station', labelAr: 'تذاكر المطبخ حسب المحطة', entity: 'kitchenTicket', groupBy: 'stationId', agg: 'count' },
     { key: 'ordersByStatus', labelEn: 'Orders by status', labelAr: 'الطلبات حسب الحالة', entity: 'order', groupBy: 'status', agg: 'count' },
     { key: 'ordersByType', labelEn: 'Orders by type', labelAr: 'الطلبات حسب النوع', entity: 'order', groupBy: 'type', agg: 'count' },
     { key: 'salesByMethod', labelEn: 'Sales by payment method', labelAr: 'المبيعات حسب طريقة الدفع', entity: 'order', groupBy: 'paymentMethod', agg: 'sum', field: 'total', where: { paymentStatus: 'paid' } },
@@ -286,5 +303,5 @@ export const restaurant: ProductDef = {
         items: (o!.data.items as OItem[]).map((i) => ({ name: i.name, qty: i.qty, extras: i.extras, lineTotal: i.lineTotal })) };
     } },
   ],
-  employeeModules: { orders: ['read', 'create', 'update'], menuItems: ['read'], menuCategories: ['read'], tables: ['read', 'update'], reservations: ['read', 'create', 'update'], shifts: ['read', 'create', 'update'], invoices: ['read'], branches: ['read'], ingredients: ['read'] },
+  employeeModules: { orders: ['read', 'create', 'update'], kitchen: ['read', 'update'], stations: ['read'], modifierGroups: ['read'], menuItems: ['read'], menuCategories: ['read'], tables: ['read', 'update'], reservations: ['read', 'create', 'update'], shifts: ['read', 'create', 'update'], invoices: ['read'], branches: ['read'], ingredients: ['read'] },
 };

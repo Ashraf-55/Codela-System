@@ -8,6 +8,10 @@ export interface FieldDef {
   max?: number; min?: number; values?: readonly string[]; entity?: string; // enum values / ref target
   fields?: Record<string, FieldDef>; // for lines
   unique?: boolean; sensitive?: boolean;
+  /** Arabic-first field name + English; filled from products/labels.ts by applyLabels() at registry load (plan 4.1). */
+  labelAr?: string; labelEn?: string;
+  /** enum value -> [ar, en] */
+  valueLabels?: Record<string, readonly [string, string]>;
 }
 export interface RecordRow { id: string; tenantId: string; entityType: string; code: string | null; data: Record<string, unknown>; createdAt: string; updatedAt: string }
 
@@ -19,12 +23,15 @@ export interface HookCtx {
   createFull(entity: string, input: Record<string, unknown>): RecordRow;     // full validation + hooks (nested transaction)
   byCode(entity: string, code: string): RecordRow | undefined;
   patch(id: string, data: Record<string, unknown>): RecordRow;
+  /** Trusted delete of a system-owned row (e.g. a released slot claim). Never used for business records. */
+  remove(id: string): void;
   fail(status: number, code: string, message: string): never;
 }
 export interface EntityDef {
   key: string; module: string; labelEn: string; labelAr: string;
   titleField: string; /* data field name or '$code' */ subtitleField?: string;
   fields: Record<string, FieldDef>;
+  ownRows?: { roles: string[]; field: string; from: string }; // these roles only ever see/change rows whose `field` points at their own `from` record (matched by login e-mail), e.g. an employee and their tasks
   autoCode?: string;                    // e.g. 'PT-' => PT-0001 per tenant
   searchFields?: string[];              // fields included in global + module search
   filterable?: string[]; sortable?: string[]; defaultSort?: { field: string; dir: 'asc' | 'desc' };
@@ -59,39 +66,39 @@ function validDate(v: string) {
   return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
 }
 
-function validateField(name: string, f: FieldDef, raw: unknown, errors: Record<string, string>): unknown {
-  const bad = (m: string) => { errors[name] = m; return undefined; };
+function validateField(name: string, f: FieldDef, raw: unknown, errors: Record<string, string>, codes: Record<string, string>): unknown {
+  const bad = (m: string, code = 'INVALID') => { errors[name] = m; codes[name] = code; return undefined; };
   const str = () => (typeof raw === 'string' ? raw.trim() : undefined);
   switch (f.type) {
     case 'string': case 'text': {
-      const s = str(); if (s === undefined) return bad('must be text');
-      if (f.required && !s) return bad('is required');
-      if (s.length > (f.max ?? (f.type === 'text' ? 5000 : 200))) return bad('is too long');
+      const s = str(); if (s === undefined) return bad('must be text', 'MUST_BE_TEXT');
+      if (f.required && !s) return bad('is required', 'REQUIRED');
+      if (s.length > (f.max ?? (f.type === 'text' ? 5000 : 200))) return bad('is too long', 'TOO_LONG');
       return s;
     }
-    case 'email': { const s = str()?.toLowerCase(); return s && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) && s.length <= 254 ? s : bad('must be a valid email'); }
-    case 'phone': { const s = typeof raw === 'string' ? latinDigits(raw).replace(/[\s\-().]/g, '') : ''; return /^\+?\d{7,15}$/.test(s) ? s : bad('must be a valid phone number'); }
-    case 'url': { const s = str(); return s && (/^https:\/\/[^\s]+$/.test(s) || /^\/api\/v1\/public\/files\/[0-9a-f-]{36}$/.test(s)) && s.length <= 500 ? s : bad('must be an https URL'); } // or an uploaded public file path
-    case 'date': { const s = str(); return s && validDate(s) ? s : bad('must be a date YYYY-MM-DD'); }
-    case 'time': { const s = str(); return s && /^([01]\d|2[0-3]):[0-5]\d$/.test(s) ? s : bad('must be a time HH:MM'); }
-    case 'datetime': { const s = str(); return s && !Number.isNaN(Date.parse(s)) && /^\d{4}-\d{2}-\d{2}T/.test(s) ? s : bad('must be an ISO datetime'); }
+    case 'email': { const s = str()?.toLowerCase(); return s && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) && s.length <= 254 ? s : bad('must be a valid email', 'INVALID_EMAIL'); }
+    case 'phone': { const s = typeof raw === 'string' ? latinDigits(raw).replace(/[\s\-().]/g, '') : ''; return /^\+?\d{7,15}$/.test(s) ? s : bad('must be a valid phone number', 'INVALID_PHONE'); }
+    case 'url': { const s = str(); return s && (/^https:\/\/[^\s]+$/.test(s) || /^\/api\/v1\/public\/files\/[0-9a-f-]{36}$/.test(s)) && s.length <= 500 ? s : bad('must be an https URL', 'INVALID_URL'); } // or an uploaded public file path
+    case 'date': { const s = str(); return s && validDate(s) ? s : bad('must be a date YYYY-MM-DD', 'INVALID_DATE'); }
+    case 'time': { const s = str(); return s && /^([01]\d|2[0-3]):[0-5]\d$/.test(s) ? s : bad('must be a time HH:MM', 'INVALID_TIME'); }
+    case 'datetime': { const s = str(); return s && !Number.isNaN(Date.parse(s)) && /^\d{4}-\d{2}-\d{2}T/.test(s) ? s : bad('must be an ISO datetime', 'INVALID_DATETIME'); }
     case 'int': case 'money': {
-      if (typeof raw !== 'number' || !Number.isInteger(raw) || !Number.isSafeInteger(raw)) return bad(f.type === 'money' ? 'must be an integer amount in minor units' : 'must be an integer');
+      if (typeof raw !== 'number' || !Number.isInteger(raw) || !Number.isSafeInteger(raw)) return f.type === 'money' ? bad('must be an integer amount in minor units', 'MUST_BE_MONEY') : bad('must be an integer', 'MUST_BE_INTEGER');
       const min = f.type === 'money' ? Math.max(f.min ?? 0, 0) : f.min;
-      if (min !== undefined && raw < min) return bad(`must be at least ${min}`);
-      if (f.max !== undefined && raw > f.max) return bad(`must be at most ${f.max}`);
+      if (min !== undefined && raw < min) return bad(`must be at least ${min}`, 'TOO_SMALL');
+      if (f.max !== undefined && raw > f.max) return bad(`must be at most ${f.max}`, 'TOO_LARGE');
       return raw;
     }
-    case 'bool': return typeof raw === 'boolean' ? raw : bad('must be true or false');
-    case 'enum': return typeof raw === 'string' && f.values!.includes(raw) ? raw : bad(`must be one of: ${f.values!.join(', ')}`);
-    case 'ref': return typeof raw === 'string' && raw.length > 0 && raw.length <= 64 ? raw : bad('must be a record id');
+    case 'bool': return typeof raw === 'boolean' ? raw : bad('must be true or false', 'MUST_BE_BOOLEAN');
+    case 'enum': return typeof raw === 'string' && f.values!.includes(raw) ? raw : bad(`must be one of: ${f.values!.join(', ')}`, 'INVALID_CHOICE');
+    case 'ref': return typeof raw === 'string' && raw.length > 0 && raw.length <= 64 ? raw : bad('must be a record id', 'INVALID_REF');
     case 'lines': {
-      if (!Array.isArray(raw)) return bad('must be a list');
-      if (raw.length > (f.max ?? 100)) return bad('has too many rows');
+      if (!Array.isArray(raw)) return bad('must be a list', 'MUST_BE_LIST');
+      if (raw.length > (f.max ?? 100)) return bad('has too many rows', 'TOO_MANY_ROWS');
       return raw.map((row, i) => {
-        if (row === null || typeof row !== 'object') { errors[`${name}.${i}`] = 'must be an object'; return {}; }
+        if (row === null || typeof row !== 'object') { errors[`${name}.${i}`] = 'must be an object'; codes[`${name}.${i}`] = 'MUST_BE_OBJECT'; return {}; }
         const r = validateData({ fields: f.fields! }, row as Record<string, unknown>, { partial: false });
-        for (const [k, m] of Object.entries(r.errors)) errors[`${name}.${i}.${k}`] = m;
+        for (const [k, m] of Object.entries(r.errors)) { errors[`${name}.${i}.${k}`] = m; codes[`${name}.${i}.${k}`] = r.codes[k] ?? 'INVALID'; }
         return r.data;
       });
     }
@@ -100,22 +107,22 @@ function validateField(name: string, f: FieldDef, raw: unknown, errors: Record<s
 
 /** Validate + normalize input for an entity. Unknown and readonly fields are dropped (no mass assignment). */
 export function validateData(def: Pick<EntityDef, 'fields'>, input: unknown, opts: { partial: boolean }) {
-  const errors: Record<string, string> = {}; const data: Record<string, unknown> = {};
+  const errors: Record<string, string> = {}; const codes: Record<string, string> = {}; const data: Record<string, unknown> = {};
   const src = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   for (const [name, f] of Object.entries(def.fields)) {
     if (f.readonly) continue;
     const has = Object.prototype.hasOwnProperty.call(src, name);
     const raw = has ? src[name] : undefined;
     if (raw === undefined || raw === null) {
-      if (has && raw === null && f.required) { errors[name] = 'is required'; continue; }
+      if (has && raw === null && f.required) { errors[name] = 'is required'; codes[name] = 'REQUIRED'; continue; }
       if (has && raw === null) { data[name] = null; continue; }
-      if (!opts.partial) { if (f.default !== undefined) data[name] = f.default; else if (f.required) errors[name] = 'is required'; }
+      if (!opts.partial) { if (f.default !== undefined) data[name] = f.default; else if (f.required) { errors[name] = 'is required'; codes[name] = 'REQUIRED'; } }
       continue;
     }
-    const v = validateField(name, f, raw, errors);
+    const v = validateField(name, f, raw, errors, codes);
     if (v !== undefined) data[name] = v;
   }
-  return { data, errors };
+  return { data, errors, codes };
 }
 
 /** "Now" in the tenant's own timezone (Settings -> timezone), so past/future checks and cancellation windows follow the business's clock, not UTC. */

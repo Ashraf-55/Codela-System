@@ -4,7 +4,7 @@ import { ApiError, api } from '@/lib/api';
 import { enumLabel, fieldLabel, type Locale } from '@/lib/i18n';
 import { TRACK } from '@/lib/track';
 
-interface Spec { type: string; required: boolean; values?: string[]; entity?: string }
+interface Spec { type: string; required: boolean; values?: string[]; entity?: string; labelAr?: string; labelEn?: string; valueLabels?: Record<string, [string, string]> }
 export function PublicForm({ formKey, label, fields, refs, locale, site }: { formKey: string; label: string; fields: Record<string, Spec>; refs: Record<string, { id: string; title: string }[]>; locale: Locale; site?: string }) {
   const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle'); const [err, setErr] = useState<ApiError | null>(null);
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -15,13 +15,13 @@ export function PublicForm({ formKey, label, fields, refs, locale, site }: { for
   if (state === 'done') return <div className="alert ok" role="status">{locale === 'ar' ? 'تم الإرسال بنجاح، شكرًا لك.' : 'Sent successfully — thank you.'}</div>;
   return (
     <form className="card stack" onSubmit={submit} noValidate aria-label={label}><h3>{label}</h3>
-      {err && <div className="alert error" role="alert">{err.message}{err.fields && Object.entries(err.fields).map(([k, v]) => <div key={k}>{fieldLabel(k, locale)}: {v.join(', ')}</div>)}</div>}
+      {err && <div className="alert error" role="alert">{(err as ApiError & { fieldMessages?: Record<string, { ar: string; en: string }> }).fieldMessages ? (locale === 'ar' ? 'تأكد من الحقول التالية:' : 'Please check these fields:') : err.message}{err.fields && Object.entries(err.fields).map(([k, v]) => <div key={k}>{fieldLabel(k, locale, fields[k])}: {(err as ApiError & { fieldMessages?: Record<string, { ar: string; en: string }> }).fieldMessages?.[k]?.[locale] ?? v.join(', ')}</div>)}</div>}
       <div className="grid g2">{Object.entries(fields).map(([k, s]) => (
-        <label key={k} className="field">{fieldLabel(k, locale)}{s.required && ' *'}
-          {s.type === 'text' ? <textarea name={k} /> : s.type === 'enum' ? <select name={k}><option value="" />{s.values!.map((v) => <option key={v} value={v}>{enumLabel(v, locale)}</option>)}</select>
+        <label key={k} className="field">{fieldLabel(k, locale, s)}{s.required && ' *'}
+          {s.type === 'text' ? <textarea name={k} /> : s.type === 'enum' ? <select name={k}><option value="" />{s.values!.map((v) => <option key={v} value={v}>{enumLabel(v, locale, s)}</option>)}</select>
             : s.type === 'ref' ? <select name={k}><option value="" />{(refs[s.entity!] ?? []).map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>
             : <input name={k} className={['phone', 'email', 'date', 'time', 'int'].includes(s.type) ? 'ltr' : undefined} type={s.type === 'email' ? 'email' : s.type === 'phone' ? 'tel' : s.type === 'date' ? 'date' : s.type === 'time' ? 'time' : 'text'} />}</label>))}</div>
-      <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: 'absolute', insetInlineStart: -9999, width: 1, height: 1 }} />
+      <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hp-field" />
       <div><button className="btn primary" disabled={state === 'busy'}>{locale === 'ar' ? 'إرسال' : 'Send'}</button></div>
     </form>
   );

@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import dns from 'node:dns/promises';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { auditLogs, domains, tenantSites, tenants, type Db } from '@codela/db';
-import { PRODUCT_THEMES, type ProductSlug } from '@codela/design';
-import { DEFAULT_HOURS, defaultSections, type SiteLocale } from '@codela/shared';
+import { PRODUCT_THEMES, isIconKey, type ProductSlug } from '@codela/design';
+import { DEFAULT_HOURS, SITE_VISUALS, TEMPLATE_LIBRARY, defaultSections, type SiteLocale } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
 import { getEntitlements } from './entitlements';
 import { requirePermission } from './auth';
@@ -15,9 +15,8 @@ export const defaultResolveTxt: ResolveTxt = async (host) => {
   try { return (await dns.resolveTxt(host)).map((parts) => parts.join('')); } catch { return []; }
 };
 
-export const TEMPLATES: Record<string, { premium: boolean }> = {
-  classic: { premium: false }, modern: { premium: false }, 'premium-clinic': { premium: true }, 'premium-store': { premium: true },
-};
+// the template library (packages/shared/src/site-templates.ts) is the single list; the four original keys stay valid and look the same
+export const TEMPLATES: Record<string, { premium: boolean }> = Object.fromEntries(TEMPLATE_LIBRARY.map((t) => [t.key, { premium: t.premium }]));
 const SECTION_TYPES = ['hero', 'about', 'services', 'team', 'gallery', 'testimonials', 'contact', 'faq', 'pricing', 'products', 'map', 'hours', 'booking'] as const;
 
 const httpsUrl = z.string().url().max(500).refine((u) => u.startsWith('https://'), 'must be an https URL');
@@ -27,8 +26,11 @@ const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be #rrggbb');
 const imgRef = z.union([httpsUrl, z.string().regex(/^\/api\/v1\/public\/files\/[0-9a-f-]{36}$/, 'must be an uploaded image or an https URL')]);
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM');
 // One item shape serves the owner-editable lists: highlights, services, team members (title = name, text = job title, photoUrl), gallery images, FAQ, testimonials.
-const contentItem = z.object({ title: z.string().trim().max(200).default(''), text: z.string().max(1500).optional(), photoUrl: imgRef.optional() }).strict();
-const sectionContent = z.object({ title: z.string().max(200).optional(), text: z.string().max(3000).optional(), items: z.array(contentItem).max(40).optional() }).passthrough();
+const iconKey = z.string().refine(isIconKey, 'unknown icon');
+const contentItem = z.object({ title: z.string().trim().max(200).default(''), text: z.string().max(1500).optional(), photoUrl: imgRef.optional(), icon: iconKey.optional() }).strict();
+// hero: one short line and 3-4 two-word features with an icon (plan 5.1)
+const heroFeature = z.object({ icon: iconKey, title: z.string().trim().min(1).max(40) }).strict();
+const sectionContent = z.object({ title: z.string().max(200).optional(), text: z.string().max(3000).optional(), tagline: z.string().trim().max(140).optional(), features: z.array(heroFeature).max(4).optional(), items: z.array(contentItem).max(40).optional() }).passthrough();
 export const seoSchema = z.object({ title: z.string().trim().max(70).optional(), description: z.string().trim().max(200).optional(), ogImage: imgRef.nullish(), keywords: z.string().trim().max(200).optional(), noindex: z.boolean().optional() }).strict();
 export const hoursSchema = z.object({
   weekly: z.array(z.object({ day: z.number().int().min(0).max(6), closed: z.boolean().default(false), open: hhmm.default('09:00'), close: hhmm.default('17:00') })
@@ -50,17 +52,36 @@ export const siteSchema = z.object({
   brand: z.object({
     name: z.string().trim().min(1).max(120), primaryColor: color, secondaryColor: color,
     logoUrl: logoRef.nullish(), faviconUrl: httpsUrl.nullish(), description: z.string().max(1000).default(''),
+    coverUrl: imgRef.nullish(), coverVideoUrl: httpsUrl.refine((u) => /\.(mp4|webm)(\?|$)/i.test(u), 'must be an .mp4 or .webm link').nullish(), tagline: z.string().trim().max(140).nullish(),
     phone: z.string().max(30).nullish(), email: z.string().email().nullish(), address: z.string().max(300).nullish(),
     socials: z.record(z.string().max(30), httpsUrl).refine((o) => Object.keys(o).length <= 10).default({}),
   }),
   sections: z.array(z.object({ type: z.enum(SECTION_TYPES), enabled: z.boolean(), content: sectionContent })).max(30),
   seo: seoSchema.optional(), hours: hoursSchema.optional(), theme: themeSchema.optional(), pages: z.array(pageSchema).max(12).optional(),
+  // 1 = the original look (existing published sites stay exactly as they are); 2 = hero with cover/features, icon cards, new card design and motion
+  designVersion: z.union([z.literal(1), z.literal(2)]).optional(),
 }).superRefine((v, ctx) => { const seen = new Set<string>(); (v.pages ?? []).forEach((pg, i) => { if (seen.has(pg.slug)) ctx.addIssue({ code: 'custom', path: ['pages', i, 'slug'], message: 'duplicate slug: every page needs its own address' }); seen.add(pg.slug); }); })
   .refine((v) => JSON.stringify(v).length < 200_000, 'site content too large');
 
 const HOST = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
-export function siteRouters(db: Db, o: { rootDomain: string; resolveTxt: ResolveTxt }) {
+/** Short-lived signed link that lets the owner SEE the draft with a template, without publishing (plan 6.1 "try"). */
+const PREVIEW_TTL_MS = 30 * 60 * 1000;
+export const signPreview = (secret: string, tenantId: string, templateKey: string, designVersion: number, now = Date.now()) => {
+  const exp = now + PREVIEW_TTL_MS; const body = `${tenantId}.${templateKey}.${designVersion}.${exp}`;
+  return `${Buffer.from(body).toString('base64url')}.${createHmac('sha256', secret).update(body).digest('base64url')}`;
+};
+export function verifyPreview(secret: string, token: string, now = Date.now()): { tenantId: string; templateKey: string; designVersion: 1 | 2 } | null {
+  const [b64, sig] = token.split('.'); if (!b64 || !sig) return null;
+  let body: string; try { body = Buffer.from(b64, 'base64url').toString('utf8'); } catch { return null; }
+  const want = createHmac('sha256', secret).update(body).digest(); let got: Buffer; try { got = Buffer.from(sig, 'base64url'); } catch { return null; }
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+  const [tenantId, templateKey, dv, exp] = body.split('.'); if (!tenantId || !(templateKey in TEMPLATES) || Number(exp) < now) return null;
+  return { tenantId, templateKey, designVersion: dv === '1' ? 1 : 2 };
+}
+
+export function siteRouters(db: Db, o: { rootDomain: string; resolveTxt: ResolveTxt; secret?: string }) {
+  const secret = o.secret ?? process.env.CSRF_SECRET ?? 'dev-only-csrf-secret-change-me';
   const root = o.rootDomain.toLowerCase();
   const authed = Router(); const pub = Router();
 
@@ -68,8 +89,9 @@ export function siteRouters(db: Db, o: { rootDomain: string; resolveTxt: Resolve
     const t = db.select().from(tenants).where(eq(tenants.id, tenantId)).get()!;
     const th = PRODUCT_THEMES[t.productSlug as ProductSlug];
     // a new website starts with real "who we are / what we do / our services" text for the product (in the business language), not empty boxes
-    return { brand: { name: t.name, primaryColor: th?.primary ?? '#1d4ed8', secondaryColor: th?.accent ?? '#c2410c', description: '', socials: {} },
-      sections: defaultSections(t.productSlug, (t.locale === 'en' ? 'en' : 'ar') as SiteLocale, t.name), seo: {}, hours: DEFAULT_HOURS, theme: {} };
+    const loc = (t.locale === 'en' ? 'en' : 'ar') as SiteLocale;
+    return { brand: { name: t.name, primaryColor: th?.primary ?? '#1d4ed8', secondaryColor: th?.accent ?? '#c2410c', description: '', socials: {}, tagline: SITE_VISUALS[t.productSlug]?.tagline[loc] ?? '' },
+      sections: defaultSections(t.productSlug, loc, t.name), seo: {}, hours: DEFAULT_HOURS, theme: {}, designVersion: 2 };
   };
   const ensureSite = (tenantId: string) => {
     let row = db.select().from(tenantSites).where(eq(tenantSites.tenantId, tenantId)).get();
@@ -81,6 +103,13 @@ export function siteRouters(db: Db, o: { rootDomain: string; resolveTxt: Resolve
     const r = ensureSite(req.auth!.tenantId);
     res.json({ data: { templateKey: r.templateKey, draft: r.draft, publishedAt: r.publishedAt } });
   });
+  authed.post('/tenant/site/preview', requirePermission('tenant.settings'), (req, res, next) => {
+    try {
+      const b = z.object({ templateKey: z.string().refine((k) => k in TEMPLATES, 'unknown template'), designVersion: z.union([z.literal(1), z.literal(2)]).default(2) }).parse(req.body);
+      ensureSite(req.auth!.tenantId); // premium templates can be tried by anyone; only applying one needs the add-on
+      res.json({ data: { token: signPreview(secret, req.auth!.tenantId, b.templateKey, b.designVersion), expiresInMinutes: PREVIEW_TTL_MS / 60000 } });
+    } catch (e) { next(e); }
+  });
   authed.put('/tenant/site', requirePermission('tenant.settings'), (req, res, next) => {
     try {
       const b = siteSchema.parse(req.body); const tenantId = req.auth!.tenantId;
@@ -88,7 +117,8 @@ export function siteRouters(db: Db, o: { rootDomain: string; resolveTxt: Resolve
         throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', 'This template requires the Premium templates add-on');
       const prev = ensureSite(tenantId).draft as { seo?: unknown; hours?: unknown; theme?: unknown; pages?: unknown };
       // seo / hours / theme that a client does not send keep their stored value (older clients never overwrite them with nothing)
-      const draft = { brand: b.brand, sections: b.sections, seo: b.seo ?? prev.seo ?? {}, hours: b.hours ?? prev.hours ?? DEFAULT_HOURS, theme: b.theme ?? prev.theme ?? {}, pages: b.pages ?? prev.pages ?? [] };
+      const dv = b.designVersion ?? (prev as { designVersion?: number }).designVersion;
+      const draft = { brand: b.brand, sections: b.sections, seo: b.seo ?? prev.seo ?? {}, hours: b.hours ?? prev.hours ?? DEFAULT_HOURS, theme: b.theme ?? prev.theme ?? {}, pages: b.pages ?? prev.pages ?? [], ...(dv ? { designVersion: dv } : {}) };
       db.update(tenantSites).set({ templateKey: b.templateKey, draft }).where(eq(tenantSites.tenantId, tenantId)).run();
       res.json({ data: { templateKey: b.templateKey, draft } });
     } catch (e) { next(e); }
@@ -176,9 +206,16 @@ export function siteRouters(db: Db, o: { rootDomain: string; resolveTxt: Resolve
       if (!t) throw notFound('Site not found');
       const tenantId = t.id;
       const s = db.select().from(tenantSites).where(eq(tenantSites.tenantId, tenantId)).get();
+      // ?preview=<signed token>: the DRAFT with the template from the token, for the owner only, never cached, never indexed
+      const pv = typeof req.query.preview === 'string' ? verifyPreview(secret, req.query.preview) : null;
+      if (pv && pv.tenantId === tenantId && s) {
+        const dr = s.draft as { brand: unknown; sections: unknown; seo?: unknown; hours?: unknown; theme?: unknown; pages?: { enabled?: boolean }[] };
+        res.setHeader('cache-control', 'no-store');
+        return void res.json({ data: { templateKey: pv.templateKey, designVersion: pv.designVersion, preview: true, brand: dr.brand, sections: dr.sections, seo: { ...((dr.seo as object) ?? {}), noindex: true }, hours: dr.hours ?? null, theme: dr.theme ?? {}, pages: (dr.pages ?? []).filter((x) => x.enabled !== false), locale: t.locale, currency: t.currency, productSlug: t.productSlug, publishedAt: null } });
+      }
       if (!s?.published) throw notFound('Site not found');
-      const p = s.published as { templateKey: string; brand: unknown; sections: unknown; seo?: unknown; hours?: unknown; theme?: unknown; pages?: { enabled?: boolean }[] };
-      res.json({ data: { templateKey: p.templateKey, brand: p.brand, sections: p.sections, seo: p.seo ?? {}, hours: p.hours ?? null, theme: p.theme ?? {}, pages: (p.pages ?? []).filter((x) => x.enabled !== false), locale: t.locale, currency: t.currency, productSlug: t.productSlug, publishedAt: s.publishedAt } });
+      const p = s.published as { templateKey: string; designVersion?: number; brand: unknown; sections: unknown; seo?: unknown; hours?: unknown; theme?: unknown; pages?: { enabled?: boolean }[] };
+      res.json({ data: { templateKey: p.templateKey, designVersion: p.designVersion === 2 ? 2 : 1, brand: p.brand, sections: p.sections, seo: p.seo ?? {}, hours: p.hours ?? null, theme: p.theme ?? {}, pages: (p.pages ?? []).filter((x) => x.enabled !== false), locale: t.locale, currency: t.currency, productSlug: t.productSlug, publishedAt: s.publishedAt } });
     } catch (e) { next(e); }
   });
   return { authed, pub, resolveTenant };

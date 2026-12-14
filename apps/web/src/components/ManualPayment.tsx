@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { ApiError, api } from '@/lib/api';
+import { ApiError, api, toApiError } from '@/lib/api';
 import { fmtMoney } from '@/lib/i18n';
 import { useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
@@ -35,7 +35,7 @@ export function ManualPayment({ canManage, onChanged, preselect }: { canManage: 
       const res = await fetch(`/api/v1/tenant/subscription/manual-payment?${qs.toString()}`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', body: file,
         headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name), ...(csrf ? { 'x-csrf-token': csrf } : {}) } });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new ApiError(res.status, json?.error?.code ?? 'ERROR', json?.error?.message ?? res.statusText, json?.error?.fields);
+      if (!res.ok) throw toApiError(res.status, json, res.statusText);
       setMsg({ ok: true, text: t('تم إرسال الطلب. سيتم تفعيل الاشتراك بعد مراجعته.', 'Submitted. Your subscription is activated once the payment is reviewed.') });
       setReference(''); setPayer(''); setFile(null); hist.reload(); onChanged?.();
     } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } finally { setBusy(false); }

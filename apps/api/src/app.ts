@@ -7,6 +7,8 @@ import { ZodError } from 'zod';
 import { addOns, addonEvents, auditLogs, leads, memberships, notifications, plans, products, rolePermissions, roles, scoped, sessions, subscriptionEvents as subscriptionEventsTable, subscriptions, tenantAddOns, tenants, users, type Db } from '@codela/db';
 import { SYSTEM_ROLES, applyEvent, startTrial } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
+import { translateMessage } from './messages-ar';
+import { dbHealth } from './perf';
 import { CSRF_COOKIE, SESSION_COOKIE, authenticate, requirePermission } from './auth';
 import { csrfFor, hashPassword, newToken, sha256 } from './security';
 import * as S from './schemas';
@@ -19,6 +21,8 @@ import { dispatchQueued, outboxRouter, type Providers } from './outbox';
 import { applyPaymentResult, billingRouters, resolveGateways, startCheckout, type ProviderChoice } from './billing';
 import { getProduct } from './products/registry';
 import { productPublicRouter, productTenantRouter } from './products/routes';
+import { medicalRouter } from './medical';
+import { realestateRouter } from './realestate';
 import { parseTrustProxy, type TrustProxySetting } from './trust-proxy';
 import { providersFromEnv } from './providers/notify';
 import { filesRouters } from './uploads';
@@ -85,6 +89,7 @@ export function createApp(opts: AppOptions) {
 
   const api = express.Router();
   api.get('/health', (_req, res) => res.json({ data: { status: 'ok' } }));
+  api.get('/health/db', (_req, res, next) => { try { res.json({ data: dbHealth(db) }); } catch (e) { next(e); } });
   // Readiness: proves the database answers (use for load-balancer / uptime checks); /health only proves the process is up.
   api.get('/ready', (_req, res) => { try { db.get(sql`select 1 as ok`); res.json({ data: { status: 'ready' } }); } catch { res.status(503).json({ error: { code: 'NOT_READY', message: 'Database unavailable' } }); } });
 
@@ -262,7 +267,7 @@ export function createApp(opts: AppOptions) {
   });
 
 
-  const site = siteRouters(db, { rootDomain: opts.rootDomain ?? process.env.ROOT_DOMAIN ?? 'localhost', resolveTxt: opts.resolveTxt ?? defaultResolveTxt });
+  const site = siteRouters(db, { rootDomain: opts.rootDomain ?? process.env.ROOT_DOMAIN ?? 'localhost', resolveTxt: opts.resolveTxt ?? defaultResolveTxt, secret: csrfSecret });
   const formLimiter = rateLimit({ windowMs: 15 * 60_000, limit: opts.publicFormRateLimitMax ?? 20, standardHeaders: true, legacyHeaders: false,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, try again later' } } });
   site.pub.post('/leads', formLimiter, (req, res, next) => {
@@ -307,6 +312,8 @@ export function createApp(opts: AppOptions) {
   fleetDriverRoutes(authed, db, { uploadDir, hashPassword, assertWithinLimit, audit, isUnique });
   authed.use(outboxRouter(db, providers));
   authed.use('/tenant', productTenantRouter(db));
+  authed.use('/tenant/medical', medicalRouter(db));
+  authed.use('/tenant/realestate', realestateRouter(db));
 
   // ---- subscription ----
   const subView = (tenantId: string) => {
@@ -436,9 +443,9 @@ export function createApp(opts: AppOptions) {
     if (err instanceof ZodError) {
       const fields: Record<string, string[]> = {};
       for (const i of err.issues) (fields[i.path.join('.') || '_'] ??= []).push(i.message);
-      return void res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input', fields } });
+      return void res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input', messageAr: translateMessage('Invalid input'), fields } });
     }
-    if (err instanceof HttpError) return void res.status(err.status).json({ error: { code: err.code, message: err.message, fields: err.fields } });
+    if (err instanceof HttpError) return void res.status(err.status).json({ error: { code: err.code, message: err.message, messageAr: translateMessage(err.message), fields: err.fields, ...(err.fieldCodes ? { fieldCodes: err.fieldCodes, fieldMessages: err.fieldMessages } : {}) } });
     if ((err as { type?: string })?.type === 'entity.too.large') return void res.status(413).json({ error: { code: 'FILE_TOO_LARGE', message: 'Request body is too large' } });
     if ((err as { type?: string })?.type === 'entity.parse.failed') return void res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Malformed JSON' } });
     console.error('[api] unhandled error', req.method, req.path, (err as Error)?.message);

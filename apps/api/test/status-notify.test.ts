@@ -11,7 +11,8 @@ describe('status notifications for products without a dedicated hook', () => {
   it('booking: confirmed -> e-mail (or normalised SMS when only a phone exists); unchanged/other statuses are silent', async () => {
     const { db, app } = setup(); const t = await tenantClient(app, 'stn', 'booking');
     const customers: Record<string, RecordRow> = { c1: rec('customer', 'C-1', { name: 'Ali', email: 'ali@x.com' }, 'c1'), c2: rec('customer', 'C-2', { name: 'Mona', phone: '01012345678' }, 'c2') };
-    const ctx = { db, tenantId: t.tenantId, get: (id: string) => customers[id] } as unknown as HookCtx;
+    // the booking hook also keeps slot locks / waitlist / commissions in step, so the stub offers the (empty) lookups those use
+    const ctx = { db, tenantId: t.tenantId, now: new Date(), get: (id: string) => customers[id], find: () => [], create: () => ({}), patch: () => undefined } as unknown as HookCtx;
     const hook = PRODUCTS.booking.entities.find((e) => e.key === 'appointment')!.afterSave!;
     const upd = (cust: string, from: string, to: string) => hook(ctx, { action: 'update', record: rec('appointment', 'B-1', { customerId: cust, status: to, date: '2030-01-01', startTime: '10:00' }), previous: rec('appointment', 'B-1', { customerId: cust, status: from }) });
     upd('c1', 'pending', 'confirmed'); upd('c2', 'pending', 'cancelled'); upd('c1', 'confirmed', 'confirmed'); upd('c1', 'pending', 'no_show');

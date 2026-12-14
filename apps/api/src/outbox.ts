@@ -6,6 +6,7 @@ import { getEntitlements } from './entitlements';
 import { requirePermission } from './auth';
 import { renderTemplate } from './templates';
 import { queueAppointmentReminders, queueRenewalNotices } from './reminders';
+import { queueLearningNotices, scrubOldLearningNotices } from './learning-notices';
 
 export type Channel = 'email' | 'sms' | 'whatsapp';
 export interface Message { to: string; subject?: string; body: string }
@@ -53,7 +54,7 @@ export function startOutboxWorker(db: Db, providers: Providers, everyMs = 60_000
   let lastReminders = 0;
   const t = setInterval(() => {
     const now = Date.now();
-    if (now - lastReminders >= 3_600_000) { lastReminders = now; try { queueAppointmentReminders(db); queueRenewalNotices(db); } catch (e) { console.error('[outbox] reminders failed', String((e as Error)?.message ?? e)); } }
+    if (now - lastReminders >= 3_600_000) { lastReminders = now; try { queueAppointmentReminders(db); queueRenewalNotices(db); queueLearningNotices(db); scrubOldLearningNotices(db); } catch (e) { console.error('[outbox] reminders failed', String((e as Error)?.message ?? e)); } }
     retryDue(db, providers).catch((e) => console.error('[outbox] retry failed', String(e?.message ?? e)));
   }, everyMs); t.unref(); return () => clearInterval(t);
 }

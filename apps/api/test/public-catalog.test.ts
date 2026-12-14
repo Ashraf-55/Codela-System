@@ -33,7 +33,7 @@ describe('public site metadata (drives tenant websites)', () => {
     const m = await request(ctx.app).get('/api/v1/public/site-meta').set('Host', 'alpha.codela.test');
     expect(m.status).toBe(200); expect(m.body.data.productSlug).toBe('medical');
     expect(m.body.data.catalogs.map((c: { entity: string }) => c.entity)).toEqual(expect.arrayContaining(['doctor', 'service', 'specialty']));
-    expect(m.body.data.catalogs.find((c: { entity: string }) => c.entity === 'doctor').fields).toEqual(expect.arrayContaining([{ key: 'name', type: 'string' }]));
+    expect(m.body.data.catalogs.find((c: { entity: string }) => c.entity === 'doctor').fields).toEqual(expect.arrayContaining([expect.objectContaining({ key: 'name', type: 'string', labelAr: 'الاسم' })]));
     const f = m.body.data.forms.find((x: { key: string }) => x.key === 'inquiry'); expect(f.fields.phone).toMatchObject({ type: 'phone', required: true });
     expect(JSON.stringify(m.body)).not.toMatch(/tenantId|beforeSave|handler/);
     expect((await request(ctx.app).get('/api/v1/public/site-meta').set('Host', 'beta.codela.test')).body.data.catalogs.map((c: { entity: string }) => c.entity)).toContain('menuItem');

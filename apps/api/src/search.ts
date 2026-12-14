@@ -1,4 +1,5 @@
-import { and, count, eq, inArray, like, or, sql, asc } from 'drizzle-orm';
+import { TtlCache, tenantVersion } from './cache';
+import { and, count, eq, inArray, like, sql, asc } from 'drizzle-orm';
 import { searchIndex, type Db } from '@codela/db';
 import { hasPermission } from '@codela/shared';
 
@@ -26,18 +27,33 @@ export function removeFromIndex(db: Db, tenantId: string, entityType: string, en
   db.delete(searchIndex).where(and(eq(searchIndex.tenantId, tenantId), eq(searchIndex.entityType, entityType), eq(searchIndex.entityId, entityId))).run();
 }
 
+/** FTS5 (trigram) MATCH text for the tokens that are long enough for it; shorter tokens still go through LIKE. Every term is double-quoted so user input can never inject FTS syntax. */
+export const ftsTokens = (q: string) => normalize(q).split(' ').filter(Boolean);
+/** Only the words go into MATCH. Tenant and entity are filtered on the joined search_index row: putting them inside MATCH makes SQLite intersect a posting list as long as the whole business (measured ~20x slower on 100k records). */
+export const ftsQuery = (tokens: string[]) => tokens.map((t) => `keywords : "${t.replace(/"/g, '""')}"`).join(' AND ');
+
+const keysCache = new TtlCache<string[]>(60_000, 2000);
+
 export interface SearchParams { q: string; page: number; pageSize: number; entityType?: string }
 export function search(db: Db, tenantId: string, permissions: string[], p: SearchParams) {
-  const keys = db.selectDistinct({ k: searchIndex.permissionKey }).from(searchIndex).where(eq(searchIndex.tenantId, tenantId)).all().map((r) => r.k);
+  // the list of permission keys present in this business's index changes only when a new kind of record first appears: cached per business and invalidated by any write
+  const keys = keysCache.get(`${tenantId}|${tenantVersion(tenantId)}`, () => db.selectDistinct({ k: searchIndex.permissionKey }).from(searchIndex).where(eq(searchIndex.tenantId, tenantId)).all().map((r) => r.k));
   const allowed = keys.filter((k) => hasPermission(permissions, k));
   const q = normalize(p.q);
   const tokens = q.split(' ').filter(Boolean);
-  const textMatch = and(...tokens.map((t) => like(searchIndex.keywords, `%${escapeLike(t)}%`).append(sql` ESCAPE '\\'`)));
+  const long = tokens.filter((t) => [...t].length >= 3); const short = tokens.filter((t) => [...t].length < 3);
+  // tokens of 3+ characters use the FTS5 trigram index (substring match, fast); 1-2 character tokens keep the LIKE scan
+  // one IN (…) over rowids (the FTS hits UNION the exact id) lets SQLite jump straight to those rows; an OR across the table forced a scan of the whole business
+  const looksLikeId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.q.trim()); // ids are UUIDs: only then is the exact-id lookup worth a second branch
+  const shortLike = short.map((t) => like(searchIndex.keywords, `%${escapeLike(t)}%`).append(sql` ESCAPE '\\'`));
+  const textMatch = long.length
+    ? and(looksLikeId ? sql`${searchIndex}.rowid in (select rowid from search_fts where search_fts match ${ftsQuery(long)} union select rowid from search_index where tenant_id = ${tenantId} and entity_id = ${p.q.trim()})` : sql`${searchIndex}.rowid in (select rowid from search_fts where search_fts match ${ftsQuery(long)})`, ...shortLike)
+    : looksLikeId ? eq(searchIndex.entityId, p.q.trim()) : and(...shortLike);
   const where = and(
     eq(searchIndex.tenantId, tenantId), // tenant isolation: always injected
     inArray(searchIndex.permissionKey, allowed.length ? [...allowed] : ['__none__']),
     p.entityType ? eq(searchIndex.entityType, p.entityType) : undefined,
-    or(textMatch, eq(searchIndex.entityId, p.q.trim())),
+    textMatch,
   );
   const total = db.select({ c: count() }).from(searchIndex).where(where).get()!.c;
   const rows = db.select({ entityType: searchIndex.entityType, entityId: searchIndex.entityId, title: searchIndex.title, subtitle: searchIndex.subtitle })

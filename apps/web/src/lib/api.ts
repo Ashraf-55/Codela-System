@@ -1,5 +1,15 @@
 export class ApiError extends Error {
+  fieldMessages?: Record<string, { ar: string; en: string }>; fieldCodes?: Record<string, string>; messageAr?: string;
   constructor(public status: number, public code: string, message: string, public fields?: Record<string, string[]>) { super(message); }
+}
+/** The language the visitor chose (cookie `locale`, default Arabic) — used to show server messages in that language (plan 4.1). */
+const currentLocale = (): 'ar' | 'en' => (typeof document !== 'undefined' && /(?:^|; )locale=en(?:;|$)/.test(document.cookie) ? 'en' : 'ar');
+interface ErrBody { error?: { code?: string; message?: string; messageAr?: string; fields?: Record<string, string[]>; fieldMessages?: Record<string, { ar: string; en: string }>; fieldCodes?: Record<string, string> } }
+export function toApiError(status: number, json: ErrBody | undefined, fallback: string): ApiError {
+  const e = json?.error; const loc = currentLocale();
+  const fields = e?.fieldMessages ? Object.fromEntries(Object.entries(e.fieldMessages).map(([k, m]) => [k, [m[loc]]])) : e?.fields;
+  const err = new ApiError(status, e?.code ?? 'ERROR', loc === 'ar' && e?.messageAr ? e.messageAr : e?.message ?? fallback, fields);
+  err.fieldMessages = e?.fieldMessages; err.fieldCodes = e?.fieldCodes; err.messageAr = e?.messageAr; return err;
 }
 export type Scope = 'tenant' | 'platform' | 'portal';
 const cookie = (name: string) => (typeof document === 'undefined' ? '' : document.cookie.split('; ').find((c) => c.startsWith(name + '='))?.split('=')[1] ?? '');
@@ -14,7 +24,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   if (opts.site) headers['x-codela-site'] = opts.site;
   const res = await fetch(`/api/v1${path}`, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body), credentials: 'same-origin', cache: 'no-store' });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, json?.error?.code ?? 'ERROR', json?.error?.message ?? res.statusText, json?.error?.fields);
+  if (!res.ok) throw toApiError(res.status, json, res.statusText);
   return json as Res<T>;
 }
 
@@ -24,7 +34,7 @@ export async function uploadFile(purpose: string, file: File): Promise<{ id: str
   if (t) headers['x-csrf-token'] = t;
   const res = await fetch(`/api/v1/tenant/files?purpose=${encodeURIComponent(purpose)}`, { method: 'POST', headers, body: file, credentials: 'same-origin', cache: 'no-store' });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, json?.error?.code ?? 'ERROR', json?.error?.message ?? res.statusText, json?.error?.fields);
+  if (!res.ok) throw toApiError(res.status, json, res.statusText);
   return json.data;
 }
 
@@ -36,7 +46,7 @@ export function uploadLessonMedia(kind: 'video' | 'material', lessonId: string, 
     xhr.setRequestHeader('content-type', 'application/octet-stream'); xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name)); if (t) xhr.setRequestHeader('x-csrf-token', t);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100)); };
     xhr.onerror = () => reject(new ApiError(0, 'NETWORK', 'Network error while uploading'));
-    xhr.onload = () => { let j: any = {}; try { j = JSON.parse(xhr.responseText); } catch { /* not JSON */ } if (xhr.status >= 200 && xhr.status < 300) resolve(j.data); else reject(new ApiError(xhr.status, j?.error?.code ?? 'ERROR', j?.error?.message ?? xhr.statusText, j?.error?.fields)); };
+    xhr.onload = () => { let j: any = {}; try { j = JSON.parse(xhr.responseText); } catch { /* not JSON */ } if (xhr.status >= 200 && xhr.status < 300) resolve(j.data); else reject(toApiError(xhr.status, j, xhr.statusText)); };
     xhr.send(file);
   });
 }

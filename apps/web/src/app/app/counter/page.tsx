@@ -1,0 +1,62 @@
+'use client';
+import { useRef, useState } from 'react';
+import { toMinor } from '@codela/shared';
+import { ApiError, api } from '@/lib/api';
+import { fmtMoney } from '@/lib/i18n';
+import { Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
+
+interface Alt { id: string; sku: string; name: string; price: number; inStock: boolean }
+interface Found { id: string; sku: string; name: string; price: number; wholesalePrice: number | null; stock: number; shelf?: string; alternatives?: Alt[] }
+interface Line { part: Found; qty: number }
+type Method = 'cash' | 'card' | 'transfer' | 'wallet';
+const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+/** Spare-parts counter: scan or type a barcode / SKU / OEM number, pick retail or wholesale, take payment (or sell on credit to a customer). Prices, stock and totals are always decided by the server; a retried sale carries the same key, so it can never be recorded twice. */
+export default function Counter() {
+  const app = useApp(); const { locale, currency } = app; const t = (a: string, e: string) => (locale === 'ar' ? a : e); const money = (n: number) => fmtMoney(n, currency, locale);
+  const [code, setCode] = useState(''); const [lines, setLines] = useState<Line[]>([]); const [tier, setTier] = useState<'retail' | 'wholesale'>('retail'); const [cust, setCust] = useState(''); const [q, setQ] = useState('');
+  const [discount, setDiscount] = useState(''); const [method, setMethod] = useState<Method>('cash'); const [paid, setPaid] = useState(''); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [branch, setBranch] = useState(''); const key = useRef(newKey());
+  const branches = useAsync(() => (app.entity('branch') ? api<Rec[]>('/tenant/p/branch?pageSize=100').then((r) => r.data) : Promise.resolve([] as Rec[])), []); const input = useRef<HTMLInputElement>(null);
+  const custs = useAsync(() => (q.trim().length >= 2 ? api<Rec[]>(`/tenant/p/customer?q=${encodeURIComponent(q.trim())}&pageSize=6`).then((r) => r.data) : Promise.resolve([] as Rec[])), [q]);
+  if (!app.entity('sale')?.canCreate) return <div className="alert error" role="alert">403</div>;
+  if (!app.entity('sparePart')) return <Loading />;
+  const priceOf = (p: Found) => (tier === 'wholesale' && p.wholesalePrice ? p.wholesalePrice : p.price);
+  const subtotal = lines.reduce((a, l) => a + priceOf(l.part) * l.qty, 0); const disc = Math.min(subtotal, discount ? toMinor(discount, currency) : 0); const total = subtotal - disc;
+  const payNow = paid === '' ? total : Math.min(total, toMinor(paid, currency));
+  async function scan(e: React.FormEvent) {
+    e.preventDefault(); const c = code.trim(); if (!c) return; setMsg(null);
+    try {
+      const p = (await api<Found>(`/tenant/auto/lookup?code=${encodeURIComponent(c)}`)).data;
+      setLines((ls) => (ls.some((l) => l.part.id === p.id) ? ls.map((l) => (l.part.id === p.id ? { ...l, qty: l.qty + 1 } : l)) : [...ls, { part: p, qty: 1 }])); setCode(''); input.current?.focus();
+    } catch (x) { setMsg({ ok: false, text: x instanceof ApiError && x.status === 404 ? t('لا توجد قطعة بهذا الكود.', 'No part with this code.') : (x as Error).message }); }
+  }
+  async function sell() {
+    setBusy(true); setMsg(null);
+    try {
+      const body = { tier, idempotencyKey: key.current, ...(branch ? { branchId: branch } : {}), ...(cust ? { customerId: cust } : {}), ...(disc ? { discount: disc } : {}), lines: lines.map((l) => ({ partId: l.part.id, qty: l.qty })), ...(payNow > 0 ? { payments: [{ method, amount: payNow }] } : {}) };
+      const r = (await api<Rec>('/tenant/p/sale', { method: 'POST', body })).data;
+      setMsg({ ok: true, text: `${String(r.code)} — ${t('تم البيع', 'Sold')} · ${money(Number(r.data.total))}${Number(r.data.dueAmount) > 0 ? ` · ${t('آجل', 'On credit')}: ${money(Number(r.data.dueAmount))}` : ''}` });
+      setLines([]); setCust(''); setQ(''); setDiscount(''); setPaid(''); key.current = newKey(); input.current?.focus();
+    } catch (x) { setMsg({ ok: false, text: x instanceof ApiError && x.status === 409 && x.code === 'CONFLICT' ? t('هذه الفاتورة سُجّلت من قبل — راجع المبيعات قبل المحاولة مجددًا.', 'This sale was already recorded — check the sales list before trying again.') : (x as Error).message }); } finally { setBusy(false); }
+  }
+  return (
+    <div className="stack" style={{ maxWidth: 820 }}>
+      <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('كاشير المحل', 'Parts counter')}</h1>
+      {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
+      <form className="row" onSubmit={scan}><label className="field grow">{t('باركود أو كود القطعة أو رقم OEM', 'Barcode, SKU or OEM number')}<input ref={input} autoFocus value={code} onChange={(e) => setCode(e.target.value)} className="ltr" /></label><button className="btn primary" style={{ alignSelf: 'end' }}>{t('إضافة', 'Add')}</button></form>
+      {!!branches.data?.length && <label className="field">{t('الفرع', 'Branch')}<select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">{t('بدون فرع (المخزون العام)', 'No branch (general stock)')}</option>{branches.data.map((b) => <option key={b.id} value={b.id}>{String(b.data.name)}</option>)}</select></label>}
+      <div className="row" role="group" aria-label={t('الشريحة', 'Price tier')}>{(['retail', 'wholesale'] as const).map((x) => <button key={x} className={`btn sm${tier === x ? ' primary' : ''}`} aria-pressed={tier === x} onClick={() => setTier(x)}>{x === 'retail' ? t('تجزئة', 'Retail') : t('جملة', 'Wholesale')}</button>)}</div>
+      {!lines.length ? <p className="muted">{t('امسح باركود لإضافة قطعة.', 'Scan a barcode to add a part.')}</p> : <div className="card stack">
+        {lines.map((l) => <div key={l.part.id} className="row between"><span><b>{l.part.name}</b> <span className="muted small">{l.part.sku}{l.part.shelf ? ` · ${l.part.shelf}` : ''}</span>{!branch && l.qty > l.part.stock && <span className="badge danger" style={{ marginInlineStart: 6 }}>{t(`المتاح ${l.part.stock}`, `Only ${l.part.stock}`)}</span>}{!!l.part.alternatives?.length && <span className="small muted" style={{ display: 'block' }}>{t('بدائل: ', 'Alternatives: ')}{l.part.alternatives.map((a) => <button key={a.id} className="btn sm" style={{ marginInlineEnd: 4 }} onClick={() => { setCode(a.sku); input.current?.focus(); }}>{a.name} · {money(a.price)}{a.inStock ? '' : ` (${t('غير متوفر', 'out')})`}</button>)}</span>}</span>
+          <span className="row"><button className="btn sm" aria-label="−" onClick={() => setLines((ls) => ls.flatMap((x) => (x.part.id !== l.part.id ? [x] : x.qty > 1 ? [{ ...x, qty: x.qty - 1 }] : [])))}>−</button><b className="mono">{l.qty}</b><button className="btn sm" aria-label="+" onClick={() => setLines((ls) => ls.map((x) => (x.part.id === l.part.id ? { ...x, qty: x.qty + 1 } : x)))}>+</button><b className="mono">{money(priceOf(l.part) * l.qty)}</b></span></div>)}
+        <label className="field">{t('خصم', 'Discount')}<input className="ltr" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0" /></label>
+        <div className="row between"><b>{t('الإجمالي', 'Total')}</b><b className="mono">{money(total)}</b></div>
+        <div className="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}><label className="field">{t('طريقة الدفع', 'Payment method')}<select value={method} onChange={(e) => setMethod(e.target.value as Method)}><option value="cash">{t('نقدي', 'Cash')}</option><option value="card">{t('بطاقة', 'Card')}</option><option value="transfer">{t('تحويل / إنستا باي', 'Transfer')}</option><option value="wallet">{t('محفظة', 'Wallet')}</option></select></label>
+          <label className="field">{t('المدفوع الآن', 'Paid now')}<input className="ltr" inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder={String(total / 100)} /></label></div>
+        {payNow < total && <div className="stack"><p className="small" style={{ margin: 0 }}>{t('المتبقي', 'Left to pay')}: <b>{money(total - payNow)}</b> — {t('اختر عميلًا للبيع بالآجل.', 'pick a customer to sell on credit.')}</p>
+          <label className="field">{t('ابحث عن العميل', 'Find the customer')}<input value={q} onChange={(e) => setQ(e.target.value)} /></label>{(custs.data ?? []).map((c) => <button key={c.id} className={`btn sm${cust === c.id ? ' primary' : ''}`} onClick={() => setCust(c.id)}>{String(c.data.name)} · {String(c.data.phone ?? '')}</button>)}</div>}
+        <button className="btn primary" disabled={busy || (payNow < total && !cust)} onClick={sell}>{busy ? '…' : t('تأكيد البيع', 'Complete sale')}</button></div>}
+    </div>
+  );
+}

@@ -5,6 +5,7 @@ import { providersFromEnv } from './providers/notify';
 import { startOutboxWorker } from './outbox';
 import { installCrashHandlers } from './monitoring';
 import { startAddOnScheduler } from './addon-lifecycle';
+import { ensurePerfIndexes } from './perf';
 
 loadEnv();
 installCrashHandlers();
@@ -12,6 +13,9 @@ const port = Number(process.env.PORT ?? 4000);
 const file = databaseFile();
 const db = createDb(file);   // applies pending migrations
 seedPlatform(db);            // idempotent: never overwrites admin edits
+console.log(`[api] ${ensurePerfIndexes(db)} performance indexes ready`);
+db.$client.pragma('optimize');
+setInterval(() => db.$client.pragma('optimize'), 6 * 3600 * 1000).unref(); // refresh query-planner statistics (cheap, only does work when needed)
 const providers = providersFromEnv();
 startOutboxWorker(db, providers);
 startAddOnScheduler(db);     // monthly add-on renewals / expiry (hourly, idempotent)

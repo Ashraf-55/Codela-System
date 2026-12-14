@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, index, uniqueIndex, primaryKey } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
 
 const id = () => text('id').primaryKey().$defaultFn(() => crypto.randomUUID());
@@ -444,3 +444,65 @@ export const files = sqliteTable('files', {
   entityId: text('entity_id'),
   createdAt: createdAt(),
 }, (t) => [index('files_tenant_ix').on(t.tenantId, t.createdAt), index('files_entity_ix').on(t.tenantId, t.entityType, t.entityId), uniqueIndex('files_key_uq').on(t.storageKey)]);
+
+// ---------- Phase 0B: one contact per person, one reusable address (plan 4.2) ----------
+// Existing records are never changed or deleted: party_links is the old-record -> contact mapping table, party_merges keeps what is needed to undo a merge.
+export const parties = sqliteTable('parties', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'restrict' }),
+  name: text('name').notNull(),
+  phone: text('phone'), phoneNorm: text('phone_norm'),
+  email: text('email'), emailNorm: text('email_norm'),
+  address: text('address'), addressId: text('address_id'),
+  notes: text('notes'),
+  mergedInto: text('merged_into'),
+  batch: text('batch'),
+  createdAt: createdAt(), updatedAt: text('updated_at').notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`),
+}, (t) => [index('parties_tenant_phone_ix').on(t.tenantId, t.phoneNorm), index('parties_tenant_email_ix').on(t.tenantId, t.emailNorm), index('parties_tenant_name_ix').on(t.tenantId, t.name)]);
+
+export const partyRoles = sqliteTable('party_roles', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'restrict' }),
+  partyId: text('party_id').notNull().references(() => parties.id, { onDelete: 'cascade' }),
+  role: text('role').notNull(),
+  batch: text('batch'),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('party_roles_uq').on(t.partyId, t.role), index('party_roles_tenant_ix').on(t.tenantId, t.role)]);
+
+export const partyLinks = sqliteTable('party_links', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'restrict' }),
+  partyId: text('party_id').notNull().references(() => parties.id, { onDelete: 'cascade' }),
+  entityType: text('entity_type').notNull(),
+  recordId: text('record_id').notNull(),
+  batch: text('batch'),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('party_links_record_uq').on(t.tenantId, t.entityType, t.recordId), index('party_links_party_ix').on(t.partyId)]);
+
+export const partyMerges = sqliteTable('party_merges', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'restrict' }),
+  fromPartyId: text('from_party_id').notNull(),
+  intoPartyId: text('into_party_id').notNull(),
+  snapshot: text('snapshot', { mode: 'json' }).$type<{ roles: string[]; linkIds: string[]; fields: Record<string, unknown> }>().notNull(),
+  actorId: text('actor_id'),
+  undoneAt: text('undone_at'),
+  createdAt: createdAt(),
+}, (t) => [index('party_merges_tenant_ix').on(t.tenantId, t.createdAt)]);
+
+export const addresses = sqliteTable('addresses', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'restrict' }),
+  governorate: text('governorate'), city: text('city'), area: text('area'), street: text('street'), landmark: text('landmark'),
+  lat: text('lat'), lng: text('lng'),
+  createdAt: createdAt(),
+}, (t) => [index('addresses_tenant_ix').on(t.tenantId, t.governorate, t.city)]);
+
+// ---------- Phase 0C: lazily refreshed summaries (invalidated by database triggers on every record write) ----------
+export const rollups = sqliteTable('rollups', {
+  tenantId: text('tenant_id').notNull(),
+  entityType: text('entity_type').notNull(),
+  key: text('key').notNull(),
+  value: text('value').notNull(),
+  computedAt: text('computed_at').notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`),
+}, (t) => [primaryKey({ columns: [t.tenantId, t.entityType, t.key] })]);

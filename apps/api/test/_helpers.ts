@@ -6,9 +6,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/app';
 
+// globalRateLimitMax is raised here only: the all-entities isolation sweep makes more than 600 calls a minute as products grow. The limiter itself is tested with its own apps.
 export function setup() {
   const db = createDb(':memory:'); seedPlatform(db);
-  const app = createApp({ db, secureCookies: false, authRateLimitMax: 1000, publicFormRateLimitMax: 1000, rootDomain: 'codela.test', uploadDir: mkdtempSync(path.join(tmpdir(), 'codela-up-')) });
+  const app = createApp({ db, secureCookies: false, authRateLimitMax: 1000, publicFormRateLimitMax: 1000, globalRateLimitMax: 1_000_000, rootDomain: 'codela.test', uploadDir: mkdtempSync(path.join(tmpdir(), 'codela-up-')) });
   return { db, app };
 }
 export async function tenantClient(app: ReturnType<typeof createApp>, slug: string, productSlug: string) {

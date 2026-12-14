@@ -1,5 +1,8 @@
 import { applyBasisPoints } from '@codela/shared';
 import { latinDigits, type EntityDef, type HookCtx, type ProductDef } from '../framework';
+import { AUTOMOTIVE_BOOK_ENTITIES, cashCode, post } from './automotive-books';
+import { AUTOMOTIVE_EXT2_ENTITIES } from './automotive-ext2';
+import { AUTOMOTIVE_EXT_ENTITIES, branchBalance, ledgerRow, partsByCar, reservedAt, stillExpected, unassignedQty, weightedPartCost } from './automotive-ext';
 
 const customer: EntityDef = { key: 'customer', module: 'carCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email'],
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' }, notes: { type: 'text' } } };
@@ -15,16 +18,28 @@ const technician: EntityDef = { key: 'technician', module: 'technicians', labelE
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, specialty: { type: 'string' }, active: { type: 'bool', default: true } } };
 const supplier: EntityDef = { key: 'supplier', module: 'suppliers', labelEn: 'Supplier', labelAr: 'مورد', titleField: 'name', searchFields: ['name', 'phone'],
   fields: { name: { type: 'string', required: true, unique: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' } } };
-const sparePart: EntityDef = { key: 'sparePart', module: 'parts', labelEn: 'Spare part', labelAr: 'قطعة غيار', titleField: 'name', subtitleField: 'sku', searchFields: ['sku', 'name', 'brand', 'compatibility'], filterable: ['brand', 'active', 'supplierId', 'category'],
-  fields: { category: { type: 'enum', values: ['part', 'battery', 'oil', 'tire', 'accessory'], default: 'part' }, sku: { type: 'string', required: true, unique: true, max: 60 }, name: { type: 'string', required: true }, brand: { type: 'string' }, compatibility: { type: 'text' }, price: { type: 'money', required: true }, cost: { type: 'money' },
+const sparePart: EntityDef = { key: 'sparePart', module: 'parts', labelEn: 'Spare part', labelAr: 'قطعة غيار', titleField: 'name', subtitleField: 'sku', searchFields: ['sku', 'name', 'brand', 'compatibility', 'oemNumber'], filterable: ['brand', 'active', 'supplierId', 'category'],
+  fields: { category: { type: 'enum', values: ['part', 'battery', 'oil', 'tire', 'accessory'], default: 'part' }, sku: { type: 'string', required: true, unique: true, max: 60 }, name: { type: 'string', required: true }, brand: { type: 'string' }, compatibility: { type: 'text' }, price: { type: 'money', required: true }, wholesalePrice: { type: 'money' }, cost: { type: 'money' }, oemNumber: { type: 'string', max: 60 }, unit: { type: 'enum', values: ['piece', 'set', 'carton'], default: 'piece' }, shelf: { type: 'string', max: 40 }, imageUrl: { type: 'url' },
+    alternatives: { type: 'lines', max: 20, fields: { partId: { type: 'ref', entity: 'sparePart', required: true } } },
     stock: { type: 'int', readonly: true }, reorderLevel: { type: 'int', min: 0 }, supplierId: { type: 'ref', entity: 'supplier' }, active: { type: 'bool', default: true } },
   beforeSave: (_c, { action, data, existing }) => ({ ...data, stock: action === 'create' ? 0 : existing!.data.stock }),
-  public: { fields: ['sku', 'name', 'brand', 'compatibility', 'price', 'stock', 'category'], filter: { active: true }, filterable: ['brand', 'category'] } };
+  public: { fields: ['sku', 'name', 'brand', 'compatibility', 'price', 'stock', 'category', 'oemNumber', 'unit', 'imageUrl'], filter: { active: true }, filterable: ['brand', 'category'] } };
 const PLUS = ['in', 'return', 'adjust_up'];
 const partMovement: EntityDef = { key: 'partMovement', module: 'partStock', labelEn: 'Part movement', labelAr: 'حركة قطع', titleField: '$code', subtitleField: 'type', autoCode: 'PM-', noUpdate: true, noDelete: true, filterable: ['partId', 'type'],
-  fields: { partId: { type: 'ref', entity: 'sparePart', required: true }, type: { type: 'enum', values: ['in', 'out', 'return', 'damaged', 'adjust_up', 'adjust_down'], required: true }, qty: { type: 'int', min: 1, required: true }, reason: { type: 'string' }, workOrderId: { type: 'ref', entity: 'workOrder' } },
-  beforeSave: (ctx, { data }) => { const cur = Number(ctx.get(String(data.partId))!.data.stock ?? 0); if (!PLUS.includes(String(data.type)) && Number(data.qty) > cur) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${cur} in stock`); },
-  afterSave: (ctx, { record }) => { const p = ctx.get(String(record.data.partId))!; ctx.patch(p.id, { stock: Number(p.data.stock ?? 0) + (PLUS.includes(String(record.data.type)) ? 1 : -1) * Number(record.data.qty) }); } };
+  fields: { partId: { type: 'ref', entity: 'sparePart', required: true }, type: { type: 'enum', values: ['in', 'out', 'return', 'damaged', 'adjust_up', 'adjust_down'], required: true }, qty: { type: 'int', min: 1, required: true }, reason: { type: 'string' }, workOrderId: { type: 'ref', entity: 'workOrder' }, saleId: { type: 'ref', entity: 'sale' }, branchId: { type: 'ref', entity: 'branch' } },
+  beforeSave: (ctx, { data }) => {
+    if (PLUS.includes(String(data.type))) return;
+    // a branch movement can only draw on what that branch can sell (its balance minus holds for approved transfers); otherwise on stock not assigned to any branch
+    const id = String(data.partId), qty = Number(data.qty);
+    if (data.branchId) { const have = branchBalance(ctx, id, String(data.branchId)) - reservedAt(ctx, id, String(data.branchId)); if (qty > have) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${have} in stock at this branch`); }
+    else { const have = unassignedQty(ctx, id); if (qty > have) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${have} in stock`); }
+  },
+  afterSave: (ctx, { record }) => {
+    const p = ctx.get(String(record.data.partId))!; const sign = PLUS.includes(String(record.data.type)) ? 1 : -1; const qty = Number(record.data.qty);
+    ctx.patch(p.id, { stock: Number(p.data.stock ?? 0) + sign * qty }); if (record.data.branchId) ledgerRow(ctx, p.id, String(record.data.branchId), sign * qty, String(record.data.type), record.id);
+    // written-off and hand-adjusted stock is a gain or loss in the books (counts and returns post themselves, so those are skipped here)
+    const t = String(record.data.type); if (['damaged', 'adjust_up', 'adjust_down'].includes(t) && !String(record.data.reason ?? '').startsWith('count ')) { const v = qty * Number(p.data.cost ?? 0); post(ctx, { memo: `stock ${t} ${record.code}`, source: 'stockAdjust', refId: record.id, lines: t === 'adjust_up' ? [{ code: '1200', debit: v }, { code: '5100', credit: v }] : [{ code: '5100', debit: v }, { code: '1200', credit: v }] }); }
+  } };
 
 const hm = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const A_NEXT: Record<string, string[]> = { scheduled: ['arrived', 'cancelled', 'no_show'], arrived: ['completed', 'cancelled'] };
@@ -76,21 +91,25 @@ const supportedMake: EntityDef = { key: 'supportedMake', module: 'supportedMakes
 /** Spare-part purchasing: totals are server-side; receiving a draft order adds every line to the part stock ledger exactly once and refreshes the part cost. */
 const purchaseOrder: EntityDef = { key: 'purchaseOrder', module: 'purchasing', labelEn: 'Purchase order', labelAr: 'أمر شراء', titleField: '$code', subtitleField: 'status', autoCode: 'PO-', searchFields: ['reference'], noDelete: true,
   filterable: ['status', 'supplierId'], immutableWhen: { field: 'status', values: ['received', 'cancelled'] },
+  approvals: { field: 'status', values: ['approved'] }, // approving an order needs the "approve" permission of purchasing, not just "update"
   fields: { supplierId: { type: 'ref', entity: 'supplier', required: true }, reference: { type: 'string', max: 60 }, notes: { type: 'text' },
     lines: { type: 'lines', required: true, max: 100, fields: { partId: { type: 'ref', entity: 'sparePart', required: true }, qty: { type: 'int', min: 1, required: true }, unitCost: { type: 'money', required: true } } },
-    status: { type: 'enum', values: ['draft', 'received', 'cancelled'], default: 'draft' }, total: { type: 'money', readonly: true }, receivedAt: { type: 'datetime', readonly: true } },
+    status: { type: 'enum', values: ['draft', 'pending_approval', 'approved', 'partially_received', 'received', 'cancelled'], default: 'draft' }, total: { type: 'money', readonly: true }, receivedAt: { type: 'datetime', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
     if (action === 'create') { const lines = data.lines as { qty: number; unitCost: number }[]; return { ...data, status: 'draft', total: lines.reduce((a, l) => a + l.qty * l.unitCost, 0) }; }
     const out: Record<string, unknown> = { ...existing!.data }; for (const k of ['status', 'notes', 'reference']) if (k in data) out[k] = data[k]; // lines and prices are fixed once created
     if (out.status !== existing!.data.status) {
-      if (existing!.data.status !== 'draft') ctx.fail(409, 'INVALID_TRANSITION', 'Only a draft purchase order can be received or cancelled');
+      // a purchase order can be sent for approval, approved, received (all that is still expected) or cancelled; "partially received" is set by goods receipts only
+      const NEXT: Record<string, string[]> = { draft: ['pending_approval', 'received', 'cancelled'], pending_approval: ['approved', 'draft', 'cancelled'], approved: ['received', 'cancelled'], partially_received: ['received', 'cancelled'] };
+      if (!(NEXT[String(existing!.data.status)] ?? []).includes(String(out.status))) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change purchase order from ${existing!.data.status} to ${out.status}`);
       if (out.status === 'received') out.receivedAt = ctx.now.toISOString();
     }
     return out;
   },
   afterSave: (ctx, { record, previous }) => {
     if (record.data.status === 'received' && previous && previous.data.status !== 'received')
-      for (const l of record.data.lines as { partId: string; qty: number; unitCost: number }[]) { ctx.patch(l.partId, { cost: l.unitCost }); ctx.createFull('partMovement', { partId: l.partId, type: 'in', qty: l.qty, reason: `purchase ${record.code}` }); }
+{ let value = 0; for (const l of stillExpected(ctx, record)) { const ord = (record.data.lines as { partId: string; unitCost: number }[]).find((x) => x.partId === l.partId)!; value += l.qty * ord.unitCost; ctx.patch(l.partId, { cost: weightedPartCost(ctx, l.partId, l.qty, ord.unitCost) }); ctx.createFull('partMovement', { partId: l.partId, type: 'in', qty: l.qty, reason: `purchase ${record.code}` }); }
+        post(ctx, { memo: `purchase ${record.code}`, source: 'purchase', refId: record.id, lines: [{ code: '1200', debit: value }, { code: '2000', credit: value }] }); }
   } };
 /** Warranty on a part or a service performed: the end date is computed from the start date and the months. */
 const warranty: EntityDef = { key: 'warranty', module: 'warranties', labelEn: 'Warranty', labelAr: 'ضمان', titleField: '$code', subtitleField: 'status', autoCode: 'WAR-', searchFields: ['description'], filterable: ['status', 'kind', 'vehicleId', 'workOrderId'],
@@ -159,8 +178,10 @@ const workOrder: EntityDef = { key: 'workOrder', module: 'workOrders', labelEn: 
   afterSave: (ctx, { action, record, previous }) => {
     if (action === 'create' || record.data.status === previous!.data.status) return;
     const d = record.data; const parts = d.partItems as PItem[];
-    if (d.status === 'in_progress') for (const p of parts) ctx.createFull('partMovement', { partId: p.partId, type: 'out', qty: p.qty, reason: `work order ${record.code}`, workOrderId: record.id });
-    if (d.status === 'cancelled' && previous!.data.status === 'in_progress') for (const p of parts) ctx.createFull('partMovement', { partId: p.partId, type: 'in', qty: p.qty, reason: `cancelled ${record.code}`, workOrderId: record.id });
+    const partsCost = () => parts.reduce((a, p) => a + p.qty * Number(ctx.get(p.partId)?.data.cost ?? 0), 0);
+    if (d.status === 'in_progress') { const c = partsCost(); for (const p of parts) ctx.createFull('partMovement', { partId: p.partId, type: 'out', qty: p.qty, reason: `work order ${record.code}`, workOrderId: record.id }); post(ctx, { memo: `parts used ${record.code}`, source: 'workOrderParts', refId: record.id, lines: [{ code: '5000', debit: c }, { code: '1200', credit: c }] }); }
+    if (d.status === 'cancelled' && previous!.data.status === 'in_progress') { const c = partsCost(); for (const p of parts) ctx.createFull('partMovement', { partId: p.partId, type: 'in', qty: p.qty, reason: `cancelled ${record.code}`, workOrderId: record.id }); post(ctx, { memo: `parts returned ${record.code}`, source: 'workOrderParts', refId: record.id, lines: [{ code: '1200', debit: c }, { code: '5000', credit: c }] }); }
+    if (d.status === 'ready') post(ctx, { memo: `workshop invoice ${record.code}`, source: 'workOrderInvoice', refId: record.id, lines: [{ code: '1100', debit: Number(d.total) }, { code: '4000', credit: Number(d.total) - Number(d.tax ?? 0) }, { code: '2100', credit: Number(d.tax ?? 0) }] });
     if (d.status === 'ready') ctx.create('invoice', { workOrderId: record.id, total: d.total, paidAmount: 0, status: Number(d.total) === 0 ? 'paid' : 'issued', issuedAt: ctx.now.toISOString() });
     if (d.status === 'delivered' && d.odometerOut != null) ctx.patch(String(d.vehicleId), { odometer: d.odometerOut });
   } };
@@ -174,26 +195,33 @@ const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payme
     if (Number(data.amount) > Number(inv.data.total) - Number(inv.data.paidAmount)) ctx.fail(409, 'OVERPAYMENT', 'Payment exceeds the outstanding balance');
     return { ...data, paidAt: data.paidAt ?? ctx.now.toISOString() };
   },
-  afterSave: (ctx, { record }) => { const inv = ctx.get(String(record.data.invoiceId))!; const paid = Number(inv.data.paidAmount) + Number(record.data.amount); ctx.patch(inv.id, { paidAmount: paid, status: paid >= Number(inv.data.total) ? 'paid' : 'partially_paid' }); } };
+  afterSave: (ctx, { record }) => { const inv = ctx.get(String(record.data.invoiceId))!; const paid = Number(inv.data.paidAmount) + Number(record.data.amount); post(ctx, { memo: `workshop payment ${record.code}`, source: 'workOrderPayment', refId: record.id, lines: [{ code: cashCode(record.data.method), debit: Number(record.data.amount) }, { code: '1100', credit: Number(record.data.amount) }] }); ctx.patch(inv.id, { paidAmount: paid, status: paid >= Number(inv.data.total) ? 'paid' : 'partially_paid' }); } };
 
 export const automotive: ProductDef = {
   slug: 'automotive',
-  entities: [customer, vehicle, service, technician, supplier, branch, supportedMake, sparePart, partMovement, purchaseOrder, appointment, bookingRequest, workOrder, warranty, invoice, payment],
+  entities: [customer, vehicle, service, technician, supplier, branch, supportedMake, sparePart, partMovement, purchaseOrder, appointment, bookingRequest, workOrder, warranty, invoice, payment, ...AUTOMOTIVE_EXT_ENTITIES, ...AUTOMOTIVE_EXT2_ENTITIES, ...AUTOMOTIVE_BOOK_ENTITIES],
   kpis: [
     { key: 'vehicles', labelEn: 'Vehicles', labelAr: 'المركبات', entity: 'vehicle', agg: 'count' },
     { key: 'openWorkOrders', labelEn: 'Open work orders', labelAr: 'أوامر شغل مفتوحة', entity: 'workOrder', agg: 'count', where: { status: ['open', 'diagnosing', 'awaiting_parts', 'in_progress', 'ready'] } },
     { key: 'appointmentsToday', labelEn: 'Appointments today', labelAr: 'مواعيد اليوم', entity: 'appointment', agg: 'count', period: 'today', dateField: 'date' },
+    { key: 'salesToday', labelEn: 'Counter sales today', labelAr: 'مبيعات المحل اليوم', entity: 'sale', agg: 'sum', field: 'total', period: 'today', dateField: 'soldAt', money: true },
+    { key: 'salesMonth', labelEn: 'Counter sales this month', labelAr: 'مبيعات المحل هذا الشهر', entity: 'sale', agg: 'sum', field: 'total', period: 'month', dateField: 'soldAt', money: true },
+    { key: 'creditDue', labelEn: 'Owed by credit customers', labelAr: 'مستحق على عملاء الآجل', entity: 'sale', agg: 'sum', field: 'dueAmount', money: true },
+    { key: 'returnsMonth', labelEn: 'Returns this month', labelAr: 'مرتجعات الشهر', entity: 'saleReturn', agg: 'sum', field: 'refundAmount', period: 'month', dateField: 'createdAt', money: true },
+    { key: 'payables', labelEn: 'Owed to suppliers', labelAr: 'مستحق للموردين', entity: 'supplierBill', agg: 'sum', field: 'dueAmount', money: true },
+    { key: 'expensesMonth', labelEn: 'Expenses this month', labelAr: 'مصروفات الشهر', entity: 'expense', agg: 'sum', field: 'amount', period: 'month', dateField: 'date', money: true },
     { key: 'revenueMonth', labelEn: 'Revenue this month', labelAr: 'إيراد الشهر', entity: 'payment', agg: 'sum', field: 'amount', period: 'month', dateField: 'paidAt', money: true },
   ],
   reports: [
     { key: 'workOrdersByStatus', labelEn: 'Work orders by status', labelAr: 'أوامر الشغل حسب الحالة', entity: 'workOrder', groupBy: 'status', agg: 'count' },
     { key: 'workOrdersByTechnician', labelEn: 'Work orders by technician', labelAr: 'أوامر الشغل حسب الفني', entity: 'workOrder', groupBy: 'technicianId', agg: 'count' },
+    { key: 'salesByTier', labelEn: 'Counter sales by price tier', labelAr: 'مبيعات المحل حسب الشريحة', entity: 'sale', groupBy: 'tier', agg: 'sum', field: 'total' },
     { key: 'revenueByMethod', labelEn: 'Revenue by payment method', labelAr: 'الإيراد حسب طريقة الدفع', entity: 'payment', groupBy: 'method', agg: 'sum', field: 'amount' },
   ],
   publicForms: [{ key: 'booking', entity: 'bookingRequest', fields: ['name', 'phone', 'plate', 'make', 'model', 'serviceId', 'preferredDate', 'preferredTime', 'message'] },
     // a price quote for a service and/or a spare part: same inbox as booking requests, told apart by `kind`
     { key: 'quote', entity: 'bookingRequest', fields: ['name', 'phone', 'plate', 'make', 'model', 'serviceId', 'partId', 'message'], defaults: { kind: 'quote' } }],
-  publicActions: [{ key: 'track', method: 'GET', write: false, handler: (ctx, q) => {
+  publicActions: [{ key: 'partsByCar', method: 'GET', write: false, handler: (ctx, q) => partsByCar(ctx, q) }, { key: 'track', method: 'GET', write: false, handler: (ctx, q) => {
     const key = plateKey(String(q.plate ?? '')); const v = ctx.find('vehicle', { plateSearch: key })[0]; const c = v && ctx.get(String(v.data.customerId));
     const phone = latinDigits(String(q.phone ?? '')).replace(/[\s\-().]/g, '');
     if (!v || !c || !c.data.phone || c.data.phone !== phone) ctx.fail(404, 'NOT_FOUND', 'Vehicle not found');
@@ -202,5 +230,5 @@ export const automotive: ProductDef = {
     return { plate: v!.data.plate, code: w!.code, status: w!.data.status, readyForPickup: w!.data.status === 'ready', total: w!.data.total };
   } }],
   employeeModules: { carCustomers: ['read', 'create', 'update'], vehicles: ['read', 'create', 'update'], services: ['read'], technicians: ['read'], parts: ['read'], appointments: ['read', 'create', 'update'],
-    bookingRequests: ['read', 'update'], workOrders: ['read', 'create', 'update'], invoices: ['read'], payments: ['read', 'create'], branches: ['read'], supportedMakes: ['read'], warranties: ['read', 'create'] },
+    bookingRequests: ['read', 'update'], workOrders: ['read', 'create', 'update'], invoices: ['read'], payments: ['read', 'create'], branches: ['read'], supportedMakes: ['read'], warranties: ['read', 'create'], partTransfers: ['read', 'create', 'update'], sales: ['read', 'create'], salePayments: ['read', 'create'], saleReturns: ['read'], partBarcodes: ['read'], carModels: ['read'], partFitments: ['read'] },
 };

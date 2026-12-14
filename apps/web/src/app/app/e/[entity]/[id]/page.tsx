@@ -14,6 +14,7 @@ export default function RecordPage() {
   const { entity, id } = useParams<{ entity: string; id: string }>(); const router = useRouter(); const app = useApp(); const { t, locale } = useI18n(); const def = app.entity(entity);
   const [editing, setEditing] = useState(false); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const res = useAsync(() => api<Rec>(`/tenant/p/${entity}/${id}`), [entity, id]);
+  const who = useAsync(() => (def?.partyRole ? api<{ roles: string[]; links: { entityType: string; recordId: string }[] } | null>(`/tenant/parties/of/${entity}/${id}`) : Promise.resolve({ data: null })), [entity, id]);
   useEffect(() => { app.ensureRefs(Object.values(def?.fields ?? {}).map((f) => f.entity)); }, [def, app]);
   if (!def) return <div className="alert error">404</div>;
   if (res.error) return <ErrorBox error={res.error} retry={res.reload} />;
@@ -28,13 +29,14 @@ export default function RecordPage() {
       <div className="row between"><div><Link href={`/app/e/${entity}`} className="small">← {app.label(def)}</Link><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{app.recTitle(def, rec)}</h1></div>
         <div className="row">{def.canUpdate && !def.noUpdate && <button className="btn" onClick={() => setEditing((e) => !e)}>{editing ? t('cancel') : t('edit')}</button>}{def.canDelete && !def.noDelete && <button className="btn danger" onClick={remove}>{t('delete')}</button>}</div></div>
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role="alert">{msg.text}</div>}
+      {who.data?.data && who.data.data.links.length > 1 && <div className="alert info" role="status">{locale === 'ar' ? 'هذا الشخص مسجّل أيضًا كـ: ' : 'This person is also registered as: '}{who.data.data.links.filter((l) => !(l.entityType === entity && l.recordId === id) && app.entity(l.entityType)).map((l) => <Link key={l.recordId} className="badge" style={{ marginInlineEnd: 6 }} href={`/app/e/${l.entityType}/${l.recordId}`}>{app.label(app.entity(l.entityType)!)}</Link>)}</div>}
       {stateKey && stateField && def.canUpdate && !def.noUpdate && (
-        <div className="card flat"><div className="row"><b>{fieldLabel(stateKey, locale)}:</b><Cell field={stateField} value={rec.data[stateKey]} /><span className="grow" />
-          {stateField.values!.filter((v) => v !== rec.data[stateKey]).map((v) => <button key={v} className="btn sm" onClick={() => move(v)}>{enumLabel(v, locale)}</button>)}</div></div>)}
+        <div className="card flat"><div className="row"><b>{fieldLabel(stateKey, locale, stateField)}:</b><Cell field={stateField} value={rec.data[stateKey]} /><span className="grow" />
+          {stateField.values!.filter((v) => v !== rec.data[stateKey]).map((v) => <button key={v} className="btn sm" onClick={() => move(v)}>{enumLabel(v, locale, stateField)}</button>)}</div></div>)}
       {editing ? <div className="card"><EntityForm def={def} record={rec} onSaved={() => { setEditing(false); setMsg({ ok: true, text: t('saved') }); res.reload(); }} /></div> : (
         <div className="card"><dl className="dl">
           {rec.code && <><dt>{t('code')}</dt><dd className="mono">{rec.code}</dd></>}
-          {Object.entries(def.fields).map(([k, f]) => <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale)}</dt><dd><Cell field={f} value={rec.data[k]} name={k} /></dd></div>)}
+          {Object.entries(def.fields).map(([k, f]) => <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd><Cell field={f} value={rec.data[k]} name={k} /></dd></div>)}
           <dt>{t('createdAt')}</dt><dd className="mono">{new Date(rec.createdAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</dd></dl>
           {readOnlyKeys.length > 0 && <p className="muted small">{locale === 'ar' ? 'الحقول المحسوبة تُدار بواسطة النظام.' : 'Computed fields are managed by the system.'}</p>}</div>)}
       {related.length > 0 && <div className="card flat"><h3>{locale === 'ar' ? 'سجلات مرتبطة' : 'Related'}</h3><div className="row">{related.map((o) => { const k = Object.entries(o.fields).find(([, f]) => f.type === 'ref' && f.entity === entity)![0]; return (

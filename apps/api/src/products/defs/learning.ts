@@ -3,6 +3,8 @@ import { and, eq } from 'drizzle-orm';
 import { files } from '@codela/db';
 import { notifyTenant } from '../../notify';
 import { latinDigits, validateData, type EntityDef, type HookCtx, type ProductDef } from '../framework';
+import { LEARNING_EXT2_ENTITIES, logGrade } from './learning-ext2';
+import { LEARNING_EXT_ENTITIES } from './learning-ext';
 
 const category: EntityDef = { key: 'category', module: 'categories', labelEn: 'Course category', labelAr: 'تصنيف الدورات', titleField: 'name', searchFields: ['name'],
   fields: { name: { type: 'string', required: true, unique: true } }, public: { fields: ['name'] } };
@@ -35,7 +37,7 @@ const liveSession: EntityDef = { key: 'liveSession', module: 'sessions', labelEn
   fields: { courseId: { type: 'ref', entity: 'course', required: true }, title: { type: 'string', required: true }, startsAt: { type: 'datetime', required: true }, durationMin: { type: 'int', min: 5, max: 1440, default: 60 },
     joinUrl: { type: 'url' }, status: { type: 'enum', values: ['scheduled', 'live', 'ended', 'cancelled'], default: 'scheduled' } } };
 const student: EntityDef = { key: 'student', module: 'students', labelEn: 'Student', labelAr: 'طالب', titleField: 'name', subtitleField: '$code', autoCode: 'ST-', searchFields: ['name', 'email', 'phone'], filterable: ['status'],
-  fields: { name: { type: 'string', required: true }, email: { type: 'email', required: true, unique: true }, phone: { type: 'phone' }, status: { type: 'enum', values: ['active', 'suspended'], default: 'active' } } };
+  fields: { name: { type: 'string', required: true }, email: { type: 'email', required: true, unique: true }, phone: { type: 'phone' }, gradeLevelId: { type: 'ref', entity: 'gradeLevel' }, status: { type: 'enum', values: ['active', 'suspended'], default: 'active' } } };
 
 const today = (ctx: HookCtx) => ctx.now.toISOString().slice(0, 10);
 const enrollment: EntityDef = { key: 'enrollment', module: 'enrollments', labelEn: 'Enrollment', labelAr: 'تسجيل', titleField: '$code', subtitleField: 'status', autoCode: 'EN-', filterable: ['status', 'courseId', 'studentId', 'paymentStatus'],
@@ -151,7 +153,8 @@ const submission: EntityDef = { key: 'submission', module: 'submissions', labelE
     if (score === undefined || score === null || score === '') ctx.fail(400, 'VALIDATION_ERROR', 'A score is required to grade a submission');
     if (Number(score) > Number(a.data.maxScore ?? 100)) ctx.fail(400, 'VALIDATION_ERROR', 'The score exceeds the maximum for this assignment');
     return { ...existing!.data, score: Number(score), feedback: data.feedback ?? existing!.data.feedback, status: 'graded' };
-  } };
+  },
+  afterSave: (ctx, { action, record, previous }) => { if (action === 'update' && previous) logGrade(ctx, record.id, previous.data.score, record.data.score); } };
 
 const faq: EntityDef = { key: 'faq', module: 'faqs', labelEn: 'FAQ', labelAr: 'سؤال شائع', titleField: 'question', searchFields: ['question'], filterable: ['active'],
   fields: { question: { type: 'string', required: true, max: 300 }, answer: { type: 'text', required: true }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true } },
@@ -169,7 +172,7 @@ const review: EntityDef = { key: 'review', module: 'reviews', noDelete: true, la
 
 /** Class groups: students of a course organised into groups with a schedule and capacity. */
 const studentGroup: EntityDef = { key: 'studentGroup', module: 'groups', labelEn: 'Group', labelAr: 'مجموعة', titleField: 'name', searchFields: ['name'], filterable: ['courseId', 'active'],
-  fields: { name: { type: 'string', required: true, max: 120 }, courseId: { type: 'ref', entity: 'course', required: true }, instructorId: { type: 'ref', entity: 'instructor' }, schedule: { type: 'string', max: 200 }, capacity: { type: 'int', min: 1, max: 1000 }, active: { type: 'bool', default: true } } };
+  fields: { branchId: { type: 'ref', entity: 'branch' }, name: { type: 'string', required: true, max: 120 }, courseId: { type: 'ref', entity: 'course', required: true }, instructorId: { type: 'ref', entity: 'instructor' }, gradeLevelId: { type: 'ref', entity: 'gradeLevel' }, subjectId: { type: 'ref', entity: 'subject' }, roomId: { type: 'ref', entity: 'room' }, schedule: { type: 'string', max: 200 }, capacity: { type: 'int', min: 1, max: 1000 }, active: { type: 'bool', default: true } } };
 const groupMember: EntityDef = { key: 'groupMember', module: 'groups', labelEn: 'Group member', labelAr: 'عضو مجموعة', titleField: '$code', autoCode: 'GM-', noUpdate: true, filterable: ['groupId', 'studentId'],
   fields: { groupId: { type: 'ref', entity: 'studentGroup', required: true }, studentId: { type: 'ref', entity: 'student', required: true } },
   beforeSave: (ctx, { data }) => {
@@ -181,12 +184,18 @@ const groupMember: EntityDef = { key: 'groupMember', module: 'groups', labelEn: 
 
 export const learning: ProductDef = {
   slug: 'learning',
-  entities: [category, instructor, course, lesson, liveSession, student, enrollment, payment, lessonProgress, exam, question, attempt, attendance, certificate, assignment, submission, faq, review, studentGroup, groupMember],
+  entities: [category, instructor, course, lesson, liveSession, student, enrollment, payment, lessonProgress, exam, question, attempt, attendance, certificate, assignment, submission, faq, review, studentGroup, groupMember, ...LEARNING_EXT_ENTITIES, ...LEARNING_EXT2_ENTITIES],
   kpis: [
     { key: 'students', labelEn: 'Students', labelAr: 'الطلاب', entity: 'student', agg: 'count' },
     { key: 'activeEnrollments', labelEn: 'Active enrollments', labelAr: 'تسجيلات نشطة', entity: 'enrollment', agg: 'count', where: { status: 'active' } },
     { key: 'coursesPublished', labelEn: 'Published courses', labelAr: 'دورات منشورة', entity: 'course', agg: 'count', where: { status: 'published' } },
     { key: 'revenueMonth', labelEn: 'Revenue this month', labelAr: 'إيراد الشهر', entity: 'payment', agg: 'sum', field: 'amount', period: 'month', dateField: 'paidAt', money: true },
+    { key: 'feesCollectedMonth', labelEn: 'Fees collected this month', labelAr: 'رسوم محصلة هذا الشهر', entity: 'feePayment', agg: 'sum', field: 'amount', period: 'month', dateField: 'paidAt', money: true },
+    { key: 'feesOutstanding', labelEn: 'Fees outstanding', labelAr: 'رسوم مستحقة', entity: 'feeInvoice', agg: 'sum', field: 'dueAmount', money: true },
+    { key: 'classesWeek', labelEn: 'Classes scheduled', labelAr: 'حصص مجدولة', entity: 'classSession', agg: 'count', where: { status: 'scheduled' } },
+    { key: 'payoutsToPay', labelEn: 'Approved teacher pay not yet paid', labelAr: 'مستحقات مدرسين معتمدة لم تُصرف', entity: 'teacherPayout', agg: 'sum', field: 'total', where: { status: 'approved' }, money: true },
+    { key: 'centerExpensesMonth', labelEn: 'Expenses this month', labelAr: 'مصروفات الشهر', entity: 'centerExpense', agg: 'sum', field: 'amount', period: 'month', dateField: 'date', money: true },
+    { key: 'feeRefundsMonth', labelEn: 'Fee refunds this month', labelAr: 'مستردات الرسوم هذا الشهر', entity: 'feeRefund', agg: 'sum', field: 'amount', period: 'month', dateField: 'refundedAt', money: true },
     { key: 'certificatesIssued', labelEn: 'Certificates issued', labelAr: 'شهادات صادرة', entity: 'certificate', agg: 'count' },
   ],
   reports: [
@@ -225,6 +234,13 @@ export const learning: ProductDef = {
       return { valid: true, student: ctx.get(String(c!.data.studentId))!.data.name, course: ctx.get(String(c!.data.courseId))!.data.title, issuedAt: c!.data.issuedAt, number: c!.code };
     } },
   ],
-  employeeModules: { students: ['read', 'create', 'update'], enrollments: ['read', 'create'], courses: ['read'], lessons: ['read'], instructors: ['read'], categories: ['read'], payments: ['read', 'create'], attendance: ['read', 'create'], certificates: ['read'], sessions: ['read'], assignments: ['read'], submissions: ['read', 'update'], groups: ['read'], faqs: ['read'], reviews: ['read', 'update'] },
+  employeeModules: { structure: ['read'], guardians: ['read', 'create', 'update'], timetable: ['read', 'create', 'update'], fees: ['read', 'create'], students: ['read', 'create', 'update'], enrollments: ['read', 'create'], courses: ['read'], lessons: ['read'], instructors: ['read'], categories: ['read'], payments: ['read', 'create'], attendance: ['read', 'create'], certificates: ['read'], sessions: ['read'], assignments: ['read'], submissions: ['read', 'update'], groups: ['read'], faqs: ['read'], reviews: ['read', 'update'] },
+  // job roles, enforced by the API. A teacher has no dashboard access at all: they use the teacher portal, which only ever returns their own classes, groups and pay.
+  roles: {
+    accountant: { labelEn: 'Accountant', labelAr: 'محاسب', modules: { fees: ['read', 'create', 'export'], feeSetup: ['read', 'create', 'update'], feeRefunds: ['read', 'create'], centerExpenses: ['read', 'create', 'export'], teacherPay: ['read'], teacherPayouts: ['read', 'create', 'update', 'export'], students: ['read'], guardians: ['read'], payments: ['read', 'export'] } },
+    reception: { labelEn: 'Reception', labelAr: 'استقبال', modules: { students: ['read', 'create', 'update'], guardians: ['read', 'create', 'update'], timetable: ['read', 'create', 'update'], attendance: ['read', 'create'], fees: ['read', 'create'], structure: ['read'], groups: ['read'], enrollments: ['read', 'create'] } },
+    branch_manager: { labelEn: 'Branch manager', labelAr: 'مدير فرع', modules: { students: ['read', 'create', 'update'], guardians: ['read', 'create', 'update'], timetable: ['read', 'create', 'update'], attendance: ['read', 'create', 'update'], fees: ['read', 'create'], feeSetup: ['read'], teacherPayouts: ['read', 'approve'], centerExpenses: ['read', 'create'], groups: ['read', 'create', 'update'], structure: ['read', 'create', 'update'], branches: ['read'], questionBank: ['read', 'create', 'update'] } },
+    teacher: { labelEn: 'Teacher', labelAr: 'مدرس', modules: {} },
+  },
 };
 export { latinDigits };

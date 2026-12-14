@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { ApiError, api } from '@/lib/api';
+import { ApiError, api, toApiError } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
 
 interface Account { method: 'instapay' | 'vodafone_cash'; accountName: string; handle: string; notes: string }
@@ -29,7 +29,7 @@ export function PayPanel({ productSlug, locale, currency, site }: { productSlug:
       let receiptId: string | undefined; const file = f.get('receipt');
       if (file instanceof File && file.size > 0) {
         const up = await fetch('/api/v1/public/customer-payment/receipt', { method: 'PUT', headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name), ...(site ? { 'x-codela-site': site } : {}) }, body: file, credentials: 'same-origin', cache: 'no-store' });
-        const j = await up.json().catch(() => ({})); if (!up.ok) throw new ApiError(up.status, j?.error?.code ?? 'ERROR', j?.error?.message ?? up.statusText); receiptId = j.data.receiptId;
+        const j = await up.json().catch(() => ({})); if (!up.ok) throw toApiError(up.status, j, up.statusText); receiptId = j.data.receiptId;
       }
       await api('/public/actions/submitPayment', { method: 'POST', site, body: { ...lookup, method, amount: Math.round(Number(f.get('amount')) * 100), reference: String(f.get('reference') ?? '').trim() || undefined, payerName: String(f.get('payerName') ?? '').trim() || undefined, receiptId } });
       form.reset(); setMsg({ ok: true, text: t('تم إرسال طلب الدفع. لن يُحتسب إلا بعد موافقة المسؤول.', 'Payment request sent. It counts only after the business approves it.') }); await load(lookup.code, lookup.phone);

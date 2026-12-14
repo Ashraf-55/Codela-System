@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { ApiError, api } from '@/lib/api';
+import { ApiError, api, toApiError } from '@/lib/api';
 import { useApp, useAsync } from './AppShell';
 import { useI18n } from '../Providers';
 
@@ -18,7 +18,7 @@ export function Attachments({ entity, id }: { entity: string; id: string }) {
     setBusy(true); setMsg(null);
     try {
       const r = await fetch(`/api/v1/tenant/files?purpose=${purpose}&entityType=${encodeURIComponent(entity)}&entityId=${encodeURIComponent(id)}`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(f.name), ...(csrf ? { 'x-csrf-token': csrf } : {}) }, body: f });
-      const j = await r.json().catch(() => ({})); if (!r.ok) throw new ApiError(r.status, j?.error?.code ?? 'ERROR', j?.error?.message ?? r.statusText);
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw toApiError(r.status, j, r.statusText);
       setMsg({ ok: true, text: t('تم رفع الملف.', 'File uploaded.') }); res.reload();
     } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } finally { setBusy(false); }
   }

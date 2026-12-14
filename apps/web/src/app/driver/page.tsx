@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ApiError, api } from '@/lib/api';
+import { ApiError, api, toApiError } from '@/lib/api';
 import { enumLabel, fmtMoney } from '@/lib/i18n';
 import { useI18n } from '@/components/Providers';
 
@@ -60,7 +60,7 @@ export default function DriverPortal() {
     try {
       if (photo instanceof File && photo.size > 0) {
         const up = await fetch(`/api/v1/tenant/driver/shipments/${s.id}/proof`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream', 'x-csrf-token': document.cookie.split('; ').find((c) => c.startsWith('csrf='))?.split('=')[1] ?? '' }, body: photo, credentials: 'same-origin' });
-        if (!up.ok) { const j = await up.json().catch(() => ({})); throw new ApiError(up.status, j?.error?.code ?? 'ERROR', j?.error?.message ?? up.statusText); }
+        if (!up.ok) { const j = await up.json().catch(() => ({})); throw toApiError(up.status, j, up.statusText); }
       }
       await step(s, 'delivered', { recipientName: String(f.get('recipient') ?? '').trim(), note: String(f.get('note') ?? '').trim() || undefined, collected: Math.round(Number(f.get('collected') ?? 0) * 100) });
     } catch (x) { setMsg({ ok: false, text: (x as ApiError).message }); setBusy(''); }

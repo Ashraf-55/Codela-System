@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { ApiError, api } from '@/lib/api';
+import { ApiError, api, toApiError } from '@/lib/api';
 
 const csrf = () => (typeof document === 'undefined' ? '' : document.cookie.split('; ').find((c) => c.startsWith('csrf='))?.split('=')[1] ?? '');
 /** Own profile picture for owners / staff (validated by bytes on the server, private, only you can fetch it). */
@@ -12,7 +12,7 @@ export function StaffAvatar({ locale }: { locale: 'ar' | 'en' }) {
     setBusy(true); setMsg(null);
     try {
       const res = await fetch('/api/v1/auth/me/avatar', { method: 'PUT', credentials: 'same-origin', cache: 'no-store', headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name), 'x-csrf-token': csrf() }, body: file });
-      const j = await res.json().catch(() => ({})); if (!res.ok) throw new ApiError(res.status, j?.error?.code ?? 'ERROR', j?.error?.message ?? res.statusText);
+      const j = await res.json().catch(() => ({})); if (!res.ok) throw toApiError(res.status, j, res.statusText);
       setV(Date.now()); setMsg({ ok: true, text: t('تم تحديث الصورة.', 'Picture updated.') });
     } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } finally { setBusy(false); }
   }

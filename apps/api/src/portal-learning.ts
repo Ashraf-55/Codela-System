@@ -4,7 +4,7 @@ import type { Db } from '@codela/db';
 import { HttpError, notFound } from './errors';
 import { assertWritable } from './entitlements';
 import { productOf } from './products/routes';
-import { createRecord, getRecord, listRecords } from './products/store';
+import { createRecord, getRecord, listRecords, updateRecord } from './products/store';
 import { and, eq } from 'drizzle-orm';
 import { files } from '@codela/db';
 import { absPath, send } from './uploads';
@@ -123,6 +123,84 @@ export function learningPortalRoutes(r: Router, db: Db, d: LearningDeps) {
       const existing = rows(m, 'certificate', { studentId: m.student.id, courseId })[0];
       const c = existing ?? createRecord(m.ctx, m.def('certificate'), { enrollmentId: m.enr.id }); // hook: course completed and every exam passed
       res.status(existing ? 200 : 201).json({ data: { verifyCode: c.data.verifyCode, issuedAt: c.data.issuedAt, number: c.code } });
+    } catch (e) { next(e); }
+  });
+  /* ---------------------------------------------------------------- guardian and teacher portals (plan 7.4)
+     A guardian account is matched by the guardian's e-mail, a teacher account by the instructor's e-mail. A guardian sees a child only through a link,
+     and only the name until the guardian's consent for that child is recorded. A teacher only ever gets their own classes, groups and pay. */
+  function actor(req: Request) {
+    const { tenantId, email } = d.who(req); const product = productOf(db, tenantId); if (product.slug !== 'learning') throw notFound('Not available');
+    const def = (k: string) => product.entities.find((e) => e.key === k)!; const list = (entity: string, forced: Record<string, unknown>) => listRecords(db, tenantId, def(entity), { forced, ...page }).rows;
+    return { tenantId, email, def, list, ctx: { db, tenantId, userId: null, product } };
+  }
+  function guardianView(req: Request) {
+    const a = actor(req); const g = a.list('guardian', { email: a.email })[0]; if (!g) throw notFound('No guardian record for this account');
+    const link = (studentId: string) => { const l = a.list('guardianLink', { guardianId: g.id, studentId })[0]; if (!l) throw notFound('Student not found'); return l; }; // someone else's child is indistinguishable from a missing one
+    return { ...a, g, link };
+  }
+  r.get('/portal/learning/guardian/children', d.auth, (req, res, next) => {
+    try {
+      const a = guardianView(req); const kids = a.list('guardianLink', { guardianId: a.g.id }).map((l) => ({ studentId: l.data.studentId, name: getRecord(db, a.tenantId, String(l.data.studentId))?.data.name, relation: l.data.relation, primary: l.data.primary === true, consent: l.data.consent === true }));
+      res.json({ data: { guardian: { name: a.g.data.name }, children: kids } });
+    } catch (e) { next(e); }
+  });
+  r.get('/portal/learning/guardian/children/:studentId', d.auth, (req, res, next) => {
+    try {
+      const a = guardianView(req); const sid = String(req.params.studentId); const l = a.link(sid); const st = getRecord(db, a.tenantId, sid)!;
+      if (l.data.consent !== true) throw new HttpError(403, 'CONSENT_REQUIRED', "The centre does not have your consent to share this child's details yet");
+      const today = todayStr(), horizon = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+      const groups = a.list('groupMember', { studentId: sid }).map((m) => String(m.data.groupId)); const classes = [...a.list('classSession', { studentId: sid }), ...groups.flatMap((gid) => a.list('classSession', { groupId: gid }))];
+      const att = a.list('classAttendance', { studentId: sid }); const when = new Map(classes.map((c) => [c.id, c] as const));
+      const attendance = att.map((x) => ({ date: when.get(String(x.data.classSessionId))?.data.date ?? getRecord(db, a.tenantId, String(x.data.classSessionId))?.data.date, status: x.data.status })).sort((p, q) => String(q.date).localeCompare(String(p.date))).slice(0, 60);
+      const upcoming = classes.filter((c) => c.data.status === 'scheduled' && String(c.data.date) >= today && String(c.data.date) <= horizon).sort((p, q) => `${p.data.date}${p.data.startTime}`.localeCompare(`${q.data.date}${q.data.startTime}`)).map((c) => ({ date: c.data.date, startTime: c.data.startTime, endTime: c.data.endTime, kind: c.data.kind }));
+      const invoices = a.list('feeInvoice', { studentId: sid }).filter((i) => i.data.status !== 'void'); const enr = a.list('enrollment', { studentId: sid });
+      const results = enr.flatMap((e) => [...a.list('attempt', { enrollmentId: e.id }).filter((t) => t.data.submittedAt).map((t) => ({ kind: 'exam', title: getRecord(db, a.tenantId, String(t.data.examId))?.data.title, score: t.data.score, passed: t.data.passed })),
+        ...a.list('submission', { enrollmentId: e.id }).map((x) => ({ kind: 'assignment', title: getRecord(db, a.tenantId, String(x.data.assignmentId))?.data.title, score: x.data.score ?? null, status: x.data.status }))]);
+      res.json({ data: { student: { id: st.id, name: st.data.name }, attendance, upcoming, results,
+        fees: { due: invoices.reduce((s2, i) => s2 + Number(i.data.dueAmount), 0), invoices: invoices.map((i) => ({ code: i.code, total: i.data.total, paid: i.data.paidAmount, due: i.data.dueAmount, dueDate: i.data.dueDate ?? null, status: i.data.status })) } } });
+    } catch (e) { next(e); }
+  });
+  /** The guardian records (or withdraws) consent for one child. The date is kept. */
+  r.post('/portal/learning/guardian/children/:studentId/consent', d.auth, (req, res, next) => {
+    try {
+      const a = guardianView(req); const l = a.link(String(req.params.studentId)); const b = z.object({ consent: z.boolean() }).parse(req.body); assertWritable(db, a.tenantId);
+      const u = updateRecord(a.ctx, a.def('guardianLink'), l.id, { consent: b.consent }); res.json({ data: { consent: u.data.consent === true, consentAt: u.data.consentAt ?? null } });
+    } catch (e) { next(e); }
+  });
+
+  function teacherView(req: Request) {
+    const a = actor(req); const t = a.list('instructor', { email: a.email })[0]; if (!t) throw notFound('No teacher record for this account');
+    const own = (classId: string) => { const c = getRecord(db, a.tenantId, classId); if (!c || c.entityType !== 'classSession' || c.data.instructorId !== t.id) throw notFound('Class not found'); return c; };
+    return { ...a, t, own };
+  }
+  r.get('/portal/learning/teacher/schedule', d.auth, (req, res, next) => {
+    try {
+      const a = teacherView(req); const from = typeof req.query.from === 'string' ? req.query.from : todayStr(); const to = typeof req.query.to === 'string' ? req.query.to : new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+      const rows = a.list('classSession', { instructorId: a.t.id }).filter((c) => c.data.status !== 'cancelled' && String(c.data.date) >= from && String(c.data.date) <= to).sort((p, q) => `${p.data.date}${p.data.startTime}`.localeCompare(`${q.data.date}${q.data.startTime}`));
+      res.json({ data: rows.map((c) => ({ id: c.id, date: c.data.date, startTime: c.data.startTime, endTime: c.data.endTime, kind: c.data.kind, status: c.data.status, group: c.data.groupId ? getRecord(db, a.tenantId, String(c.data.groupId))?.data.name : null, student: c.data.studentId ? getRecord(db, a.tenantId, String(c.data.studentId))?.data.name : null, room: c.data.roomId ? getRecord(db, a.tenantId, String(c.data.roomId))?.data.name : null })) });
+    } catch (e) { next(e); }
+  });
+  r.get('/portal/learning/teacher/groups', d.auth, (req, res, next) => {
+    try {
+      const a = teacherView(req); const ids = [...new Set(a.list('classSession', { instructorId: a.t.id }).map((c) => String(c.data.groupId ?? '')).filter(Boolean))];
+      res.json({ data: ids.map((gid) => ({ id: gid, name: getRecord(db, a.tenantId, gid)?.data.name, students: a.list('groupMember', { groupId: gid }).map((m) => ({ id: m.data.studentId, name: getRecord(db, a.tenantId, String(m.data.studentId))?.data.name })) })) });
+    } catch (e) { next(e); }
+  });
+  r.post('/portal/learning/teacher/classes/:id/attendance', d.auth, (req, res, next) => {
+    try {
+      const a = teacherView(req); const c = a.own(String(req.params.id)); const b = z.object({ studentId: z.string(), status: z.enum(['present', 'absent', 'late', 'excused']) }).parse(req.body); assertWritable(db, a.tenantId);
+      const rec = createRecord(a.ctx, a.def('classAttendance'), { classSessionId: c.id, studentId: b.studentId, status: b.status }); res.status(201).json({ data: { id: rec.id, status: rec.data.status } }); // hook: members only, once, not a cancelled class
+    } catch (e) { next(e); }
+  });
+  r.post('/portal/learning/teacher/classes/:id/held', d.auth, (req, res, next) => {
+    try {
+      const a = teacherView(req); const c = a.own(String(req.params.id)); assertWritable(db, a.tenantId); if (String(c.data.date) > todayStr()) throw new HttpError(409, 'NOT_YET', 'A class that has not happened yet cannot be marked as held');
+      const u = updateRecord(a.ctx, a.def('classSession'), c.id, { status: 'held' }); res.json({ data: { id: u.id, status: u.data.status } });
+    } catch (e) { next(e); }
+  });
+  r.get('/portal/learning/teacher/payouts', d.auth, (req, res, next) => {
+    try {
+      const a = teacherView(req); res.json({ data: a.list('teacherPayout', { instructorId: a.t.id }).filter((p) => p.data.status !== 'cancelled').map((p) => ({ code: p.code, from: p.data.fromDate, to: p.data.toDate, classes: p.data.classCount, attendees: p.data.attendeeCount, total: p.data.total, status: p.data.status, paidAt: p.data.paidAt ?? null })) });
     } catch (e) { next(e); }
   });
 }

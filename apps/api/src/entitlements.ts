@@ -39,25 +39,30 @@ export function effectiveLimits(db: Db, tenantId: string, planLimits: Limits): L
   return out;
 }
 
-export function usage(db: Db, tenantId: string) {
-  const employees = db.select({ c: count() }).from(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.status, 'active'))).get()!.c;
-  const customersCount = db.select({ c: count() }).from(customers).where(eq(customers.tenantId, tenantId)).get()!.c;
-  const recs = db.select({ c: count() }).from(records).where(eq(records.tenantId, tenantId)).get()!.c;
-  return { maxEmployees: employees, maxRecords: customersCount + recs, maxBranches: 0 } as Record<string, number>;
+type LimitKey = 'maxEmployees' | 'maxRecords' | 'maxBranches';
+/** Usage numbers. With `only`, just that one is counted (the others are 0): the write path used to count every record of the business up to four times per request (plan 4.4). */
+export function usage(db: Db, tenantId: string, only?: LimitKey) {
+  const employees = !only || only === 'maxEmployees' ? db.select({ c: count() }).from(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.status, 'active'))).get()!.c : 0;
+  let recordsUsed = 0;
+  if (!only || only === 'maxRecords') {
+    const customersCount = db.select({ c: count() }).from(customers).where(eq(customers.tenantId, tenantId)).get()!.c;
+    recordsUsed = customersCount + db.select({ c: count() }).from(records).where(eq(records.tenantId, tenantId)).get()!.c;
+  }
+  return { maxEmployees: employees, maxRecords: recordsUsed, maxBranches: 0 } as Record<string, number>;
 }
 
-export function getEntitlements(db: Db, tenantId: string, now = new Date()) {
+export function getEntitlements(db: Db, tenantId: string, now = new Date(), only?: LimitKey) {
   const { id, sub, plan } = loadSubscription(db, tenantId, now);
   const limits = effectiveLimits(db, tenantId, plan.limits);
-  return { subscriptionId: id, sub, plan, limits, access: accessLevel(sub.status), usage: usage(db, tenantId) };
+  return { subscriptionId: id, sub, plan, limits, access: accessLevel(sub.status), usage: usage(db, tenantId, only) };
 }
 
 export function assertWritable(db: Db, tenantId: string) {
-  const e = getEntitlements(db, tenantId);
+  const e = getEntitlements(db, tenantId, new Date(), 'maxBranches'); // access check only: no usage counting
   if (e.access !== 'full') throw new HttpError(402, 'SUBSCRIPTION_INACTIVE', 'Subscription is not active; your data is safe and read-only until you renew');
 }
 export function assertWithinLimit(db: Db, tenantId: string, key: 'maxEmployees' | 'maxRecords' | 'maxBranches', adding = 1) {
-  const e = getEntitlements(db, tenantId);
+  const e = getEntitlements(db, tenantId, new Date(), key);
   const limit = e.limits[key];
   if (typeof limit === 'number' && e.usage[key] + adding > limit)
     throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', `Plan limit reached for ${key} (${limit}). Upgrade your plan or add an add-on.`);

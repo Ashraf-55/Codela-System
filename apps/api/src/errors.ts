@@ -1,4 +1,6 @@
 export class HttpError extends Error {
+  /** stable per-field codes and {ar,en} messages for validation errors (plan 4.1) */
+  fieldCodes?: Record<string, string>; fieldMessages?: Record<string, { ar: string; en: string }>;
   constructor(public status: number, public code: string, message: string, public fields?: Record<string, string[]>) { super(message); }
 }
 export const badRequest = (m: string, f?: Record<string, string[]>) => new HttpError(400, 'BAD_REQUEST', m, f);

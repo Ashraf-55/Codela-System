@@ -116,12 +116,31 @@ export function ClinicInfo({ faqs, articles, locale }: { faqs: Faq[]; articles: 
   </>);
 }
 
+/** Dental page: shown only when the clinic has a dentistry specialty with active services. Prices are the clinic's own announced prices. */
+const DENTAL = /أسنان|dent/i;
+export function DentalSection({ specialties, services, locale, currency, onBook }: { specialties: Spec[]; services: Svc[]; locale: Locale; currency: string; onBook: () => void }) {
+  const t = L(locale); const ids = new Set(specialties.filter((x) => DENTAL.test(x.name)).map((x) => x.id)); const list = services.filter((x) => x.specialtyId && ids.has(x.specialtyId) && x.price > 0);
+  if (!list.length) return null;
+  return (<section id="dental" className="block"><div className="container stack"><h2><span aria-hidden="true">🦷</span> {t('طب الأسنان', 'Dentistry')}</h2><p className="muted">{t('خدمات الأسنان بأسعار معلنة. احجز كشفك وسيضع الطبيب خطة علاج واضحة بتكلفتها قبل البدء.', 'Dental services with published prices. Book a check-up and your dentist will give you a clear treatment plan with its cost before starting.')}</p>
+    <div className="grid g3">{list.map((x) => <article key={x.id} className="card cat-card stack" style={{ textAlign: 'start' }}><h3 style={{ margin: 0 }}>{x.name}</h3><div className="row between"><b>{fmtMoney(x.price, currency, locale)}</b>{x.durationMin ? <span className="small muted">{x.durationMin} {t('دقيقة', 'min')}</span> : null}</div></article>)}</div>
+    <div><button className="btn primary" onClick={onBook}>{t('احجز موعد أسنان', 'Book a dental visit')}</button></div></div></section>);
+}
+/** Accepted insurance companies (names only — the coverage rate is never published). */
+export function Insurers({ insurers, locale }: { insurers: { id: string; name: string }[]; locale: Locale }) {
+  const t = L(locale); if (!insurers.length) return null;
+  return (<section id="insurance" className="block"><div className="container stack"><h2><span aria-hidden="true">🛡️</span> {t('التأمين الطبي المقبول', 'Accepted insurance')}</h2>
+    <ul className="row" style={{ listStyle: 'none', padding: 0, flexWrap: 'wrap' }}>{insurers.map((x) => <li key={x.id} className="card" style={{ padding: '10px 16px' }}>{x.name}</li>)}</ul>
+    <p className="small muted">{t('تواصل مع الاستقبال للتأكد من تغطية وثيقتك قبل الحجز.', 'Contact reception to confirm your policy coverage before booking.')}</p></div></section>);
+}
+
 /** Client wrapper so the "Book" buttons in the directory can pre-select the doctor in the booking form. */
-export function MedicalSections(p: { branches: Branch[]; base?: string; doctors: Doc[]; specialties: Spec[]; schedules: Sched[]; services: Svc[]; faqs: Faq[]; articles: Art[]; locale: Locale; currency: string; site?: string }) {
+export function MedicalSections(p: { insurers?: { id: string; name: string }[]; branches: Branch[]; base?: string; doctors: Doc[]; specialties: Spec[]; schedules: Sched[]; services: Svc[]; faqs: Faq[]; articles: Art[]; locale: Locale; currency: string; site?: string }) {
   const [doctorId, setDoctorId] = useState('');
   return (<>
     <DoctorsDirectory doctors={p.doctors} specialties={p.specialties} schedules={p.schedules} locale={p.locale} currency={p.currency} base={p.base} onBook={(id) => { setDoctorId(id); document.getElementById('book')?.scrollIntoView({ behavior: 'smooth' }); }} />
     <MedicalBooking doctors={p.doctors} services={p.services} locale={p.locale} currency={p.currency} site={p.site} doctorId={doctorId} setDoctorId={setDoctorId} />
+    <DentalSection specialties={p.specialties} services={p.services} locale={p.locale} currency={p.currency} onBook={() => document.getElementById('book')?.scrollIntoView({ behavior: 'smooth' })} />
+    <Insurers insurers={p.insurers ?? []} locale={p.locale} />
     <Branches branches={p.branches} locale={p.locale} />
     <ClinicInfo faqs={p.faqs} articles={p.articles} locale={p.locale} />
   </>);

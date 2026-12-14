@@ -88,3 +88,19 @@ tbody tr { transition: background .1s; } tbody tr:hover { background: color-mix(
 
 /* printing: only the document (estimate / progress claim) is printed */
 @media print { body * { visibility: hidden !important; } .print-area, .print-area * { visibility: visible !important; } .print-area { position: absolute; inset: 0; box-shadow: none !important; border: 0 !important; } .no-print { display: none !important; } }
+
+/* Phase 0A: on phones the top bar wraps instead of pushing the page sideways (Arabic labels are wider than English) */
+@media (max-width: 520px) { .topbar { flex-wrap: wrap; padding-inline: 12px; row-gap: 8px; } .topbar > * { min-width: 0; } }
+
+/* Phase 0B: sidebar groups by workflow (collapsible, the group holding the open page starts open) */
+.sidebar details.nav-group { margin-top: 6px; } .sidebar details.nav-group > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--radius); font-weight: 700; font-size: .85rem;  }
+.sidebar details.nav-group > summary::-webkit-details-marker { display: none; } .sidebar details.nav-group > summary::after { content: '▾'; margin-inline-start: auto; opacity: .6; transition: transform .15s; } .sidebar details.nav-group:not([open]) > summary::after { transform: rotate(90deg); }
+.sidebar details.nav-group > summary:hover { background: rgba(255,255,255,.07); } .sidebar details.nav-group > a.item { margin-inline-start: 14px; }
+
+/* Phase 0B: essentials first, the rest behind a disclosure */
+details.more-details { border: 1px dashed var(--border); border-radius: calc(var(--radius) + 2px); padding: 10px 14px; } details.more-details > summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
+
+/* Phase 0B: guided tour + quick add */
+.tour { position: fixed; inset-inline-end: 20px; bottom: 20px; z-index: 60; max-width: 340px; background: var(--surface, #fff); color: var(--text, #111); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+.tour-target { outline: 3px solid var(--accent, #e0a526); outline-offset: 2px; border-radius: 10px; position: relative; z-index: 59; }
+@media (max-width: 520px) { .tour { inset-inline: 12px; max-width: none; } }

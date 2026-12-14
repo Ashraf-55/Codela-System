@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ApiError, api } from '@/lib/api';
+import { ApiError, api, toApiError } from '@/lib/api';
 import { enumLabel, fmtMoney, type Locale } from '@/lib/i18n';
 
 type Msg = { ok: boolean; text: string } | null;
@@ -18,7 +18,7 @@ export function AvatarCard({ site, locale, hasAvatar, onChange }: { site?: strin
     try {
       const res = await fetch(`/api/v1/public/portal/avatar${site ? `?site=${encodeURIComponent(site)}` : ''}`, { method: 'PUT', credentials: 'same-origin', cache: 'no-store',
         headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name), 'x-csrf-token': csrf(), ...(site ? { 'x-codela-site': site } : {}) }, body: file });
-      const j = await res.json().catch(() => ({})); if (!res.ok) throw new ApiError(res.status, j?.error?.code ?? 'ERROR', j?.error?.message ?? res.statusText);
+      const j = await res.json().catch(() => ({})); if (!res.ok) throw toApiError(res.status, j, res.statusText);
       setV(Date.now()); setMsg({ ok: true, text: t('تم تحديث الصورة.', 'Picture updated.') }); onChange();
     } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } finally { setBusy(false); }
   }

@@ -1,0 +1,30 @@
+PASS desktop-ar-ecommerce wizard visible with 3 steps
+PASS desktop-ar-ecommerce gallery shows 14 templates
+PASS desktop-ar-ecommerce Try opens a preview with banner and the template
+PASS desktop-ar-ecommerce Apply marks it current
+PASS desktop-ar-ecommerce cover uploaded (preview thumbnail shown)
+PASS desktop-ar-ecommerce icon picker opens with labelled icons
+PASS desktop-ar-ecommerce published site uses the applied template (cover/flat)
+PASS desktop-ar-ecommerce tagline and uploaded cover appear
+PASS desktop-ar-ecommerce published site: one h1, no sideways scroll
+PASS desktop-ar-ecommerce no page errors
+PASS desktop-en-restaurant wizard visible with 3 steps
+PASS desktop-en-restaurant gallery shows 9 templates
+PASS desktop-en-restaurant Try opens a preview with banner and the template
+PASS desktop-en-restaurant Apply marks it current
+PASS desktop-en-restaurant cover uploaded (preview thumbnail shown)
+PASS desktop-en-restaurant icon picker opens with labelled icons
+PASS desktop-en-restaurant published site uses the applied template (cover/elevated)
+PASS desktop-en-restaurant tagline and uploaded cover appear
+PASS desktop-en-restaurant published site: one h1, no sideways scroll
+PASS desktop-en-restaurant no page errors
+PASS mobile-ar-medical wizard visible with 3 steps
+PASS mobile-ar-medical gallery shows 9 templates
+PASS mobile-ar-medical Try opens a preview with banner and the template
+PASS mobile-ar-medical Apply marks it current
+PASS mobile-ar-medical cover uploaded (preview thumbnail shown)
+PASS mobile-ar-medical icon picker opens with labelled icons
+PASS mobile-ar-medical published site uses the applied template (split/outline)
+PASS mobile-ar-medical tagline and uploaded cover appear
+PASS mobile-ar-medical published site: one h1, no sideways scroll
+PASS mobile-ar-medical no page errors

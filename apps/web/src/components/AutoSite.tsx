@@ -6,6 +6,9 @@ import { fmtMoney, type Locale } from '@/lib/i18n';
 export interface ASvc { id: string; name: string; price?: number; durationMin?: number; description?: string }
 export interface APart { id: string; sku: string; name: string; brand?: string; compatibility?: string; price: number; stock?: number }
 const PAGE = 12;
+interface Make { id: string; make: string }
+interface Model { id: string; name: string }
+interface Fit { id: string; sku: string; name: string; brand?: string; oemNumber?: string; price: number; inStock: boolean }
 
 /** Public site of a workshop / spare-parts store: services, a spare-parts catalogue filtered and paged ON THE SERVER, maintenance booking and quote requests. */
 export function AutoSite({ services, initial, locale, currency, site }: { services: ASvc[]; initial: { rows: APart[]; total: number }; locale: Locale; currency: string; site?: string }) {
@@ -13,6 +16,15 @@ export function AutoSite({ services, initial, locale, currency, site }: { servic
   const [q, setQ] = useState(''); const [brand, setBrand] = useState(''); const [sort, setSort] = useState<'name' | 'price' | '-price'>('name'); const [page, setPage] = useState(1);
   const [parts, setParts] = useState(initial); const [loading, setLoading] = useState(false); const [err, setErr] = useState('');
   const [kind, setKind] = useState<'booking' | 'quote'>('booking'); const [partId, setPartId] = useState(''); const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle'); const [formErr, setFormErr] = useState('');
+  const [makes, setMakes] = useState<Make[]>([]); const [models, setModels] = useState<Model[]>([]); const [car, setCar] = useState({ makeId: '', modelId: '', year: '' }); const [fits, setFits] = useState<Fit[] | null>(null); const [fitErr, setFitErr] = useState('');
+  useEffect(() => { api<Make[]>('/public/catalog/supportedMake?pageSize=100', { site }).then((r) => setMakes(r.data)).catch(() => setMakes([])); }, [site]);
+  useEffect(() => { if (!car.makeId) { setModels([]); return; } api<Model[]>(`/public/catalog/carModel?makeId=${car.makeId}&pageSize=100`, { site }).then((r) => setModels(r.data)).catch(() => setModels([])); }, [car.makeId, site]);
+  useEffect(() => {
+    if (!car.makeId) { setFits(null); return; } let live = true; setFitErr('');
+    const qs = new URLSearchParams({ makeId: car.makeId }); if (car.modelId) qs.set('modelId', car.modelId); if (/^\d{4}$/.test(car.year)) qs.set('year', car.year);
+    api<Fit[]>(`/public/actions/partsByCar?${qs}`, { site }).then((r) => live && setFits(r.data)).catch((x) => { if (live) { setFits([]); setFitErr((x as ApiError).message); } });
+    return () => { live = false; };
+  }, [car, site]);
   const first = useRef(true); const brands = Array.from(new Set(initial.rows.map((p) => p.brand).filter(Boolean) as string[]));
 
   const load = useCallback(async () => {
@@ -39,6 +51,14 @@ export function AutoSite({ services, initial, locale, currency, site }: { servic
           <button className="btn sm" onClick={() => { setKind('booking'); document.getElementById('auto-request')?.scrollIntoView({ behavior: 'smooth' }); }}>{t('احجز هذه الخدمة', 'Book this service')}</button></article>)}</div></div></section>}
 
       <section id="parts" className="block"><div className="container stack"><h2>{t('قطع الغيار والبطاريات', 'Spare parts & batteries')}</h2>
+        {makes.length > 0 && <div className="card stack" role="search" aria-label={t('ابحث بسيارتك', 'Find parts for your car')}><b>{t('القطع المناسبة لسيارتك', 'Parts that fit your car')}</b>
+          <div className="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
+            <label className="field">{t('الماركة', 'Make')}<select value={car.makeId} onChange={(e) => setCar({ makeId: e.target.value, modelId: '', year: '' })}><option value="">—</option>{makes.map((m) => <option key={m.id} value={m.id}>{m.make}</option>)}</select></label>
+            <label className="field">{t('الموديل', 'Model')}<select value={car.modelId} disabled={!models.length} onChange={(e) => setCar({ ...car, modelId: e.target.value })}><option value="">{t('كل الموديلات', 'All models')}</option>{models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+            <label className="field">{t('سنة الصنع', 'Year')}<input className="ltr" inputMode="numeric" maxLength={4} placeholder="2018" value={car.year} onChange={(e) => setCar({ ...car, year: e.target.value.replace(/\D/g, '') })} style={{ width: 90 }} /></label></div>
+          {fitErr && <div className="alert error" role="alert">{fitErr}</div>}
+          {fits && (!fits.length ? <p className="muted small">{t('لم نجد قطعًا مسجّلة لهذه السيارة. جرّب البحث بالاسم أو اطلب عرض سعر.', 'No registered parts for this car. Try the search below or ask for a quote.')}</p>
+            : <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{fits.map((f) => <li key={f.id} className="row between"><span><b>{f.name}</b> <span className="muted small">{[f.brand, f.sku, f.oemNumber].filter(Boolean).join(' · ')}</span></span><span className="row"><b className="mono">{money(f.price)}</b><span className={`badge ${f.inStock ? '' : 'warn'}`}>{f.inStock ? t('متوفر', 'In stock') : t('غير متوفر', 'Out of stock')}</span></span></li>)}</ul>)}</div>}
         <div className="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
           <label className="field grow">{t('ابحث بالاسم أو الكود أو الماركة أو موديل السيارة', 'Search by name, SKU, brand or car model')}<input type="search" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></label>
           <label className="field">{t('الترتيب', 'Sort')}<select value={sort} onChange={(e) => { setSort(e.target.value as 'name'); setPage(1); }}><option value="name">{t('الاسم', 'Name')}</option><option value="price">{t('الأقل سعرًا', 'Price: low to high')}</option><option value="-price">{t('الأعلى سعرًا', 'Price: high to low')}</option></select></label></div>
@@ -63,7 +83,7 @@ export function AutoSite({ services, initial, locale, currency, site }: { servic
             {kind === 'quote' && partId && <div className="alert info row between" role="status"><span>{t('القطعة:', 'Part:')} <b>{chosen?.name ?? partId}</b></span><button type="button" className="btn sm" onClick={() => setPartId('')}>{t('إزالة', 'Remove')}</button></div>}
             {kind === 'booking' && <div className="grid g2"><label className="field">{t('التاريخ المفضل', 'Preferred date')}<input name="preferredDate" type="date" className="ltr" min={new Date().toISOString().slice(0, 10)} /></label><label className="field">{t('الوقت المفضل', 'Preferred time')}<input name="preferredTime" type="time" className="ltr" /></label></div>}
             <label className="field">{kind === 'booking' ? t('وصف المشكلة', 'Describe the problem') : t('تفاصيل الطلب', 'Details')}<textarea name="message" /></label>
-            <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: 'absolute', insetInlineStart: -9999, width: 1, height: 1 }} />
+            <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hp-field" />
             <div><button className="btn primary" disabled={state === 'busy'}>{state === 'busy' ? '…' : t('إرسال', 'Send')}</button></div>
           </form>)}
       </div></section>

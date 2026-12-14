@@ -105,18 +105,58 @@ export const SITE_COPY: Record<string, Copy> = {
   },
 };
 
+
+/**
+ * What a visitor should understand in three seconds (plan 5.1 / 5.3): one short line, three or four two-word features with an icon,
+ * and an icon for every default card. Icon keys come from @codela/design ICONS. Nothing here is a claim about a specific business.
+ */
+interface Visual { tagline: L; features: { icon: string; title: L }[]; whyIcons: string[]; serviceIcons: string[]; cover: string }
+export const SITE_VISUALS: Record<string, Visual> = {
+  medical: { tagline: i('احجز موعدك أونلاين مع أطباء متخصصين.', 'Book online with specialist doctors.'), cover: 'stethoscope',
+    features: [{ icon: 'calendar-check', title: i('حجز أونلاين', 'Online booking') }, { icon: 'stethoscope', title: i('أطباء متخصصون', 'Specialist doctors') }, { icon: 'flask', title: i('تحاليل وأشعة', 'Lab & imaging') }, { icon: 'shield', title: i('خصوصية كاملة', 'Full privacy') }],
+    whyIcons: ['stethoscope', 'calendar-check', 'lock', 'heart'], serviceIcons: ['stethoscope', 'flask', 'scan', 'pill', 'tooth'] },
+  realestate: { tagline: i('عقارات موثّقة للبيع والإيجار.', 'Verified properties for sale and rent.'), cover: 'house',
+    features: [{ icon: 'house', title: i('بيع وإيجار', 'Sale & rent') }, { icon: 'building', title: i('مشروعات جديدة', 'New projects') }, { icon: 'calendar-check', title: i('معاينة بموعد', 'Booked viewings') }, { icon: 'key', title: i('تسليم مضمون', 'Safe handover') }],
+    whyIcons: ['shield', 'calendar-check', 'users', 'key'], serviceIcons: ['house', 'key', 'building', 'map', 'chart'] },
+  ecommerce: { tagline: i('تسوّق منتجات أصلية وتابع طلبك للباب.', 'Shop genuine products and track your order.'), cover: 'bag',
+    features: [{ icon: 'shield', title: i('منتجات أصلية', 'Genuine products') }, { icon: 'truck', title: i('شحن سريع', 'Fast delivery') }, { icon: 'wallet', title: i('دفع عند الاستلام', 'Cash on delivery') }, { icon: 'refresh', title: i('استبدال سهل', 'Easy exchange') }],
+    whyIcons: ['shield', 'truck', 'wallet', 'refresh'], serviceIcons: ['bag', 'truck', 'wallet', 'refresh', 'gift'] },
+  restaurant: { tagline: i('اطلب أشهى الأطباق أو احجز طاولتك.', 'Order great dishes or book your table.'), cover: 'utensils',
+    features: [{ icon: 'flame', title: i('طازج يوميًا', 'Fresh daily') }, { icon: 'moped', title: i('توصيل سريع', 'Fast delivery') }, { icon: 'utensils', title: i('حجز طاولات', 'Table booking') }, { icon: 'gift', title: i('عروض دورية', 'Weekly offers') }],
+    whyIcons: ['flame', 'moped', 'calendar-check', 'gift'], serviceIcons: ['utensils', 'moped', 'coffee', 'calendar-check', 'gift'] },
+  automotive: { tagline: i('صيانة وقطع غيار بأسعار واضحة.', 'Maintenance and parts at clear prices.'), cover: 'car',
+    features: [{ icon: 'wrench', title: i('صيانة احترافية', 'Pro maintenance') }, { icon: 'battery', title: i('قطع مضمونة', 'Warranted parts') }, { icon: 'gauge', title: i('فحص شامل', 'Full inspection') }, { icon: 'calendar-check', title: i('حجز موعد', 'Book a slot') }],
+    whyIcons: ['wrench', 'shield', 'clock', 'tag'], serviceIcons: ['wrench', 'gauge', 'battery', 'car', 'tag'] },
+  learning: { tagline: i('تعلّم بخطوات واضحة واحصل على شهادة.', 'Learn step by step and earn a certificate.'), cover: 'graduation',
+    features: [{ icon: 'users', title: i('مدرّبون خبراء', 'Expert instructors') }, { icon: 'play', title: i('دروس مسجّلة', 'Recorded lessons') }, { icon: 'target', title: i('اختبارات وواجبات', 'Exams & tasks') }, { icon: 'graduation', title: i('شهادة إتمام', 'Certificate') }],
+    whyIcons: ['users', 'play', 'target', 'graduation'], serviceIcons: ['play', 'users', 'target', 'graduation', 'book'] },
+  construction: { tagline: i('مقاولات وتشطيبات بميزانية والتزام بالموعد.', 'Contracting and finishing on budget and on time.'), cover: 'hammer',
+    features: [{ icon: 'ruler', title: i('مقايسة شفافة', 'Clear estimates') }, { icon: 'hammer', title: i('تنفيذ بجودة', 'Quality works') }, { icon: 'clock', title: i('التزام بالموعد', 'On schedule') }, { icon: 'helmet', title: i('سلامة وأمان', 'Safe sites') }],
+    whyIcons: ['ruler', 'clock', 'users', 'sparkles'], serviceIcons: ['paint', 'building', 'hammer', 'ruler', 'helmet'] },
+  booking: { tagline: i('احجز موعدك في ثوانٍ واختر مقدّم الخدمة.', 'Book your slot in seconds and pick your provider.'), cover: 'calendar-check',
+    features: [{ icon: 'calendar-check', title: i('حجز فوري', 'Instant booking') }, { icon: 'user', title: i('اختر المختص', 'Pick your specialist') }, { icon: 'clock', title: i('تذكير بالموعد', 'Reminders') }, { icon: 'wallet', title: i('عربون آمن', 'Safe deposit') }],
+    whyIcons: ['calendar-check', 'user', 'clock', 'shield'], serviceIcons: ['calendar-check', 'user', 'scissors', 'sparkle', 'wallet'] },
+  fleet: { tagline: i('اشحن، احسب التكلفة، وتتبّع طردك.', 'Ship, price it and track your parcel.'), cover: 'truck',
+    features: [{ icon: 'truck', title: i('توصيل سريع', 'Fast delivery') }, { icon: 'route', title: i('تتبّع لحظي', 'Live tracking') }, { icon: 'cod', title: i('تحصيل عند التسليم', 'Cash on delivery') }, { icon: 'box', title: i('إثبات تسليم', 'Proof of delivery') }],
+    whyIcons: ['route', 'cod', 'box', 'globe'], serviceIcons: ['package', 'cod', 'truck', 'route', 'box'] },
+  business: { tagline: i('خدمات احترافية وحلول متكاملة لشركتك.', 'Professional services and complete solutions.'), cover: 'briefcase',
+    features: [{ icon: 'briefcase', title: i('خدمات متكاملة', 'Full services') }, { icon: 'users', title: i('فريق متخصص', 'Specialist team') }, { icon: 'chart', title: i('نتائج قابلة للقياس', 'Measurable results') }, { icon: 'tag', title: i('عروض أسعار واضحة', 'Clear quotes') }],
+    whyIcons: ['users', 'tag', 'chart', 'clock'], serviceIcons: ['bulb', 'package', 'megaphone', 'chart', 'target'] },
+};
+
 export const DEFAULT_HOURS = { weekly: [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, closed: day === 5, open: '09:00', close: '17:00' })), holidays: [] as { date: string; label: string }[] };
 
-export interface DefaultSection { type: string; enabled: boolean; content: { title?: string; text?: string; items?: { title: string; text?: string }[] } }
+export interface HeroFeature { icon: string; title: string }
+export interface DefaultSection { type: string; enabled: boolean; content: { title?: string; text?: string; tagline?: string; features?: HeroFeature[]; items?: { title: string; text?: string; icon?: string }[] } }
 
 /** The sections a new website starts with. */
 export function defaultSections(productSlug: string, locale: SiteLocale, name: string): DefaultSection[] {
-  const c = SITE_COPY[productSlug]; const l = locale === 'en' ? 'en' : 'ar'; const sub = (x: L) => x[l].replace(/\{name\}/g, name);
+  const c = SITE_COPY[productSlug]; const v = SITE_VISUALS[productSlug]; const l = locale === 'en' ? 'en' : 'ar'; const sub = (x: L) => x[l].replace(/\{name\}/g, name);
   if (!c) return ['hero', 'about', 'services', 'contact'].map((type) => ({ type, enabled: true, content: {} }));
   return [
-    { type: 'hero', enabled: true, content: { title: sub(c.heroTitle), text: sub(c.hero) } },
-    { type: 'about', enabled: true, content: { title: sub(c.aboutTitle), text: sub(c.about), items: c.why.map((w) => ({ title: sub(w) })) } },
-    { type: 'services', enabled: true, content: { title: sub(c.servicesTitle), text: sub(c.servicesIntro), items: c.services.map((x) => ({ title: sub(x.title), text: sub(x.text) })) } },
+    { type: 'hero', enabled: true, content: { title: sub(c.heroTitle), text: sub(c.hero), ...(v ? { tagline: v.tagline[l], features: v.features.map((f) => ({ icon: f.icon, title: f.title[l] })) } : {}) } },
+    { type: 'about', enabled: true, content: { title: sub(c.aboutTitle), text: sub(c.about), items: c.why.map((w, n) => ({ title: sub(w), ...(v?.whyIcons[n] ? { icon: v.whyIcons[n] } : {}) })) } },
+    { type: 'services', enabled: true, content: { title: sub(c.servicesTitle), text: sub(c.servicesIntro), items: c.services.map((x, n) => ({ title: sub(x.title), text: sub(x.text), ...(v?.serviceIcons[n] ? { icon: v.serviceIcons[n] } : {}) })) } },
     { type: 'hours', enabled: true, content: {} },
     { type: 'contact', enabled: true, content: {} },
   ];

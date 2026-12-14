@@ -12,7 +12,8 @@ const indexes = (t: string) => (raw.prepare(`pragma index_list("${t}")`).all() a
 const columns = (t: string) => (raw.prepare(`pragma table_info("${t}")`).all() as { name: string }[]).map((c) => c.name);
 
 // Deliberate exceptions, each with the reason: global (platform-level) tables have no tenant; rare lookups are not worth an index.
-const NO_TENANT = new Set(['tenants', 'users', 'plans', 'products', 'add_ons', 'platform_settings', 'platform_staff', 'webhook_events', 'leads', 'internal_tasks', 'role_permissions']);
+// search_fts is the FTS5 index over search_index: it is not a table of rows but an index, and every query on it filters by `tenant_id : "…"` inside the MATCH string
+const NO_TENANT = new Set(['search_fts', 'tenants', 'users', 'plans', 'products', 'add_ons', 'platform_settings', 'platform_staff', 'webhook_events', 'leads', 'internal_tasks', 'role_permissions']);
 const FK_NOT_INDEXED = new Set(['internal_tasks.created_by', 'tenant_add_ons.add_on_key']);
 
 describe('schema integrity', () => {

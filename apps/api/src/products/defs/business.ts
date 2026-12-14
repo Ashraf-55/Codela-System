@@ -1,4 +1,7 @@
 import { applyBasisPoints } from '@codela/shared';
+import { AUTOMOTIVE_BOOK_ENTITIES } from './automotive-books';
+import { BUSINESS_BOOK_ENTITIES, bizPost, checkCashAccount, moneyCode } from './business-books';
+import { BUSINESS_PROJECT_ENTITIES, recalcProject, recalcProjectMoney } from './business-projects';
 import type { EntityDef, HookCtx, ProductDef } from '../framework';
 import { notifyTenant } from '../../notify';
 
@@ -38,9 +41,9 @@ const book = (ctx: HookCtx, e: { type: 'income' | 'expense'; amount: number; ref
 
 const expense: EntityDef = { key: 'expense', module: 'expenses', labelEn: 'Expense', labelAr: 'مصروف', titleField: '$code', subtitleField: 'category', autoCode: 'EX-', noUpdate: true, noDelete: true, searchFields: ['vendor', 'note'], filterable: ['category', 'date', 'source'],
   fields: { category: { type: 'enum', values: ['rent', 'salaries', 'utilities', 'marketing', 'supplies', 'purchases', 'other'], required: true }, amount: { type: 'money', min: 1, required: true }, date: { type: 'date', required: true }, vendor: { type: 'string' }, note: { type: 'string' },
-    source: { type: 'enum', values: ['manual', 'purchase'], readonly: true } },
-  beforeSave: (_c, { data }) => ({ ...data, source: 'manual' }),
-  afterSave: (ctx, { record }) => book(ctx, { type: 'expense', amount: Number(record.data.amount), refType: 'expense', refId: record.id, description: `${record.data.category}${record.data.vendor ? ' — ' + record.data.vendor : ''}` }) };
+    source: { type: 'enum', values: ['manual', 'purchase'], readonly: true }, method: { type: 'enum', values: ['cash', 'bank'], default: 'cash' }, cashAccountId: { type: 'ref', entity: 'cashAccount' } },
+  beforeSave: (ctx, { data }) => { checkCashAccount(ctx, data.cashAccountId); return { ...data, source: 'manual' }; },
+  afterSave: (ctx, { record }) => { bizPost(ctx, { memo: `expense ${record.code}`, source: 'expense', refId: record.id, date: String(record.data.date), lines: [{ code: '6000', debit: Number(record.data.amount) }, { code: moneyCode(ctx, record.data.method === 'bank' ? 'transfer' : 'cash', record.data.cashAccountId), credit: Number(record.data.amount) }] }); return book(ctx, { type: 'expense', amount: Number(record.data.amount), refType: 'expense', refId: record.id, description: `${record.data.category}${record.data.vendor ? ' — ' + record.data.vendor : ''}` }); } };
 
 const PO_NEXT: Record<string, string[]> = { draft: ['ordered', 'cancelled'], ordered: ['received', 'cancelled'] };
 const purchaseOrder: EntityDef = { key: 'purchaseOrder', module: 'purchasing', labelEn: 'Purchase order', labelAr: 'أمر شراء', titleField: '$code', subtitleField: 'status', autoCode: 'PO-', noDelete: true, filterable: ['status', 'supplierId'],
@@ -59,23 +62,32 @@ const purchaseOrder: EntityDef = { key: 'purchaseOrder', module: 'purchasing', l
   afterSave: (ctx, { action, record, previous }) => {
     if (action === 'create' || record.data.status !== 'received' || previous!.data.status === 'received') return;
     for (const l of record.data.lines as { productId: string; qty: number }[]) ctx.createFull('stockMovement', { productId: l.productId, warehouseId: record.data.warehouseId, type: 'in', qty: l.qty, reason: `PO ${record.code}` });
+    bizPost(ctx, { memo: `goods received ${record.code}`, source: 'purchase', refId: record.id, lines: [{ code: '1200', debit: Number(record.data.total) }, { code: '2000', credit: Number(record.data.total) }] });
     const sup = ctx.get(String(record.data.supplierId))!; const e = ctx.create('expense', { category: 'purchases', amount: record.data.total, date: today(ctx), vendor: sup.data.name, note: `PO ${record.code}`, source: 'purchase' });
     book(ctx, { type: 'expense', amount: Number(record.data.total), refType: 'expense', refId: e.id, description: `purchases — ${sup.data.name}` });
   } };
 
-interface Item { productId: string; sku: string; name: string; qty: number; unitPrice: number; lineTotal: number }
+interface Item { kind: 'product' | 'service'; productId?: string; sku?: string; name: string; qty: number; unitPrice: number; lineTotal: number }
+type InLine = { productId?: string; description?: string; unitPrice?: number; qty: number };
+/** An invoice line is either a product (price from the catalogue, leaves the warehouse) or a service / free line (description and price typed in, no stock). */
 function invoiceTotals(ctx: HookCtx, data: Record<string, unknown>) {
-  const items: Item[] = (data.lines as { productId: string; qty: number }[]).map((l) => {
-    const p = ctx.get(l.productId)!; if (p.data.active === false) ctx.fail(409, 'NOT_AVAILABLE', `${p.data.name} is not available`);
-    return { productId: p.id, sku: String(p.data.sku), name: String(p.data.name), qty: l.qty, unitPrice: Number(p.data.price), lineTotal: Number(p.data.price) * l.qty };
+  const items: Item[] = (data.lines as InLine[]).map((l) => {
+    if (l.productId) {
+      const p = ctx.get(l.productId)!; if (p.data.active === false) ctx.fail(409, 'NOT_AVAILABLE', `${p.data.name} is not available`);
+      return { kind: 'product' as const, productId: p.id, sku: String(p.data.sku), name: String(p.data.name), qty: l.qty, unitPrice: Number(p.data.price), lineTotal: Number(p.data.price) * l.qty };
+    }
+    if (!l.description?.trim() || !(Number(l.unitPrice) > 0)) ctx.fail(400, 'VALIDATION_ERROR', 'A service line needs a description and a price (or choose a product)');
+    return { kind: 'service' as const, name: l.description.trim(), qty: l.qty, unitPrice: Number(l.unitPrice), lineTotal: Number(l.unitPrice) * l.qty };
   });
+  if (items.some((i) => i.kind === 'product') && !data.warehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the warehouse the products leave from');
+  if (data.projectId) { const pj = ctx.get(String(data.projectId)); if (pj?.data.customerId && pj.data.customerId !== data.customerId) ctx.fail(400, 'VALIDATION_ERROR', 'The project belongs to another customer'); if (pj && ['cancelled'].includes(String(pj.data.status))) ctx.fail(409, 'PROJECT_CLOSED', 'This project is cancelled'); }
   const subtotal = items.reduce((a, i) => a + i.lineTotal, 0); const discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal');
   const tax = applyBasisPoints(subtotal - discount, Number(data.taxBp ?? 0));
   return { ...data, discount, taxBp: Number(data.taxBp ?? 0), items, subtotal, tax, total: subtotal - discount + tax };
 }
-const invoice: EntityDef = { key: 'invoice', module: 'invoices', labelEn: 'Invoice', labelAr: 'فاتورة', titleField: '$code', subtitleField: 'status', autoCode: 'INV-', noDelete: true, filterable: ['status', 'customerId'], immutableWhen: { field: 'status', values: ['paid', 'cancelled'] },
-  fields: { customerId: { type: 'ref', entity: 'customer', required: true }, warehouseId: { type: 'ref', entity: 'warehouse', required: true }, dueDate: { type: 'date' }, notes: { type: 'text' },
-    lines: { type: 'lines', required: true, max: 200, fields: { productId: { type: 'ref', entity: 'product', required: true }, qty: { type: 'int', min: 1, required: true } } },
+const invoice: EntityDef = { key: 'invoice', module: 'invoices', labelEn: 'Invoice', labelAr: 'فاتورة', titleField: '$code', subtitleField: 'status', autoCode: 'INV-', noDelete: true, filterable: ['status', 'customerId', 'projectId'], immutableWhen: { field: 'status', values: ['paid', 'cancelled'] },
+  fields: { customerId: { type: 'ref', entity: 'customer', required: true }, projectId: { type: 'ref', entity: 'project' }, warehouseId: { type: 'ref', entity: 'warehouse' }, dueDate: { type: 'date' }, notes: { type: 'text' },
+    lines: { type: 'lines', required: true, max: 200, fields: { productId: { type: 'ref', entity: 'product' }, description: { type: 'string', max: 200 }, unitPrice: { type: 'money', min: 0 }, qty: { type: 'int', min: 1, required: true } } },
     discount: { type: 'money', default: 0 }, taxBp: { type: 'int', min: 0, max: 10000, default: 0 }, status: { type: 'enum', values: ['draft', 'issued', 'partially_paid', 'paid', 'cancelled'], default: 'draft' },
     items: { type: 'lines', readonly: true, fields: {} }, subtotal: { type: 'money', readonly: true }, tax: { type: 'money', readonly: true }, total: { type: 'money', readonly: true }, paidAmount: { type: 'money', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
@@ -90,22 +102,27 @@ const invoice: EntityDef = { key: 'invoice', module: 'invoices', labelEn: 'Invoi
     return invoiceTotals(ctx, data);
   },
   afterSave: (ctx, { action, record, previous }) => {
+    recalcProjectMoney(ctx, record.data.projectId); if (previous?.data.projectId && previous.data.projectId !== record.data.projectId) recalcProjectMoney(ctx, previous.data.projectId);
     if (action === 'create' || record.data.status === previous!.data.status) return;
-    const items = record.data.items as Item[];
+    const items = (record.data.items as Item[]).filter((i) => i.kind !== 'service' && i.productId) as (Item & { productId: string })[];
+    { const d = record.data, cost = items.reduce((a, i) => a + i.qty * Number(ctx.get(i.productId)?.data.cost ?? 0), 0), sign = d.status === 'issued' ? 1 : d.status === 'cancelled' && previous!.data.status === 'issued' ? -1 : 0;
+      if (sign) { const dr = (n: number) => (sign > 0 ? { debit: n } : { credit: n }), cr = (n: number) => (sign > 0 ? { credit: n } : { debit: n });
+        bizPost(ctx, { memo: `${sign > 0 ? 'invoice' : 'cancelled invoice'} ${record.code}`, source: 'invoice', refId: record.id, lines: [{ code: '1100', ...dr(Number(d.total)) }, { code: '4000', ...cr(Number(d.subtotal) - Number(d.discount)) }, { code: '2100', ...cr(Number(d.tax)) }, { code: '5000', ...dr(cost) }, { code: '1200', ...cr(cost) }] }); } }
     if (record.data.status === 'issued') for (const i of items) ctx.createFull('stockMovement', { productId: i.productId, warehouseId: record.data.warehouseId, type: 'out', qty: i.qty, reason: `invoice ${record.code}` });
     if (record.data.status === 'cancelled' && previous!.data.status === 'issued') for (const i of items) ctx.createFull('stockMovement', { productId: i.productId, warehouseId: record.data.warehouseId, type: 'return', qty: i.qty, reason: `cancelled ${record.code}` });
   } };
 const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payment', labelAr: 'دفعة', titleField: '$code', subtitleField: 'method', autoCode: 'PAY-', noUpdate: true, noDelete: true, filterable: ['invoiceId', 'method'],
-  fields: { invoiceId: { type: 'ref', entity: 'invoice', required: true }, amount: { type: 'money', min: 1, required: true }, method: { type: 'enum', values: ['cash', 'card', 'transfer', 'cheque'], required: true }, paidAt: { type: 'datetime' } },
+  fields: { invoiceId: { type: 'ref', entity: 'invoice', required: true }, amount: { type: 'money', min: 1, required: true }, method: { type: 'enum', values: ['cash', 'card', 'transfer', 'cheque', 'wallet'], required: true }, cashAccountId: { type: 'ref', entity: 'cashAccount' }, paidAt: { type: 'datetime' } },
   beforeSave: (ctx, { data }) => {
-    const inv = ctx.get(String(data.invoiceId))!;
+    checkCashAccount(ctx, data.cashAccountId); const inv = ctx.get(String(data.invoiceId))!;
     if (!['issued', 'partially_paid'].includes(String(inv.data.status))) ctx.fail(409, 'INVOICE_NOT_PAYABLE', 'Payments can only be recorded on issued invoices');
     if (Number(data.amount) > Number(inv.data.total) - Number(inv.data.paidAmount)) ctx.fail(409, 'OVERPAYMENT', 'Payment exceeds the outstanding balance');
     return { ...data, paidAt: data.paidAt ?? ctx.now.toISOString() };
   },
   afterSave: (ctx, { record }) => {
     const inv = ctx.get(String(record.data.invoiceId))!; const paid = Number(inv.data.paidAmount) + Number(record.data.amount);
-    ctx.patch(inv.id, { paidAmount: paid, status: paid >= Number(inv.data.total) ? 'paid' : 'partially_paid' });
+    ctx.patch(inv.id, { paidAmount: paid, status: paid >= Number(inv.data.total) ? 'paid' : 'partially_paid' }); recalcProjectMoney(ctx, inv.data.projectId);
+    bizPost(ctx, { memo: `payment ${record.code}`, source: 'payment', refId: record.id, lines: [{ code: moneyCode(ctx, record.data.method, record.data.cashAccountId), debit: Number(record.data.amount) }, { code: '1100', credit: Number(record.data.amount) }] });
     book(ctx, { type: 'income', amount: Number(record.data.amount), refType: 'payment', refId: record.id, description: `invoice ${inv.code}` });
   } };
 
@@ -128,8 +145,15 @@ const deal: EntityDef = { key: 'deal', module: 'deals', labelEn: 'Deal', labelAr
   beforeSave: (_c, { data }) => { const p = PROB[String(data.stage ?? 'prospecting')]; return { ...data, stage: data.stage ?? 'prospecting', probabilityBp: p, weightedValue: applyBasisPoints(Number(data.value), p) }; } };
 const employee: EntityDef = { key: 'employee', module: 'hr', labelEn: 'Employee', labelAr: 'موظف', titleField: 'name', subtitleField: '$code', autoCode: 'EM-', sensitive: true, searchFields: ['name', 'phone', 'email', 'position', 'department'], filterable: ['department', 'status'],
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, position: { type: 'string' }, department: { type: 'string' }, salary: { type: 'money', sensitive: true }, hireDate: { type: 'date' }, status: { type: 'enum', values: ['active', 'inactive'], default: 'active' } } };
-const task: EntityDef = { key: 'task', module: 'tasks', labelEn: 'Task', labelAr: 'مهمة', titleField: 'title', subtitleField: '$code', autoCode: 'TK-', searchFields: ['title'], filterable: ['status', 'assigneeId', 'priority'],
-  fields: { title: { type: 'string', required: true }, description: { type: 'text' }, assigneeId: { type: 'ref', entity: 'employee' }, status: { type: 'enum', values: ['todo', 'doing', 'done'], default: 'todo' }, priority: { type: 'enum', values: ['low', 'normal', 'high'], default: 'normal' }, dueDate: { type: 'date' } } };
+const task: EntityDef = { key: 'task', module: 'tasks', labelEn: 'Task', labelAr: 'مهمة', titleField: 'title', subtitleField: '$code', autoCode: 'TK-', searchFields: ['title'], filterable: ['status', 'assigneeId', 'priority', 'projectId', 'stageId', 'dueDate'],
+  ownRows: { roles: ['employee'], field: 'assigneeId', from: 'employee' }, // a plain employee works with their own tasks only
+  fields: { title: { type: 'string', required: true }, description: { type: 'text' }, projectId: { type: 'ref', entity: 'project' }, stageId: { type: 'ref', entity: 'projectStage' }, assigneeId: { type: 'ref', entity: 'employee' }, status: { type: 'enum', values: ['todo', 'doing', 'review', 'done'], default: 'todo' }, priority: { type: 'enum', values: ['low', 'normal', 'high'], default: 'normal' }, startDate: { type: 'date' }, dueDate: { type: 'date' }, estimateHours: { type: 'int', min: 0, max: 10000 } },
+  beforeSave: (ctx, { data }) => {
+    if (data.stageId && !data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the project of this stage'); if (data.stageId && ctx.get(String(data.stageId))?.data.projectId !== data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'The stage belongs to another project');
+    if (data.startDate && data.dueDate && String(data.startDate) > String(data.dueDate)) ctx.fail(400, 'VALIDATION_ERROR', 'The start date cannot be after the due date');
+  },
+  afterSave: (ctx, { record, previous }) => { recalcProject(ctx, record.data.projectId); if (previous && previous.data.projectId && previous.data.projectId !== record.data.projectId) recalcProject(ctx, previous.data.projectId); },
+  beforeDelete: (ctx, rec) => recalcProject(ctx, rec.data.projectId, rec.id) };
 const inquiry: EntityDef = { key: 'inquiry', module: 'inquiries', labelEn: 'Inquiry', labelAr: 'استفسار', titleField: 'name', searchFields: ['name', 'phone', 'message'], filterable: ['status', 'kind'],
   fields: { kind: { type: 'enum', values: ['inquiry', 'quote'], default: 'inquiry' }, name: { type: 'string', required: true }, phone: { type: 'phone', required: true }, email: { type: 'email' }, message: { type: 'text', required: true }, status: { type: 'enum', values: ['new', 'handled'], default: 'new' } } };
 
@@ -176,7 +200,7 @@ const quotation: EntityDef = { key: 'quotation', module: 'quotations', labelEn: 
 // ---- public website content (shown only when active) ----
 const companyService = simple('service', 'services', 'Service', 'خدمة', { name: { type: 'string', required: true }, description: { type: 'text' }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true } },
   { searchFields: ['name'], filterable: ['active'], public: { fields: ['name', 'description', 'position'], filter: { active: true } } });
-const teamMember = simple('teamMember', 'team', 'Team member', 'عضو فريق', { name: { type: 'string', required: true }, title: { type: 'string' }, bio: { type: 'text' }, photoUrl: { type: 'url' }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true } },
+const teamMember = simple('teamMember', 'team', 'Team member (shown on the website)', 'عضو فريق (يظهر في الموقع)', { name: { type: 'string', required: true }, title: { type: 'string' }, bio: { type: 'text' }, photoUrl: { type: 'url' }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true } },
   { searchFields: ['name', 'title'], filterable: ['active'], public: { fields: ['name', 'title', 'bio', 'photoUrl', 'position'], filter: { active: true } } });
 const industry = simple('industry', 'industries', 'Industry served', 'قطاع نخدمه', { name: { type: 'string', required: true }, description: { type: 'text' }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true } },
   { searchFields: ['name'], filterable: ['active'], public: { fields: ['name', 'description', 'position'], filter: { active: true } } });
@@ -190,7 +214,7 @@ const jobApplication: EntityDef = { key: 'jobApplication', module: 'jobApplicati
 
 export const business: ProductDef = {
   slug: 'business',
-  entities: [customer, warehouse, supplier, product, stockMovement, transfer, ledgerEntry, expense, purchaseOrder, invoice, payment, lead, deal, employee, task, inquiry, quotation, attendance, companyService, teamMember, industry, portfolioItem, job, jobApplication],
+  entities: [...BUSINESS_PROJECT_ENTITIES, ...BUSINESS_BOOK_ENTITIES, ...AUTOMOTIVE_BOOK_ENTITIES.filter((e) => e.key !== 'expense'), customer, warehouse, supplier, product, stockMovement, transfer, ledgerEntry, expense, purchaseOrder, invoice, payment, lead, deal, employee, task, inquiry, quotation, attendance, companyService, teamMember, industry, portfolioItem, job, jobApplication],
   kpis: [
     { key: 'customers', labelEn: 'Customers', labelAr: 'العملاء', entity: 'customer', agg: 'count' },
     { key: 'openDeals', labelEn: 'Open deals', labelAr: 'صفقات مفتوحة', entity: 'deal', agg: 'count', where: { stage: ['prospecting', 'qualified', 'proposal', 'negotiation'] } },
@@ -215,13 +239,18 @@ export const business: ProductDef = {
     { key: 'quoteRequest', entity: 'inquiry', fields: ['name', 'phone', 'email', 'message'], defaults: { kind: 'quote' } },
     { key: 'jobApplication', entity: 'jobApplication', fields: ['jobId', 'name', 'phone', 'email', 'message', 'cvUrl'] }],
   employeeModules: { businessCustomers: ['read', 'create', 'update'], leads: ['read', 'create', 'update'], deals: ['read', 'create', 'update'], products: ['read'], stock: ['read'], invoices: ['read', 'create', 'update'], payments: ['read', 'create'],
-    tasks: ['read', 'create', 'update'], inquiries: ['read', 'update'], warehouses: ['read'],
+    tasks: ['read', 'create', 'update'], projects: ['read'], deliverables: ['read'], inquiries: ['read', 'update'], warehouses: ['read'],
     quotations: ['read', 'create', 'update'] },
   // job roles: each sees (and can change) only what the job needs - enforced by the API, not just hidden in the menu
   roles: {
     sales: { labelEn: 'Sales', labelAr: 'مبيعات', modules: { businessCustomers: ['read', 'create', 'update'], leads: ['read', 'create', 'update'], deals: ['read', 'create', 'update'], quotations: ['read', 'create', 'update'], products: ['read'], invoices: ['read'], tasks: ['read', 'create', 'update'], inquiries: ['read', 'update'] } },
     warehouse: { labelEn: 'Warehouse', labelAr: 'مخازن', modules: { products: ['read', 'create', 'update'], stock: ['read', 'create'], warehouses: ['read'], transfers: ['read', 'create'], purchasing: ['read', 'create', 'update'], suppliers: ['read'], tasks: ['read', 'update'] } },
     accountant: { labelEn: 'Accountant', labelAr: 'محاسب', modules: { invoices: ['read', 'create', 'update', 'export'], payments: ['read', 'create', 'update', 'approve', 'export'], expenses: ['read', 'create', 'update', 'export'], ledger: ['read'], businessCustomers: ['read'], purchasing: ['read'], suppliers: ['read'], quotations: ['read'] } },
+    // the seven roles of plan 7.7: system admin = the owner, management = the built-in manager, the employee = the built-in employee; the rest are below. "client" has no dashboard at all (client portal).
+    finance_manager: { labelEn: 'Finance manager', labelAr: 'المدير المالي', modules: { journal: ['read', 'create', 'export'], ledgerAccounts: ['read', 'create', 'update'], cashAccounts: ['read', 'create', 'update'], supplierPayments: ['read', 'create', 'export'], projects: ['read'], projectCosts: ['read', 'create', 'export'], invoices: ['read', 'create', 'update', 'export'], payments: ['read', 'create', 'update', 'approve', 'export'], expenses: ['read', 'create', 'update', 'export'], ledger: ['read', 'export'], businessCustomers: ['read'], purchasing: ['read', 'export'], suppliers: ['read'], quotations: ['read'], products: ['read'], stock: ['read'], tasks: ['read'] } },
+    project_manager: { labelEn: 'Project manager', labelAr: 'مدير المشاريع', modules: { projects: ['read', 'create', 'update', 'export'], projectCosts: ['read', 'create', 'export'], deliverables: ['read', 'create', 'update'], tasks: ['read', 'create', 'update', 'export'], businessCustomers: ['read'], deals: ['read'], quotations: ['read'], invoices: ['read'], hr: ['read'], attendance: ['read'], portfolio: ['read', 'create', 'update'], services: ['read'] } },
+    marketing_manager: { labelEn: 'Marketing manager', labelAr: 'مدير التسويق', modules: { leads: ['read', 'create', 'update', 'export'], deals: ['read'], inquiries: ['read', 'update'], businessCustomers: ['read', 'create', 'update'], quotations: ['read'], services: ['read', 'create', 'update'], portfolio: ['read', 'create', 'update'], team: ['read', 'create', 'update'], industries: ['read', 'create', 'update'], careers: ['read'], tasks: ['read', 'create', 'update'] } },
+    client: { labelEn: 'Client', labelAr: 'عميل', modules: {} },
     hr: { labelEn: 'HR', labelAr: 'موارد بشرية', modules: { hr: ['read', 'create', 'update'], attendance: ['read', 'create', 'update'], jobApplications: ['read', 'update'], tasks: ['read'] } },
   },
 };

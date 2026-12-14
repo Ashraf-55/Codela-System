@@ -7,8 +7,12 @@ const bi = (ar: string, en: string) => `${en}\n\n${ar}`;
 /** Bilingual transactional templates. Payload keys are documented per template; missing keys render as empty text, never "undefined". */
 export const TEMPLATES: Record<string, (p: P) => Message> = {
   booking_created: (p) => ({ to: '', subject: `Booking ${p.code}`, body: `Hi ${p.name}, your booking ${p.code} on ${p.date} at ${p.time} was received. / تم استلام حجزك ${p.code} بتاريخ ${p.date} الساعة ${p.time}.` }),
+  booking_slot_free: (p) => ({ to: '', subject: 'A place may be free / قد يتوفر موعد', body: bi(`مرحبًا ${s(p.name)}، قد يتوفر موعد بتاريخ ${s(p.date)} الساعة ${s(p.time)}. سارع بالحجز قبل أن يُشغل.`, `Hi ${s(p.name)}, a place may have opened up on ${s(p.date)} at ${s(p.time)}. Book soon before it is taken.`) }),
   appointment_confirmed: (p) => ({ to: '', subject: `Appointment confirmed ${p.code ?? ''} / تأكيد الموعد`, body: bi(`مرحبًا ${s(p.name)}، تم تأكيد موعدك ${s(p.code)} بتاريخ ${s(p.date)} الساعة ${s(p.time)}${p.provider ? ` مع ${s(p.provider)}` : ''}.`, `Hi ${s(p.name)}, your appointment ${s(p.code)} is confirmed for ${s(p.date)} at ${s(p.time)}${p.provider ? ` with ${s(p.provider)}` : ''}.`) }),
   appointment_reminder: (p) => ({ to: '', subject: 'Appointment reminder / تذكير بالموعد', body: bi(`تذكير: لديك موعد ${s(p.code)} غدًا/قريبًا بتاريخ ${s(p.date)} الساعة ${s(p.time)}.`, `Reminder: you have appointment ${s(p.code)} on ${s(p.date)} at ${s(p.time)}.`) }),
+  class_reminder: (p) => ({ to: '', subject: 'Class reminder / تذكير بالحصة', body: bi(`تذكير: لدى ${s(p.child)} حصة بتاريخ ${s(p.date)} الساعة ${s(p.time)}.`, `Reminder: ${s(p.child)} has a class on ${s(p.date)} at ${s(p.time)}.`) }),
+  absence_notice: (p) => ({ to: '', subject: 'Absence / غياب', body: bi(`لم يحضر ${s(p.child)} حصة بتاريخ ${s(p.date)}.`, `${s(p.child)} did not attend the class on ${s(p.date)}.`) }),
+  fee_overdue: (p) => ({ to: '', subject: 'Fees reminder / تذكير بالرسوم', body: bi(`لدى ${s(p.child)} رسوم متأخرة. برجاء التواصل مع السنتر.`, `${s(p.child)} has overdue fees. Please contact the centre.`) }),
   order_update: (p) => ({ to: '', subject: `Order ${s(p.code)} / طلب`, body: bi(`تم تحديث حالة طلبك ${s(p.code)} إلى: ${s(p.status)}.`, `Your order ${s(p.code)} is now: ${s(p.status)}.`) }),
   subscription_notice: (p) => ({ to: '', subject: 'Subscription / الاشتراك', body: bi(`${s(p.messageAr)}`, `${s(p.messageEn)}`) }),
   payment_confirmation: (p) => ({ to: '', subject: `Payment received ${s(p.invoice)} / تم استلام الدفع`, body: bi(`تم استلام دفعتك للفاتورة ${s(p.invoice)} بمبلغ ${s(p.amount)} ${s(p.currency)}. شكرًا لك.`, `We received your payment for invoice ${s(p.invoice)}: ${s(p.amount)} ${s(p.currency)}. Thank you.`) }),
@@ -21,8 +25,12 @@ function s(v: unknown): string { return v === undefined || v === null ? '' : Str
 /** Variables each template may use in an owner/Super-Admin edited version, written {{name}}. Anything else is rejected at save time. */
 export const TEMPLATE_VARS: Record<string, { vars: string[]; required?: string[] }> = {
   booking_created: { vars: ['name', 'code', 'date', 'time'] },
+  booking_slot_free: { vars: ['name', 'date', 'time'] },
   appointment_confirmed: { vars: ['name', 'code', 'date', 'time', 'provider'] },
   appointment_reminder: { vars: ['code', 'date', 'time'] },
+  class_reminder: { vars: ['child', 'date', 'time'] },
+  absence_notice: { vars: ['child', 'date'] },
+  fee_overdue: { vars: ['child'] },
   order_update: { vars: ['code', 'status'] },
   subscription_notice: { vars: ['messageEn', 'messageAr'] },
   payment_confirmation: { vars: ['invoice', 'amount', 'currency'] },

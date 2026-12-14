@@ -58,14 +58,18 @@ const D: Dict = {
 };
 export function t(key: string, locale: Locale): string { return D[key]?.[locale] ?? humanize(key); }
 export function humanize(key: string): string { return key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()); }
-export const fieldLabel = (key: string, locale: Locale) => D[key]?.[locale] ?? humanize(key);
+type LabelCarrier = { labelAr?: string; labelEn?: string; valueLabels?: Record<string, readonly [string, string]> };
+/** Field name: the field's own label from its definition first (plan 4.1), the shared dictionary only as a fallback for UI chrome. */
+export const fieldLabel = (key: string, locale: Locale, field?: LabelCarrier) => (locale === 'ar' ? field?.labelAr : field?.labelEn) ?? D[key]?.[locale] ?? humanize(key);
 const ENUM_AR: Record<string, string> = {
   converted: 'تم التحويل', quote: 'عرض سعر', hidden: 'مخفي', submitted: 'مُقدَّم', terminated: 'مفسوخ', inspection: 'معاينة', sent: 'مُرسَل', accepted: 'مقبول', expired: 'منتهي', present: 'حاضر', late: 'متأخر', absent: 'غائب', leave: 'إجازة', reviewed: 'تمت المراجعة', shortlisted: 'مرشّح', full_time: 'دوام كامل', part_time: 'دوام جزئي', contract: 'عقد', internship: 'تدريب', requested: 'مطلوب', call: 'مكالمة', whatsapp: 'واتساب', meeting: 'اجتماع', active: 'نشط', inactive: 'غير نشط', draft: 'مسودة', published: 'منشور', archived: 'مؤرشف', pending: 'قيد الانتظار', confirmed: 'مؤكد', completed: 'مكتمل', cancelled: 'ملغي', new: 'جديد', open: 'مفتوح', closed: 'مغلق',
   paid: 'مدفوع', unpaid: 'غير مدفوع', partial: 'جزئي', partially_paid: 'مدفوع جزئيًا', issued: 'صادرة', refunded: 'مسترد', approved: 'موافق عليه', rejected: 'مرفوض', delivered: 'تم التسليم', shipped: 'تم الشحن',
   processing: 'قيد التجهيز', preparing: 'قيد التحضير', ready: 'جاهز', served: 'تم التقديم', male: 'ذكر', female: 'أنثى', cash: 'نقدًا', card: 'بطاقة', transfer: 'تحويل', in_progress: 'قيد التنفيذ', todo: 'للتنفيذ', doing: 'جارٍ', done: 'تم',
   low: 'منخفضة', normal: 'عادية', high: 'عالية', won: 'تم الكسب', lost: 'خسارة', scheduled: 'مجدول', no_show: 'لم يحضر', available: 'متاح', sold: 'مباع', rented: 'مؤجر', reserved: 'محجوز',
 };
-export const enumLabel = (v: string, locale: Locale) => (locale === 'ar' ? ENUM_AR[v] ?? humanize(v) : humanize(v));
+export const enumLabel = (v: string, locale: Locale, field?: LabelCarrier) => { const own = field?.valueLabels?.[v]; if (own) return locale === 'ar' ? own[0] : own[1]; return locale === 'ar' ? ENUM_AR[v] ?? humanize(v) : humanize(v); };
+export const dateFmt = (iso: string | Date, locale: Locale, opts: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }) => new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-GB', opts).format(typeof iso === 'string' ? new Date(iso) : iso);
+export const numFmt = (n: number, locale: Locale) => new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-US').format(n);
 export const fmtMoney = (minor: number, currency: string, locale: Locale) => {
   const d = ['KWD', 'BHD', 'OMR'].includes(currency) ? 3 : currency === 'JPY' ? 0 : 2; const neg = minor < 0; const abs = Math.abs(minor);
   const s = new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).format(abs / 10 ** d);

@@ -5,17 +5,21 @@ import { ApiError, api, uploadFile } from '@/lib/api';
 import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
 import { ImageCrop } from '@/components/ImageCrop';
+import { TemplateGallery } from '@/components/site2/TemplateGallery';
+import { IconPicker } from '@/components/site2/IconPicker';
+import { TEMPLATE_LIBRARY, type TemplateDef } from '@codela/shared';
 
-interface Item { title?: string; text?: string; photoUrl?: string }
-interface Section { type: string; enabled: boolean; content: { title?: string; text?: string; items?: Item[] } }
+interface Item { title?: string; text?: string; photoUrl?: string; icon?: string }
+interface Feature { icon: string; title: string }
+interface Section { type: string; enabled: boolean; content: { title?: string; text?: string; tagline?: string; features?: Feature[]; items?: Item[] } }
 interface Hours { weekly: { day: number; closed?: boolean; open?: string; close?: string }[]; holidays: { date: string; label?: string }[] }
 interface Seo { title?: string; description?: string; ogImage?: string | null; keywords?: string; noindex?: boolean }
 interface Theme { font?: string; layout?: string; header?: string; footer?: string }
 interface PageDoc { slug: string; title: string; enabled: boolean; seo: { title?: string; description?: string; noindex?: boolean }; sections: Section[] }
-interface SiteDoc { templateKey: string; draft: { brand: Record<string, any>; sections: Section[]; seo?: Seo; hours?: Hours; theme?: Theme; pages?: PageDoc[] }; publishedAt: string | null }
+interface SiteDoc { templateKey: string; draft: { brand: Record<string, any>; sections: Section[]; seo?: Seo; hours?: Hours; theme?: Theme; pages?: PageDoc[]; designVersion?: number }; publishedAt: string | null }
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/; const RESERVED = ['portal', 'properties', 'doctors', 'api', 'app', 'admin', 'login', 'register', 'pricing', 'contact', 'recover', 'products', 'sites', 'driver', 'p', 'sitemap', 'robots'];
 const slugify = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-const TEMPLATES = [['classic', false], ['modern', false], ['premium-clinic', true], ['premium-store', true]] as const;
+const TEMPLATES = TEMPLATE_LIBRARY.map((x) => [x.key, x.premium] as const);
 const ITEM_TYPES: Record<string, { ar: string; en: string; photo: boolean; text: boolean }> = { about: { ar: 'نقاط القوة', en: 'Highlights', photo: false, text: false }, services: { ar: 'الخدمات', en: 'Services', photo: false, text: true }, team: { ar: 'أعضاء الفريق (الاسم / الوظيفة / الصورة)', en: 'Team members (name / role / photo)', photo: true, text: true }, gallery: { ar: 'صور المعرض', en: 'Gallery images', photo: true, text: false }, faq: { ar: 'الأسئلة الشائعة', en: 'FAQ', photo: false, text: true }, testimonials: { ar: 'آراء العملاء', en: 'Testimonials', photo: false, text: true }, pricing: { ar: 'الباقات والأسعار', en: 'Pricing', photo: false, text: true }, products: { ar: 'المنتجات', en: 'Products', photo: false, text: true } };
 const SOCIALS = ['facebook', 'instagram', 'x', 'youtube', 'linkedin', 'tiktok', 'whatsapp'];
 const DAY_NAMES = { ar: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'], en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] };
@@ -23,11 +27,12 @@ const TYPES = ['hero', 'about', 'services', 'team', 'gallery', 'testimonials', '
 export default function SiteEditor() {
   const app = useApp(); const { t, locale } = useI18n(); const res = useAsync(() => api<SiteDoc>('/tenant/site'), []);
   const [tpl, setTpl] = useState('classic'); const [brand, setBrand] = useState<Record<string, any>>({}); const [secs, setSecs] = useState<Section[]>([]); const [seo, setSeo] = useState<Seo>({}); const [hours, setHours] = useState<Hours>({ weekly: [], holidays: [] }); const [theme, setTheme] = useState<Theme>({}); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [dv, setDv] = useState<number | undefined>(undefined); const [wz, setWz] = useState(1);
   const [pages, setPages] = useState<PageDoc[]>([]); const [crop, setCrop] = useState<{ file: File; aspect: number; done: (f: File) => void } | null>(null); const [dragFrom, setDragFrom] = useState<number | null>(null); const [overIdx, setOverIdx] = useState<number | null>(null);
-  useEffect(() => { if (res.data) { setTpl(res.data.data.templateKey); setBrand(res.data.data.draft.brand); setSecs(res.data.data.draft.sections); setSeo(res.data.data.draft.seo ?? {}); setHours(res.data.data.draft.hours ?? { weekly: [], holidays: [] }); setTheme(res.data.data.draft.theme ?? {}); setPages(res.data.data.draft.pages ?? []); } }, [res.data]);
+  useEffect(() => { if (res.data) { setDv(res.data.data.draft.designVersion); setTpl(res.data.data.templateKey); setBrand(res.data.data.draft.brand); setSecs(res.data.data.draft.sections); setSeo(res.data.data.draft.seo ?? {}); setHours(res.data.data.draft.hours ?? { weekly: [], holidays: [] }); setTheme(res.data.data.draft.theme ?? {}); setPages(res.data.data.draft.pages ?? []); } }, [res.data]);
   if (res.error) return <ErrorBox error={res.error} retry={res.reload} />; if (!res.data) return <Loading />;
   const setB = (k: string, v: string) => setBrand((b) => ({ ...b, [k]: v === '' ? undefined : v }));
-  const body = () => ({ templateKey: tpl, brand: { ...brand, socials: brand.socials ?? {}, description: brand.description ?? '' }, sections: secs, seo: { ...seo, ogImage: seo.ogImage || null }, hours, theme, pages });
+  const body = () => ({ templateKey: tpl, brand: { ...brand, socials: brand.socials ?? {}, description: brand.description ?? '' }, sections: secs, seo: { ...seo, ogImage: seo.ogImage || null }, hours, theme, pages, ...(dv ? { designVersion: dv } : {}) });
   const t2 = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const patchSec = (i: number, f: (s: Section) => Section) => setSecs((all) => all.map((x, j) => (j === i ? f(x) : x)));
   const setItems = (i: number, items: Item[]) => patchSec(i, (x) => ({ ...x, content: { ...x.content, items } }));
@@ -41,6 +46,13 @@ export default function SiteEditor() {
   async function upload(file: File | undefined, done: (url: string) => void) { if (!file) return; setMsg(null); setBusy(true); try { const r = await uploadFile('site', file); done(r.url); } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } finally { setBusy(false); } }
   async function save() { setMsg(null); const bad = pageErrors.find(Boolean); if (bad) return setMsg({ ok: false, text: bad }); try { await api('/tenant/site', { method: 'PUT', body: body() }); setMsg({ ok: true, text: t('saved') }); res.reload(); } catch (e) { const a = e as ApiError; setMsg({ ok: false, text: a.message + (a.fields ? ' — ' + Object.entries(a.fields).map(([k, v]) => `${k}: ${v.join(', ')}`).join('; ') : '') }); } }
   async function publish() { setMsg(null); const bad = pageErrors.find(Boolean); if (bad) return setMsg({ ok: false, text: bad }); try { await api('/tenant/site', { method: 'PUT', body: body() }); await api('/tenant/site/publish', { method: 'POST', body: {} }); setMsg({ ok: true, text: t('published') }); res.reload(); } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } }
+  const heroIdx = secs.findIndex((x) => x.type === 'hero'); const heroC = heroIdx >= 0 ? secs[heroIdx].content : {}; const features: Feature[] = heroC.features ?? [];
+  const setFeatures = (f: Feature[]) => heroIdx >= 0 && patchSec(heroIdx, (x) => ({ ...x, content: { ...x.content, features: f } }));
+  async function applyTemplate(tp: TemplateDef) { // changes the template only (and opts the draft into the new design); content is untouched, nothing is published
+    setMsg(null); setTpl(tp.key); setDv(tp.legacy ? dv : 2); if (tp.palette) setBrand((b) => ({ ...b, primaryColor: tp.palette!.primary, secondaryColor: tp.palette!.accent }));
+    try { await api('/tenant/site', { method: 'PUT', body: { ...body(), templateKey: tp.key, designVersion: tp.legacy ? dv : 2, ...(tp.palette ? { brand: { ...body().brand, primaryColor: tp.palette.primary, secondaryColor: tp.palette.accent } } : {}) } }); setMsg({ ok: true, text: t2('تم اعتماد القالب في المسودة. لم يُنشر بعد.', 'Template applied to the draft. Not published yet.') }); res.reload(); }
+    catch (e) { const a = e as ApiError; setTpl(res.data!.data.templateKey); setMsg({ ok: false, text: a.message }); }
+  }
   const move = (i: number, d: number) => setSecs((s) => { const n = [...s]; const j = i + d; if (j < 0 || j >= n.length) return s; [n[i], n[j]] = [n[j], n[i]]; return n; });
   return (
     <>
@@ -48,6 +60,29 @@ export default function SiteEditor() {
         <span className={`badge ${res.data.data.publishedAt ? 'ok' : 'warn'}`}>{res.data.data.publishedAt ? t('published') : t('draft')}</span>
         <Link className="btn" target="_blank" href={`/sites/${app.me.tenant.slug}`}>{t('preview')}</Link><button className="btn" onClick={save}>{t('save')}</button><button className="btn primary" onClick={publish}>{t('publish')}</button></div></div>
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role="alert">{msg.text}</div>}
+      <section className="card stack" data-testid="site-wizard" aria-label={t2('معالج إعداد الموقع', 'Site setup wizard')}>
+        <div className="row between"><h3 style={{ margin: 0 }}>{t2('إعداد موقعك في 3 خطوات', 'Set up your site in 3 steps')}</h3>{dv !== 2 && <span className="badge warn">{t2('تصميم قديم', 'Original design')}</span>}</div>
+        <ol className="wizard-steps">{[t2('1. اختر الشكل', '1. Choose the look'), t2('2. الصورة والجملة', '2. Image and line'), t2('3. راجع وانشر', '3. Review and publish')].map((x, i) => <li key={i} className={wz === i + 1 ? 'on' : wz > i + 1 ? 'done' : ''}><button type="button" className="btn sm" style={{ all: 'unset', cursor: 'pointer' }} onClick={() => setWz(i + 1)} aria-current={wz === i + 1 ? 'step' : undefined}>{x}</button></li>)}</ol>
+        {dv !== 2 && <p className="hint">{t2('موقعك الحالي يعمل بالتصميم القديم ولن يتغير شكله حتى تعتمد قالبًا جديدًا وتنشره.', 'Your current site uses the original design and will not change until you apply a new template and publish.')}</p>}
+        {wz === 1 && <><p className="hint">{t2('اضغط «جرّب» لترى موقعك بالقالب بدون نشر، ثم «اعتمد». تغيير القالب لا يمس نصوصك ولا بياناتك.', 'Press Try to see your site with a template without publishing, then Apply. Changing the template never touches your text or data.')}</p>
+          <TemplateGallery product={app.me.tenant.productSlug} current={tpl} locale={locale === 'ar' ? 'ar' : 'en'} primary={brand.primaryColor ?? '#1d4ed8'} accent={brand.secondaryColor ?? '#c2410c'} canUsePremium onApply={applyTemplate} slug={app.me.tenant.slug} />
+          <div><button className="btn primary" onClick={() => setWz(2)}>{t2('التالي', 'Next')}</button></div></>}
+        {wz === 2 && <><div className="grid g2">
+          <label className="field">{t2('جملة التعريف (سطر واحد، حتى 140 حرفًا)', 'One-line description (up to 140 characters)')}<input maxLength={140} value={brand.tagline ?? ''} onChange={(e) => setB('tagline', e.target.value)} /></label>
+          <label className="field">{t2('صورة الغلاف (PNG / JPG / WebP، يفضّل عريضة)', 'Cover image (PNG / JPG / WebP, wide works best)')}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; withCrop(f, 16 / 9, (c) => upload(c, (url) => setB('coverUrl', url))); }} /></label>
+          <label className="field">{t2('أو رابط فيديو غلاف (mp4 / webm، اختياري)', 'Or a cover video link (mp4 / webm, optional)')}<input className="ltr" inputMode="url" placeholder="https://" value={brand.coverVideoUrl ?? ''} onChange={(e) => setB('coverVideoUrl', e.target.value)} /></label>
+          <div className="row">{[['primaryColor', t('primaryColor')], ['secondaryColor', t('secondaryColor')]].map(([k, l]) => <label key={k} className="field">{l}<input type="color" value={brand[k] ?? '#000000'} onChange={(e) => setB(k, e.target.value)} /></label>)}</div></div>
+          {brand.coverUrl && <div className="row"><img src={brand.coverUrl} alt={t2('صورة الغلاف', 'Cover image')} style={{ width: 200, borderRadius: 10 }} /><button className="btn sm" onClick={() => setB('coverUrl', '')}>{t2('إزالة', 'Remove')}</button></div>}
+          {!brand.coverUrl && !brand.coverVideoUrl && <p className="hint">{t2('بدون صورة سيظهر غلاف مرسوم بألوان نشاطك.', 'Without an image, a drawn cover in your brand colours is shown.')}</p>}
+          {heroIdx >= 0 && <div className="stack"><b className="small">{t2('3 إلى 4 مميزات في أعلى الصفحة (أيقونة + كلمتان)', '3-4 highlights at the top (icon + two words)')}</b>
+            {features.map((f, k) => <div key={k} className="row"><IconPicker value={f.icon} locale={locale === 'ar' ? 'ar' : 'en'} label={t2('أيقونة الميزة', 'Feature icon')} onChange={(ic) => setFeatures(features.map((y, n) => (n === k ? { ...y, icon: ic } : y)))} />
+              <input aria-label={t2('عنوان الميزة', 'Feature title')} maxLength={40} value={f.title} onChange={(e) => setFeatures(features.map((y, n) => (n === k ? { ...y, title: e.target.value } : y)))} /><button className="btn sm danger" onClick={() => setFeatures(features.filter((_, n) => n !== k))}>{t('remove')}</button></div>)}
+            <div><button className="btn sm" disabled={features.length >= 4} onClick={() => setFeatures([...features, { icon: 'star', title: t2('ميزة جديدة', 'New feature') }])}>+ {t2('إضافة ميزة', 'Add a highlight')}</button></div></div>}
+          <div className="row"><button className="btn" onClick={() => setWz(1)}>{t2('السابق', 'Back')}</button><button className="btn primary" onClick={() => setWz(3)}>{t2('التالي', 'Next')}</button></div></>}
+        {wz === 3 && <><p>{t2('القالب: ', 'Template: ')}<b>{(() => { const x = TEMPLATE_LIBRARY.find((y) => y.key === tpl); return x ? (locale === 'ar' ? x.ar : x.en) : tpl; })()}</b></p>
+          <p className="hint">{t2('احفظ ثم شاهد الموقع قبل النشر. كل التفاصيل الأخرى (الأقسام، الصفحات، ساعات العمل، SEO) في الأسفل لمن يريدها.', 'Save, look at the site, then publish. All other details (sections, pages, hours, SEO) are below if you want them.')}</p>
+          <div className="row"><button className="btn" onClick={() => setWz(2)}>{t2('السابق', 'Back')}</button><button className="btn" onClick={save}>{t('save')}</button><button className="btn primary" onClick={publish}>{t('publish')}</button></div></>}
+      </section>
       <section className="card stack"><h3>{t('brand')}</h3>
         <div className="grid g2">
           <label className="field">{t('businessName')}<input value={brand.name ?? ''} onChange={(e) => setB('name', e.target.value)} /></label>
@@ -71,6 +106,7 @@ export default function SiteEditor() {
             {s.type === 'hours' && <p className="hint">{t2('تُعرض ساعات العمل والإجازات المعرّفة أدناه.', 'Shows the working hours and holidays defined below.')}</p>}
             {it && <div className="stack"><b className="small">{locale === 'ar' ? it.ar : it.en}</b>
               {items.map((x, k) => <div key={k} className="card flat stack" style={{ padding: 10 }}><div className="grid g2">
+                {(s.type === 'about' || s.type === 'services') && <div className="field"><span>{t2('الأيقونة', 'Icon')}</span><IconPicker value={x.icon} locale={locale === 'ar' ? 'ar' : 'en'} label={t2('أيقونة', 'Icon')} onChange={(ic) => setItems(i, items.map((y, n) => (n === k ? { ...y, icon: ic } : y)))} /></div>}
                 <label className="field">{s.type === 'team' ? t2('الاسم', 'Name') : t('title')}<input maxLength={200} value={x.title ?? ''} onChange={(e) => setItems(i, items.map((y, n) => (n === k ? { ...y, title: e.target.value } : y)))} /></label>
                 {it.text && <label className="field">{s.type === 'team' ? t2('الوظيفة', 'Job title') : t('message')}<input maxLength={1500} value={x.text ?? ''} onChange={(e) => setItems(i, items.map((y, n) => (n === k ? { ...y, text: e.target.value } : y)))} /></label>}
                 {it.photo && <label className="field">{t2('صورة (PNG / JPG / WebP حتى 5 ميجا)', 'Photo (PNG / JPG / WebP, up to 5 MB)')}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; withCrop(f, s.type === 'team' ? 1 : 4 / 3, (c) => upload(c, (url) => setItems(i, items.map((y, n) => (n === k ? { ...y, photoUrl: url } : y))))); }} /></label>}</div>
