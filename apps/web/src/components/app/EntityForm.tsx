@@ -32,7 +32,7 @@ function fromRaw(f: FieldMeta, v: Raw, currency: string): unknown {
 const inputType = (t: string) => ({ email: 'email', phone: 'tel', url: 'url', date: 'date', time: 'time', datetime: 'datetime-local', int: 'text', money: 'text' } as Record<string, string>)[t] ?? 'text';
 
 export function EntityForm({ def, record, prefill, onSaved }: { def: EntityMeta; record?: Rec; prefill?: Record<string, string>; onSaved: (r: Rec) => void }) {
-  const { t, locale } = useI18n(); const app = useApp(); const fields = useMemo(() => Object.entries(def.fields).filter(([, f]) => !f.readonly), [def]);
+  const { t, locale } = useI18n(); const app = useApp(); const fields = useMemo(() => Object.entries(def.fields).filter(([, f]) => !f.readonly && !f.hidden), [def]);
   const init = useMemo(() => Object.fromEntries(fields.map(([k, f]) => [k, record ? toRaw(f, record.data[k], app.currency) : prefill?.[k] ?? (f.default !== undefined ? toRaw(f, f.default, app.currency) : f.type === 'bool' ? false : f.type === 'lines' ? [] : '')])), [fields, record, prefill, app.currency]);
   const [dups, setDups] = useState<{ id: string; name: string; phone: string | null; roles: string[] }[]>([]); const [roleLabels, setRoleLabels] = useState<Record<string, [string, string]>>({}); const [confirmDup, setConfirmDup] = useState(false);
   const [vals, setVals] = useState<Record<string, Raw>>(init); const [errs, setErrs] = useState<Record<string, string[]>>({}); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);

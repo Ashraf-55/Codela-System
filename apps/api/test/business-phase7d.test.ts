@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { inflateRawSync } from 'node:zlib';
 import { and, eq } from 'drizzle-orm';
 import { notificationOutbox, notifications } from '@codela/db';
+import request from 'supertest';
 import { setup, tenantClient, employeeAgent, type TC } from './_helpers';
 import { queueBusinessAlerts } from '../src/business-alerts';
 import { periodOf, previousPeriod } from '../src/products/business-insights';
@@ -183,5 +184,47 @@ describe('performance report', () => {
     const { app } = setup(); const g = await tenantClient(app, 'alpha', 'business'); const emp = await employeeAgent(app, g, 'alpha');
     expect((await emp.agent.get('/api/v1/tenant/business/insights')).status).toBe(403); expect((await emp.agent.get('/api/v1/tenant/business/insights.xlsx')).status).toBe(403);
     const med = await tenantClient(app, 'beta', 'medical'); expect((await med.agent.get('/api/v1/tenant/business/insights')).status).toBe(404);
+  });
+});
+
+describe('department managers, the lead-to-deal step and the achievements record', () => {
+  async function login(app: Parameters<typeof request.agent>[0], g: TC, email: string, role: string) {
+    expect((await g.post('/api/v1/tenant/employees', { name: role, email, password: 'Emp-Pass-1234!', role })).status).toBe(201);
+    const agent = request.agent(app); const l = await agent.post('/api/v1/auth/login').send({ email, password: 'Emp-Pass-1234!' }); const csrf = l.body.data.csrfToken as string;
+    return { get: (u: string) => agent.get(`/api/v1/tenant${u}`), post: (u: string, b: object) => agent.post(`/api/v1/tenant${u}`).set('x-csrf-token', csrf).send(b), patch: (u: string, b: object) => agent.patch(`/api/v1/tenant${u}`).set('x-csrf-token', csrf).send(b) };
+  }
+  it("a department manager sees and decides their department's leave, reviews and attendance — and not their own leave", async () => {
+    const { app } = setup(); const g = await tenantClient(app, 'alpha', 'business');
+    const mona = (await g.create('employee', { name: 'Mona', email: 'pm@alpha.test' })).body.data; const dep = (await g.create('department', { name: 'Dev', managerId: mona.id })).body.data;
+    const a = (await g.create('employee', { name: 'In team', departmentId: dep.id })).body.data; const b = (await g.create('employee', { name: 'Other team' })).body.data;
+    const la = (await g.create('leaveRequest', { employeeId: a.id, fromDate: day(30), toDate: day(31) })).body.data; const lb = (await g.create('leaveRequest', { employeeId: b.id, fromDate: day(30), toDate: day(31) })).body.data;
+    const lm = (await g.create('leaveRequest', { employeeId: mona.id, fromDate: day(40), toDate: day(40) })).body.data;
+    await g.create('attendance', { employeeId: a.id, date: day(-1) }); await g.create('attendance', { employeeId: b.id, date: day(-1) });
+    const pm = await login(app, g, 'pm@alpha.test', 'project_manager');
+    const ids = (await pm.get('/p/leaveRequest')).body.data.map((r: { id: string }) => r.id).sort(); expect(ids).toEqual([la.id, lm.id].sort());
+    expect((await pm.get(`/p/leaveRequest/${lb.id}`)).status).toBe(404);
+    expect((await pm.get('/p/attendance')).body.data.map((r: { data: { employeeId: string } }) => r.data.employeeId)).toEqual([a.id]);
+    expect((await pm.patch(`/p/leaveRequest/${la.id}`, { status: 'approved' })).status).toBe(200);
+    expect((await pm.patch(`/p/leaveRequest/${lb.id}`, { status: 'approved' })).status).toBe(404);
+    expect((await pm.patch(`/p/leaveRequest/${lm.id}`, { status: 'approved' })).status).toBe(403); // nobody approves their own leave
+    expect((await pm.post('/p/performanceReview', { employeeId: b.id, reviewerId: mona.id, period: 'Q1', quality: 3, delivery: 3, teamwork: 3, initiative: 3 })).status).toBe(403); // not in their department
+    const ok = await pm.post('/p/performanceReview', { employeeId: a.id, reviewerId: mona.id, period: 'Q2', quality: 4, delivery: 4, teamwork: 4, initiative: 4 }); expect(ok.status).toBe(201); expect(ok.body.data.data.employeeId).toBe(a.id);
+    expect((await g.list('leaveRequest')).body.data).toHaveLength(3); // HR and the owner still see everyone
+  });
+  it('a won lead becomes a customer and a deal in the pipeline; winning that deal opens the project', async () => {
+    const g = await tenantClient(setup().app, 'alpha', 'business'); const lead = (await g.create('lead', { name: 'Sam', company: 'Sam Foods', phone: '01011112222', value: 400000 })).body.data;
+    const won = (await g.patch('lead', lead.id, { stage: 'won' })).body.data; expect(won.data.convertedCustomerId).toBeTruthy(); expect(won.data.convertedDealId).toBeTruthy();
+    const deal = (await g.get('deal', won.data.convertedDealId)).body.data; expect(deal.data).toMatchObject({ customerId: won.data.convertedCustomerId, title: 'Sam Foods', value: 400000, stage: 'qualified' });
+    await g.patch('deal', deal.id, { stage: 'won' }); expect((await g.list('project')).body.data.map((p: { data: { dealId: string } }) => p.data.dealId)).toEqual([deal.id]);
+  });
+  it("the achievements record adds up an employee's work without storing a copy", async () => {
+    const { app } = setup(); const g = await tenantClient(app, 'alpha', 'business'); const e = (await g.create('employee', { name: 'Eve', annualLeaveDays: 10 })).body.data;
+    const pj = (await g.create('project', { name: 'Shop', managerId: e.id, status: 'completed' })).body.data;
+    await g.create('task', { title: 'On time', projectId: pj.id, assigneeId: e.id, status: 'done', dueDate: day(5) }); await g.create('task', { title: 'Late', assigneeId: e.id, status: 'done', dueDate: day(-5) });
+    await g.create('task', { title: 'Open late', assigneeId: e.id, dueDate: day(-1) }); const lv = (await g.create('leaveRequest', { employeeId: e.id, type: 'annual', fromDate: day(1), toDate: day(1) })).body.data; await g.patch('leaveRequest', lv.id, { status: 'approved' });
+    const r = (await g.agent.get(`/api/v1/tenant/business/employee/${e.id}/record`)).body.data;
+    expect(r.tasks).toMatchObject({ done: 2, onTime: 1, open: 1, overdue: 1 }); expect(r.tasks.recent.find((x: { title: string }) => x.title === 'On time')).toMatchObject({ project: 'Shop', late: false });
+    expect(r.projects).toMatchObject({ managed: 1, completed: 1 }); if (day(1).slice(0, 4) === day(0).slice(0, 4)) expect(r.annualLeave).toMatchObject({ allowance: 10, used: 1, left: 9 });
+    const emp = await employeeAgent(app, g, 'alpha'); expect((await emp.agent.get(`/api/v1/tenant/business/employee/${e.id}/record`)).status).toBe(403);
   });
 });

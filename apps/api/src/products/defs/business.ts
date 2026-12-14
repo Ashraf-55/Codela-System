@@ -3,7 +3,7 @@ import { AUTOMOTIVE_BOOK_ENTITIES } from './automotive-books';
 import { BUSINESS_BOOK_ENTITIES, bizPost, checkCashAccount, moneyCode } from './business-books';
 import { BUSINESS_PROJECT_ENTITIES, recalcProject, recalcProjectMoney } from './business-projects';
 import { BUSINESS_STUDIO_ENTITIES } from './business-studio';
-import { BUSINESS_HR_ENTITIES } from './business-hr';
+import { BUSINESS_HR_ENTITIES, DEPARTMENT_MANAGERS } from './business-hr';
 import { startEngagement } from './business-flow';
 import type { EntityDef, HookCtx, ProductDef } from '../framework';
 import { notifyTenant } from '../../notify';
@@ -132,14 +132,16 @@ const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payme
 const lead: EntityDef = { key: 'lead', module: 'leads', labelEn: 'Lead', labelAr: 'عميل محتمل', titleField: 'name', subtitleField: '$code', autoCode: 'LD-', searchFields: ['name', 'company', 'phone', 'email'], filterable: ['stage', 'source'],
   immutableWhen: { field: 'stage', values: ['won', 'lost'] },
   fields: { name: { type: 'string', required: true }, company: { type: 'string' }, phone: { type: 'phone' }, email: { type: 'email' }, source: { type: 'enum', values: ['website', 'referral', 'call', 'event', 'other'], default: 'other' },
-    stage: { type: 'enum', values: ['new', 'contacted', 'qualified', 'won', 'lost'], default: 'new' }, value: { type: 'money' }, notes: { type: 'text' }, convertedCustomerId: { type: 'ref', entity: 'customer', readonly: true } },
+    stage: { type: 'enum', values: ['new', 'contacted', 'qualified', 'won', 'lost'], default: 'new' }, value: { type: 'money' }, notes: { type: 'text' }, convertedCustomerId: { type: 'ref', entity: 'customer', readonly: true }, convertedDealId: { type: 'ref', entity: 'deal', readonly: true } },
   afterSave: (ctx, { action, record, previous }) => {
     if (record.data.stage !== 'won' || (action === 'update' && previous!.data.stage === 'won')) return;
     const d = record.data;
     const byPhone = d.phone ? ctx.find('customer', { phone: d.phone })[0] : undefined;
     const byEmail = !byPhone && d.email ? ctx.find('customer', { email: d.email })[0] : undefined;
     const c = byPhone ?? byEmail ?? ctx.createFull('customer', { name: d.name, company: d.company, phone: d.phone, email: d.email });
-    ctx.patch(record.id, { convertedCustomerId: c.id });
+    // the won lead goes on in the sales pipeline as a deal (winning that deal opens the project and contract: plan 7.7 workflow)
+    const deal = ctx.createFull('deal', { customerId: c.id, title: String(d.company || d.name), value: Number(d.value ?? 0), stage: 'qualified' });
+    ctx.patch(record.id, { convertedCustomerId: c.id, convertedDealId: deal.id });
   } };
 const PROB: Record<string, number> = { prospecting: 1000, qualified: 2500, proposal: 5000, negotiation: 7500, won: 10000, lost: 0 };
 const deal: EntityDef = { key: 'deal', module: 'deals', labelEn: 'Deal', labelAr: 'صفقة', titleField: 'title', subtitleField: '$code', autoCode: 'DL-', searchFields: ['title'], filterable: ['stage', 'customerId'], immutableWhen: { field: 'stage', values: ['won', 'lost'] },
@@ -151,7 +153,7 @@ const deal: EntityDef = { key: 'deal', module: 'deals', labelEn: 'Deal', labelAr
   // a won deal opens its project and a draft contract (once)
   afterSave: (ctx, { record, previous }) => { if (record.data.stage === 'won' && previous?.data.stage !== 'won') startEngagement(ctx, { customerId: String(record.data.customerId), title: String(record.data.title), value: Number(record.data.value), dealId: record.id }); } };
 const employee: EntityDef = { key: 'employee', module: 'hr', labelEn: 'Employee', labelAr: 'موظف', titleField: 'name', subtitleField: '$code', autoCode: 'EM-', sensitive: true, searchFields: ['name', 'phone', 'email', 'position', 'department'], filterable: ['department', 'departmentId', 'kind', 'status'],
-  fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, position: { type: 'string' }, department: { type: 'string' }, departmentId: { type: 'ref', entity: 'department' }, kind: { type: 'enum', values: ['staff', 'freelancer'], default: 'staff' },
+  fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, position: { type: 'string' }, department: { type: 'string', hidden: true }, departmentId: { type: 'ref', entity: 'department' }, kind: { type: 'enum', values: ['staff', 'freelancer'], default: 'staff' },
     salary: { type: 'money', sensitive: true }, annualLeaveDays: { type: 'int', min: 0, max: 60, default: 21 }, hireDate: { type: 'date' }, status: { type: 'enum', values: ['active', 'inactive'], default: 'active' } },
   // the old free-text department keeps working (filters, exports); picking a department fills it with that department's name
   beforeSave: (ctx, { data }) => (data.departmentId ? { ...data, department: ctx.get(String(data.departmentId))?.data.name ?? data.department } : data) };
@@ -173,6 +175,7 @@ const simple = (key: string, module: string, en: string, ar: string, fields: Ent
 const MIN = (t: unknown) => { const m = /^(\d{2}):(\d{2})$/.exec(String(t ?? '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 /** One row per employee and day. Hours are computed on the server from check-in / check-out (HH:MM, business-local time). */
 const attendance: EntityDef = { key: 'attendance', module: 'attendance', labelEn: 'Attendance', labelAr: 'حضور وانصراف', titleField: '$code', subtitleField: 'date', autoCode: 'AT-', sensitive: true, filterable: ['employeeId', 'date', 'status'],
+  ownRows: { roles: [], field: 'employeeId', from: 'employee', team: DEPARTMENT_MANAGERS }, // a department manager sees their department's attendance
   fields: { employeeId: { type: 'ref', entity: 'employee', required: true }, date: { type: 'date', required: true }, checkIn: { type: 'time' }, checkOut: { type: 'time' }, status: { type: 'enum', values: ['present', 'late', 'absent', 'leave'], default: 'present' }, notes: { type: 'text' }, minutes: { type: 'int', readonly: true } },
   beforeSave: (ctx, { data, existing }) => {
     const a = MIN(data.checkIn), b = MIN(data.checkOut);

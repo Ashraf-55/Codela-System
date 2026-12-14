@@ -5,6 +5,7 @@ import { eq as eqOp } from 'drizzle-orm';
 export type FieldType = 'string' | 'text' | 'email' | 'phone' | 'url' | 'date' | 'time' | 'datetime' | 'int' | 'money' | 'bool' | 'enum' | 'ref' | 'lines';
 export interface FieldDef {
   type: FieldType; required?: boolean; readonly?: boolean; default?: unknown;
+  hidden?: boolean; // kept (data, search, filters by link, CSV) but not shown in forms or the record page: an older field that a newer one replaced
   max?: number; min?: number; values?: readonly string[]; entity?: string; // enum values / ref target
   fields?: Record<string, FieldDef>; // for lines
   unique?: boolean; sensitive?: boolean;
@@ -31,7 +32,8 @@ export interface EntityDef {
   key: string; module: string; labelEn: string; labelAr: string;
   titleField: string; /* data field name or '$code' */ subtitleField?: string;
   fields: Record<string, FieldDef>;
-  ownRows?: { roles: string[]; field: string; from: string }; // these roles only ever see/change rows whose `field` points at their own `from` record (matched by login e-mail), e.g. an employee and their tasks
+  ownRows?: { roles: string[]; field: string; from: string; team?: string[] }; // these roles only ever see/change rows whose `field` points at their own `from` record (matched by login e-mail), e.g. an employee and their tasks.
+  // `team` roles are scoped the same way, but also see the rows of the employees of the departments they manage ("a department manager sees their department")
   autoCode?: string;                    // e.g. 'PT-' => PT-0001 per tenant
   searchFields?: string[];              // fields included in global + module search
   filterable?: string[]; sortable?: string[]; defaultSort?: { field: string; dir: 'asc' | 'desc' };

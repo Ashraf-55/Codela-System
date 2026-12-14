@@ -11,6 +11,7 @@ npm run dev:web          # http://localhost:3000   (نافذة 2)
 ```
 الدخول (مدير): `demo-business@demo.local` / `Demo-Pass-2026!`
 الدخول (موظف عادي): `emp@demo.local` / `Demo-Pass-2026!`
+الدخول (مديرة قسم — ترى إجازات وحضور قسمها فقط): `mona@demo.local` / `Demo-Pass-2026!`
 الدخول (مصممة — ترى المحتوى المسند لها فقط): `sara@demo.local` / `Demo-Pass-2026!`
 موقع الشركة: http://demo-business.localhost:3000 — بوابة العميل: http://demo-business.localhost:3000/portal بـ `client@demo.local` / `Demo-Pass-2026!`
 أي نظام تاني: `demo-<النظام>@demo.local` (مثلًا `demo-restaurant@demo.local`) وموقعه `http://demo-<النظام>.localhost:3000`
@@ -18,6 +19,6 @@ npm run dev:web          # http://localhost:3000   (نافذة 2)
 لا migration جديد ولا حذف بيانات. لو كنت شغّلت `seed:demo` قبل كده الشركات الموجودة هتتخطى؛ احذف مجلد `data` المحلي (بيانات تجريبية بس) وشغّله تاني عشان تشوف بيانات الخطوة 6 (أقسام، إجازات، مسير رواتب، تقييم، صفقات، وتقرير الأداء).
 
 ```powershell
-npm run check     # المتوقع: 83 ملف اختبار و817 اختبارًا ناجحًا
+npm run check     # المتوقع: 83 ملف اختبار و820 اختبارًا ناجحًا
 npm run loadtest  # اختياري (~4 دقايق): 100 ألف سجل و200 مستخدم
 ```

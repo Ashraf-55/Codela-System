@@ -21,11 +21,13 @@ export const department: EntityDef = { key: 'department', module: 'hr', labelEn:
 function leavesIn(ctx: HookCtx, employeeId: string, lo: string, hi: string, statuses: string[], type?: string, exceptId?: string) {
   return ctx.find('leaveRequest', { employeeId }).filter((l) => l.id !== exceptId && statuses.includes(String(l.data.status)) && (!type || l.data.type === type) && overlapDays(String(l.data.fromDate), String(l.data.toDate), lo, hi) > 0);
 }
+/** Roles that see their own rows plus those of the departments they manage (HR, finance and the owner see everyone). */
+export const DEPARTMENT_MANAGERS = ['project_manager'];
 const LV_NEXT: Record<string, string[]> = { pending: ['approved', 'rejected', 'cancelled'], approved: ['cancelled'] };
 /** A leave request. The employee files their own; HR (or the manager) approves or rejects it. Annual leave cannot go past the yearly allowance. */
 export const leaveRequest: EntityDef = { key: 'leaveRequest', module: 'leaves', labelEn: 'Leave request', labelAr: 'طلب إجازة', titleField: '$code', subtitleField: 'status', autoCode: 'LV-', noDelete: true,
   filterable: ['status', 'employeeId', 'type', 'fromDate'], defaultSort: { field: 'fromDate', dir: 'desc' }, approvals: { field: 'status', values: ['approved', 'rejected'] },
-  immutableWhen: { field: 'status', values: ['rejected', 'cancelled'] }, ownRows: { roles: ['employee'], field: 'employeeId', from: 'employee' },
+  immutableWhen: { field: 'status', values: ['rejected', 'cancelled'] }, ownRows: { roles: ['employee'], field: 'employeeId', from: 'employee', team: DEPARTMENT_MANAGERS },
   fields: { employeeId: { type: 'ref', entity: 'employee', required: true }, type: { type: 'enum', values: ['annual', 'sick', 'unpaid', 'other'], default: 'annual' }, fromDate: { type: 'date', required: true }, toDate: { type: 'date', required: true },
     days: { type: 'int', readonly: true }, reason: { type: 'text', max: 1000 }, status: { type: 'enum', values: ['pending', 'approved', 'rejected', 'cancelled'], default: 'pending' }, decidedAt: { type: 'datetime', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
@@ -99,7 +101,7 @@ export function taskRecord(ctx: HookCtx, employeeId: string, day: string) {
 }
 /** A performance review: four 1-5 scores, an overall score, and the employee's task record at the time of the review. Final reviews are kept as they are. */
 export const performanceReview: EntityDef = { key: 'performanceReview', module: 'reviews', labelEn: 'Performance review', labelAr: 'تقييم أداء', titleField: '$code', subtitleField: 'period', autoCode: 'RV-', sensitive: true,
-  filterable: ['employeeId', 'period', 'status'], immutableWhen: { field: 'status', values: ['final'] }, ownRows: { roles: ['employee'], field: 'employeeId', from: 'employee' },
+  filterable: ['employeeId', 'period', 'status'], immutableWhen: { field: 'status', values: ['final'] }, ownRows: { roles: ['employee'], field: 'employeeId', from: 'employee', team: DEPARTMENT_MANAGERS },
   fields: { employeeId: { type: 'ref', entity: 'employee', required: true }, period: { type: 'string', required: true, max: 20 }, reviewerId: { type: 'ref', entity: 'employee' },
     quality: { type: 'int', min: 1, max: 5, required: true }, delivery: { type: 'int', min: 1, max: 5, required: true }, teamwork: { type: 'int', min: 1, max: 5, required: true }, initiative: { type: 'int', min: 1, max: 5, required: true },
     overall: { type: 'int', readonly: true }, tasksDone: { type: 'int', readonly: true }, tasksOverdue: { type: 'int', readonly: true }, strengths: { type: 'text', max: 2000 }, improvements: { type: 'text', max: 2000 },

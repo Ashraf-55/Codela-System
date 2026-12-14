@@ -54,7 +54,7 @@ export function productTenantRouter(db: Db) {
       const entities = p.entities.filter((e) => hasPermission(req.auth!.permissions, `${e.module}.read`)).map((e) => ({
         key: e.key, module: e.module, group: groupOf(p.slug, e.key) ?? 'setup', noCreate: !!e.noCreate, partyRole: PARTY_ROLE_BY_ENTITY[e.key], labelEn: e.labelEn, labelAr: e.labelAr, titleField: e.titleField, filterable: e.filterable ?? [], noDelete: !!e.noDelete, noUpdate: !!e.noUpdate,
         autoCode: !!e.autoCode, canCreate: hasPermission(req.auth!.permissions, `${e.module}.create`), canUpdate: hasPermission(req.auth!.permissions, `${e.module}.update`), canDelete: hasPermission(req.auth!.permissions, `${e.module}.delete`), canApprove: hasPermission(req.auth!.permissions, `${e.module}.approve`), canExport: hasPermission(req.auth!.permissions, `${e.module}.export`),
-        fields: Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, { type: f.type, required: !!f.required, readonly: !!f.readonly, values: f.values, entity: f.entity, default: f.default, fields: f.fields, labelAr: f.labelAr, labelEn: f.labelEn, valueLabels: f.valueLabels }])) }));
+        fields: Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, { type: f.type, required: !!f.required, readonly: !!f.readonly, hidden: !!f.hidden, values: f.values, entity: f.entity, default: f.default, fields: f.fields, labelAr: f.labelAr, labelEn: f.labelEn, valueLabels: f.valueLabels }])) }));
       res.json({ data: { product: p.slug, entities, groups: groupsFor(p.slug) } });
     } catch (e) { next(e); }
   });
@@ -282,6 +282,30 @@ export function productTenantRouter(db: Db) {
     const truncated = [rows.entries, rows.invoices, rows.payments, rows.deals, rows.costs, rows.tasks ?? [], rows.attendance ?? []].some((x) => x.length >= 20_000);
     return { data: { ...computeInsights(rows, periodOf(req.query.from, req.query.to, today), today), books, truncated, currency: firm?.cur ?? '' }, firm, p };
   };
+  /** Business HR (plan 7.7 "سجل الإنجازات"): one employee's record worked out from what they did — tasks done (on time or late), projects they
+   *  managed, content they designed that went out, reviews and this year's annual leave. Nothing is copied into a second table. Needs hr.read. */
+  r.get('/business/employee/:id/record', (req, res, next) => {
+    try {
+      const t = req.auth!.tenantId; const p = productOf(db, t); if (p.slug !== 'business') throw notFound('Not available for this product'); const E = (k: string) => entityOf(p, k); need(req, E('employee'), 'read');
+      const emp = getRecord(db, t, String(req.params.id)); if (!emp || emp.entityType !== 'employee') throw notFound('Employee not found'); const repo = repoFor(db, t);
+      const can = (k: string) => hasPermission(req.auth!.permissions, `${E(k).module}.read`); const by = (k: string, field: string, max = 2_000) => (can(k) ? repo.each(E(k), { params: { [field]: emp.id } }, max) : []);
+      const tasks = by('task', 'assigneeId'); const done = tasks.filter((x) => x.data.status === 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      const late = (x: (typeof tasks)[number]) => !!x.data.dueDate && x.updatedAt.slice(0, 10) > String(x.data.dueDate);
+      const today = dateIn(db.select({ tz: tenants.timezone }).from(tenants).where(eq(tenants.id, t)).get()?.tz ?? 'UTC'); const year = today.slice(0, 4);
+      const projects = by('project', 'managerId', 500); const content = by('contentItem', 'designerId').filter((x) => x.data.status === 'published');
+      const leaves = by('leaveRequest', 'employeeId', 500).filter((x) => x.data.status === 'approved' && String(x.data.fromDate).startsWith(year));
+      const usedAnnual = leaves.filter((x) => x.data.type === 'annual').reduce((n, x) => n + Number(x.data.days ?? 0), 0);
+      const names = new Map<string, string>(); const nameOf = (id: unknown) => { const k = String(id ?? ''); if (!k) return null; if (!names.has(k)) names.set(k, String(getRecord(db, t, k)?.data.name ?? '')); return names.get(k) || null; };
+      res.json({ data: {
+        tasks: { done: done.length, onTime: done.filter((x) => !late(x)).length, open: tasks.length - done.length, overdue: tasks.filter((x) => x.data.status !== 'done' && x.data.dueDate && String(x.data.dueDate) < today).length,
+          recent: done.slice(0, 10).map((x) => ({ id: x.id, title: x.data.title, project: nameOf(x.data.projectId), doneOn: x.updatedAt.slice(0, 10), late: late(x) })) },
+        projects: { managed: projects.length, completed: projects.filter((x) => x.data.status === 'completed').length, recent: projects.slice(-5).reverse().map((x) => ({ id: x.id, name: x.data.name, status: x.data.status })) },
+        contentPublished: content.length,
+        reviews: by('performanceReview', 'employeeId', 50).map((x) => ({ id: x.id, period: x.data.period, overall: x.data.overall, status: x.data.status })).sort((a, b) => String(b.period).localeCompare(String(a.period))),
+        annualLeave: { allowance: Number(emp.data.annualLeaveDays ?? 21), used: usedAnnual, left: Number(emp.data.annualLeaveDays ?? 21) - usedAnnual, year },
+      } });
+    } catch (e) { next(e); }
+  });
   r.get('/business/insights', (req, res, next) => { try { res.json({ data: insightsOf(req).data }); } catch (e) { next(e); } });
   r.get('/business/insights.xlsx', (req, res, next) => {
     try {
@@ -374,18 +398,21 @@ export function productTenantRouter(db: Db) {
   });
   /** Row scope: a role named in `ownRows` only sees (and changes) rows that point at their own record, found by login e-mail. Returns null for everyone else. */
   const ownScope = (req: Request, p: ProductDef, def: EntityDef) => {
-    const o = def.ownRows; if (!o || !o.roles.includes(req.auth!.roleName)) return null;
-    const email = db.select({ e: users.email }).from(users).where(eq(users.id, req.auth!.userId)).get()?.e?.toLowerCase(); const src = p.entities.find((e) => e.key === o.from);
-    const ids = email && src ? repoFor(db, req.auth!.tenantId).each(src, { q: email }, 20).filter((x) => String((x as any).data.email ?? '').toLowerCase() === email).map((x) => x.id) : [];
-    return { field: o.field, ids };
+    const o = def.ownRows; const team = !!o?.team?.includes(req.auth!.roleName); if (!o || (!o.roles.includes(req.auth!.roleName) && !team)) return null;
+    const email = db.select({ e: users.email }).from(users).where(eq(users.id, req.auth!.userId)).get()?.e?.toLowerCase(); const src = p.entities.find((e) => e.key === o.from); const repo = repoFor(db, req.auth!.tenantId);
+    const self = email && src ? repo.each(src, { q: email }, 20).filter((x) => String((x as any).data.email ?? '').toLowerCase() === email).map((x) => x.id) : [];
+    const dep = team && self.length ? p.entities.find((e) => e.key === 'department') : undefined; // a manager: plus everyone in the departments they manage
+    const depIds = dep ? repo.each(dep, { forced: { managerId: self } }, 200).map((d) => d.id) : [];
+    const staff = depIds.length && src ? repo.each(src, { forced: { departmentId: depIds } }, 5_000).map((x) => x.id) : [];
+    return { field: o.field, self, team, ids: [...new Set([...self, ...staff])] };
   };
   r.get('/p/:entity', (req, res, next) => {
     try {
       const p = productOf(db, req.auth!.tenantId); const def = entityOf(p, String(req.params.entity)); need(req, def, 'read');
       const q = listParams.parse(req.query);
       const params = Object.fromEntries(Object.entries(req.query).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
-      const own = ownScope(req, p, def); if (own) { if (!own.ids.length) { res.json({ data: [], meta: { total: 0, page: q.page, pageSize: q.pageSize, capped: false, hasMore: false } }); return; } params[own.field] = own.ids[0]; }
-      const { rows, total, capped, hasMore, nextCursor } = repoFor(db, req.auth!.tenantId).list(def, { q: q.q, page: q.page, pageSize: q.pageSize, sort: q.sort, dir: q.dir, params, cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined });
+      const own = ownScope(req, p, def); if (own && !own.ids.length) { res.json({ data: [], meta: { total: 0, page: q.page, pageSize: q.pageSize, capped: false, hasMore: false } }); return; }
+      const { rows, total, capped, hasMore, nextCursor } = repoFor(db, req.auth!.tenantId).list(def, { q: q.q, page: q.page, pageSize: q.pageSize, sort: q.sort, dir: q.dir, params, forced: own ? { [own.field]: own.ids } : undefined, cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined });
       res.json({ data: rows.map(publicRow), meta: { total, page: q.page, pageSize: q.pageSize, capped, hasMore, nextCursor } });
     } catch (e) { next(e); }
   });
@@ -408,8 +435,8 @@ export function productTenantRouter(db: Db) {
       const p = productOf(db, req.auth!.tenantId); const def = entityOf(p, String(req.params.entity)); need(req, def, 'read'); need(req, def, 'export');
       const params = Object.fromEntries(Object.entries(req.query).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
       const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : undefined;
-      const own = ownScope(req, p, def); if (own) params[own.field] = own.ids[0] ?? '-'; // a scoped employee exports only their own rows, as they list them
-      const out = repoFor(db, req.auth!.tenantId).each(def, { q, params }, EXPORT_MAX).map(publicRow).slice(0, EXPORT_MAX);
+      const own = ownScope(req, p, def); // a scoped employee exports only the rows they can list
+      const out = repoFor(db, req.auth!.tenantId).each(def, { q, params, forced: own ? { [own.field]: own.ids } : undefined }, EXPORT_MAX).map(publicRow).slice(0, EXPORT_MAX);
       db.insert(auditLogs).values({ action: 'record.export', tenantId: req.auth!.tenantId, actorId: req.auth!.userId, entity: def.key, meta: { rows: out.length, format: req.params.fmt } }).run();
       res.setHeader('cache-control', 'no-store');
       if (req.params.fmt === 'xlsx') {
@@ -435,7 +462,7 @@ export function productTenantRouter(db: Db) {
     try {
       const p = productOf(db, req.auth!.tenantId); const def = entityOf(p, String(req.params.entity)); need(req, def, 'create');
       assertWithinLimit(db, req.auth!.tenantId, 'maxRecords');
-      const own = ownScope(req, p, def); if (own) { if (!own.ids.length) throw forbidden(); req.body = { ...req.body, [own.field]: own.ids[0] }; } // what a scoped employee creates is theirs
+      const own = ownScope(req, p, def); if (own) { if (!own.ids.length) throw forbidden(); const want = String(req.body?.[own.field] ?? ''); if (own.team && want && !own.ids.includes(want)) throw forbidden(); req.body = { ...req.body, [own.field]: own.ids.includes(want) ? want : own.self[0] ?? own.ids[0] }; } // a scoped employee creates for themselves; a manager also for their department
       // ?dupCheck=1 (sent by the app's own form) refuses a second registration of the same person unless ?force=1 confirms it
       res.status(201).json({ data: publicRow(createRecord(ctx(req, p), def, req.body, { dupCheck: req.query.dupCheck === '1' && req.query.force !== '1' })) });
     } catch (e) { next(e); }
@@ -444,7 +471,8 @@ export function productTenantRouter(db: Db) {
     try {
       const p = productOf(db, req.auth!.tenantId); const def = entityOf(p, String(req.params.entity)); need(req, def, 'update');
       if (def.approvals && typeof req.body?.[def.approvals.field] === 'string' && def.approvals.values.includes(req.body[def.approvals.field])) need(req, def, 'approve');
-      const own = ownScope(req, p, def); if (own) { const cur = getRecord(db, req.auth!.tenantId, String(req.params.id)); if (!cur || cur.entityType !== def.key || !own.ids.includes(String((cur.data as Record<string, unknown>)[own.field]))) throw notFound(`${def.labelEn} not found`); if (req.body && own.field in req.body) req.body = { ...req.body, [own.field]: own.ids[0] }; }
+      const own = ownScope(req, p, def); if (own) { const cur = getRecord(db, req.auth!.tenantId, String(req.params.id)); if (!cur || cur.entityType !== def.key || !own.ids.includes(String((cur.data as Record<string, unknown>)[own.field]))) throw notFound(`${def.labelEn} not found`); if (req.body && own.field in req.body && !own.ids.includes(String(req.body[own.field]))) req.body = { ...req.body, [own.field]: (cur.data as Record<string, unknown>)[own.field] };
+        if (def.approvals && def.approvals.values.includes(String(req.body?.[def.approvals.field])) && own.self.includes(String((cur.data as Record<string, unknown>)[own.field]))) throw forbidden(); } // nobody approves their own request
       res.json({ data: publicRow(updateRecord(ctx(req, p), def, String(req.params.id), req.body)) });
     } catch (e) { next(e); }
   });

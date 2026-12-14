@@ -190,7 +190,7 @@ const decCursor = (c: string): [unknown, string] => { try { const [v, id] = JSON
 
 export function listRecords(db: Db, tenantId: string, def: EntityDef, q: ListQuery) {
   const conds: SQL[] = [eq(records.tenantId, tenantId), entityIs(def.key)];
-  for (const [k, v] of Object.entries(q.forced ?? {})) conds.push(sql`${jf(k)} = ${eqValue(def.fields[k], v)}`);
+  for (const [k, v] of Object.entries(q.forced ?? {})) conds.push(Array.isArray(v) ? (v.length ? sql`${jf(k)} in (${sql.join(v.map((x) => sql`${eqValue(def.fields[k], x)}`), sql`, `)})` : sql`0 = 1`) : sql`${jf(k)} = ${eqValue(def.fields[k], v)}`); // a list means "one of" (an empty list matches nothing)
   for (const f of (q.allowedFilters ?? def.filterable ?? [])) {
     const fd = def.fields[f];
     if (q.params[f] !== undefined) conds.push(sql`${jf(f)} = ${eqValue(fd, q.params[f])}`);

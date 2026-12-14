@@ -19,7 +19,9 @@ export default function EntityList() {
   const qs = new URLSearchParams({ page: String(page), pageSize: String(PAGE) }); if (page > 1 && cursors[page - 2]) qs.set('cursor', cursors[page - 2]); if (dq) qs.set('q', dq); if (sort) { qs.set('sort', sort.f); qs.set('dir', sort.d); } for (const [k, v] of Object.entries(filters)) if (v) qs.set(k, v);
   const res = useAsync(() => api<Rec[]>(`/tenant/p/${entity}?${qs}`), [entity, qs.toString()]);
   if (!def) return <div className="alert error">404</div>;
-  const cols = Object.entries(def.fields).filter(([k, f]) => f.type !== 'lines' && f.type !== 'text' && k !== def.titleField && !/Search$/.test(k)).slice(0, 5);
+  const shown = Object.entries(def.fields).filter(([k, f]) => f.type !== 'lines' && f.type !== 'text' && !f.hidden && k !== def.titleField && !/Search$/.test(k));
+  const state = shown.find(([k, f]) => (k === 'status' || k === 'stage') && f.type === 'enum'); // the state always has a column: it is what people scan a list for
+  const cols = state && !shown.slice(0, 5).includes(state) ? [...shown.slice(0, 4), state] : shown.slice(0, 5);
   const sortable = (k: string) => def.fields[k] && def.fields[k].type !== 'lines';
   const meta = res.data?.meta as { total?: number; capped?: boolean; hasMore?: boolean; nextCursor?: string | null } | undefined; const total = meta?.total ?? 0; const capped = !!meta?.capped; const hasNext = !!meta?.hasMore;
   const goNext = () => { if (meta?.nextCursor) setCursors((c) => { const n = c.slice(0, page - 1); n[page - 1] = meta.nextCursor!; return n; }); setPage(page + 1); };
@@ -28,7 +30,7 @@ export default function EntityList() {
       <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{app.label(def)}</h1><div className="row">{def.canExport && (['xlsx', 'csv'] as const).map((fmt) => <a key={fmt} className="btn" href={`/api/v1/tenant/p/${entity}/export.${fmt}?${new URLSearchParams([...(dq ? [['q', dq]] : []), ...Object.entries(filters).filter(([, v]) => v), ['lang', locale]]).toString()}`} download>{fmt === 'xlsx' ? (locale === 'ar' ? '📊 تصدير Excel' : '📊 Export Excel') : 'CSV'}</a>)}{def.canCreate && <Link className="btn primary" href={`/app/e/${entity}/new`}>{t('create')}</Link>}</div></div>
       <div className="row">
         <input type="search" className="grow" style={{ maxWidth: 360 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} aria-label={t('search')} />
-        {def.filterable.filter((k) => ['enum', 'bool', 'ref'].includes(def.fields[k]?.type)).map((k) => { const f = def.fields[k]; return (
+        {def.filterable.filter((k) => ['enum', 'bool', 'ref'].includes(def.fields[k]?.type) && !def.fields[k]?.hidden).map((k) => { const f = def.fields[k]; return (
           <select key={k} aria-label={fieldLabel(k, locale, f)} value={filters[k] ?? ''} onChange={(e) => { setFilters((p) => ({ ...p, [k]: e.target.value })); setPage(1); }} style={{ width: 'auto' }}>
             <option value="">{fieldLabel(k, locale, f)}: {t('all')}</option>
             {f.type === 'enum' && f.values!.map((o) => <option key={o} value={o}>{enumLabel(o, locale, f)}</option>)}{f.type === 'bool' && <><option value="true">{t('yes')}</option><option value="false">{t('no')}</option></>}

@@ -111,9 +111,12 @@ async function main() {
     await agent.get('/api/v1/tenant/site'); const pub = await agent.post('/api/v1/tenant/site/publish').set('x-csrf-token', csrf);
     if (pub.status !== 200) console.error(`[seed:demo] ${p} site publish failed: ${pub.status}`);
     if (p === 'business') { // a project with stages, tasks, cost and a deliverable, and an employee login that sees only their own tasks
+      // the demo company shows four logins (owner, employee, designer, department manager): it trials the Professional plan (10 users) instead of Starter (3)
+      db.$client.prepare("update subscriptions set plan_id = (select id from plans where product_slug = 'business' and tier = 'professional') where tenant_id = ?").run(r.body.data.tenant.id);
+      const login = async (name: string, email: string, role: string) => { const x = await agent.post('/api/v1/tenant/employees').set('x-csrf-token', csrf).send({ name, email, password: PASSWORD, role }); if (x.status !== 201) console.error(`[seed:demo] login ${email} failed: ${x.status} ${x.body?.error?.message}`); };
       const mk = async (entity: string, body: object) => (await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body)).body.data?.id as string;
       const cust = await mk('customer', { name: 'شركة النور (تجريبي)', phone: '01012345678', email: 'client@demo.local', company: 'شركة النور للتجارة' }); const mona = await mk('employee', { name: 'منى (مدير المشروع)', email: 'mona@demo.local' }); const emp = await mk('employee', { name: 'موظف تجريبي', email: 'emp@demo.local' });
-      await agent.post('/api/v1/tenant/employees').set('x-csrf-token', csrf).send({ name: 'موظف تجريبي', email: 'emp@demo.local', password: PASSWORD, role: 'employee' });
+      await login('موظف تجريبي', 'emp@demo.local', 'employee');
       const pj = await mk('project', { name: 'موقع شركة النور', customerId: cust, managerId: mona, status: 'active', budget: 5000000, startDate: new Date().toISOString().slice(0, 10) });
       const d1 = await mk('projectStage', { projectId: pj, name: 'التصميم', position: 1, status: 'doing' }); const d2 = await mk('projectStage', { projectId: pj, name: 'البرمجة', position: 2 });
       const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
@@ -131,7 +134,7 @@ async function main() {
       await mk('servicePackage', { name: 'باقة الشركات', serviceId: svc, price: 1800000, billing: 'monthly', includes: 'محتوى يومي\nفريق مخصص\nحملات متعددة المنصات\nاجتماع أسبوعي' });
       const ct = await mk('contract', { customerId: cust, projectId: pj, packageId: pkg, startDate: day(0), endDate: day(180), terms: '1. مدة العقد ستة أشهر.\n2. يحق للعميل تعديلين على كل تصميم.\n3. تُدفع القيمة الشهرية مقدمًا.' });
       await agent.patch(`/api/v1/tenant/p/contract/${ct}`).set('x-csrf-token', csrf).send({ status: 'sent' });
-      const des = await mk('employee', { name: 'سارة (مصممة)', email: 'sara@demo.local' }); await agent.post('/api/v1/tenant/employees').set('x-csrf-token', csrf).send({ name: 'سارة (مصممة)', email: 'sara@demo.local', password: PASSWORD, role: 'employee' }); // a login that sees only her own content
+      const des = await mk('employee', { name: 'سارة (مصممة)', email: 'sara@demo.local' }); await login('سارة (مصممة)', 'sara@demo.local', 'employee'); // a login that sees only her own content
       await mk('socialAccount', { customerId: cust, platform: 'instagram', handle: '@alnoor', url: 'https://instagram.com/alnoor', followers: 12400 }); await mk('socialAccount', { customerId: cust, platform: 'facebook', handle: 'AlNoor', followers: 38000 });
       const plan = await mk('contentPlan', { customerId: cust, projectId: pj, title: 'خطة هذا الشهر', startDate: day(-10), endDate: day(20), status: 'active', goal: 'زيادة الطلبات من إنستجرام' });
       const flow = ['in_progress', 'internal_review', 'client_review', 'approved', 'published'];
@@ -146,13 +149,14 @@ async function main() {
       await mk('clientMessage', { customerId: cust, projectId: pj, body: 'أهلًا بكم، تم رفع مسودة التصميم للمراجعة.' });
       // step 6: departments, salaries, attendance, leave, a payroll draft, a review, and the automations (a service's standard tasks; an accepted offer opens its project and contract)
       const put = (entity: string, id: string, body: object) => agent.patch(`/api/v1/tenant/p/${entity}/${id}`).set('x-csrf-token', csrf).send(body);
+      await login('منى (مدير المشروع)', 'mona@demo.local', 'project_manager'); // a department manager: sees her departments only
       const dDesign = await mk('department', { name: 'التصميم والمحتوى', managerId: mona }); const dDev = await mk('department', { name: 'البرمجة', managerId: mona });
       await put('employee', mona, { departmentId: dDev, position: 'مدير مشاريع', salary: 2200000, hireDate: '2023-02-01' }); await put('employee', emp, { departmentId: dDev, position: 'مطور', salary: 1500000, hireDate: '2024-06-15' });
       await put('employee', des, { departmentId: dDesign, position: 'مصممة جرافيك', salary: 1300000, hireDate: '2024-09-01' }); await mk('employee', { name: 'كريم (مصور مستقل)', kind: 'freelancer', position: 'مصور', departmentId: dDesign });
       for (let k = 1; k <= 8; k++) { const d = day(-k); if (new Date(`${d}T00:00:00Z`).getUTCDay() === 5) continue; // Fridays off
         await mk('attendance', { employeeId: emp, date: d, checkIn: k === 3 ? '10:20' : '09:05', checkOut: '17:10', status: k === 3 ? 'late' : 'present' }); await mk('attendance', { employeeId: des, date: d, ...(k === 5 ? { status: 'absent' } : { checkIn: '09:00', checkOut: '16:45' }) }); }
       await mk('leaveRequest', { employeeId: emp, type: 'annual', fromDate: day(12), toDate: day(14), reason: 'سفر عائلي' });
-      const lv = await mk('leaveRequest', { employeeId: des, type: 'sick', fromDate: day(20), toDate: day(21), reason: 'موعد طبي' }); await put('leaveRequest', lv, { status: 'approved' });
+      const lv = await mk('leaveRequest', { employeeId: des, type: 'sick', fromDate: day(1), toDate: day(2), reason: 'موعد طبي' }); await put('leaveRequest', lv, { status: 'approved' });
       await mk('payrollRun', { month: day(0).slice(0, 7) });
       await mk('performanceReview', { employeeId: emp, reviewerId: mona, period: day(0).slice(0, 7), quality: 4, delivery: 3, teamwork: 5, initiative: 4, strengths: 'سريع في التنفيذ ومتعاون مع الفريق', improvements: 'الالتزام بمواعيد التسليم' });
       await mk('project', { name: 'متجر إلكتروني — شركة النور', customerId: cust, managerId: mona, serviceId: web, status: 'planning', startDate: day(0), endDate: day(2), budget: 3500000 }); // its tasks come from the service
@@ -166,7 +170,7 @@ async function main() {
       const portal = request.agent(app); const ph = `${slug}.${process.env.ROOT_DOMAIN ?? 'localhost'}`;
       const pr = await portal.post('/api/v1/public/portal/register').set('Host', ph).send({ name: 'عميل شركة النور', email: 'client@demo.local', password: PASSWORD, locale: 'ar' });
       if (pr.status === 201) await portal.post('/api/v1/public/portal/business/messages').set('Host', ph).set('x-csrf-token', pr.body.data.csrfToken).send({ body: 'ممتاز، متى نتوقع النسخة النهائية؟', projectId: pj });
-      rows.push(`business: demo project + employee logins emp@demo.local, sara@demo.local + client portal client@demo.local (${pr.status === 201 ? 'created' : 'not created: ' + pr.status})`);
+      rows.push(`business: demo project + employee logins emp@demo.local, sara@demo.local, manager mona@demo.local + client portal client@demo.local (${pr.status === 201 ? 'created' : 'not created: ' + pr.status})`);
     }
     rows.push(`${p}: created ${slug} (${ok} sample records${bad ? `, ${bad} failed` : ''})`);
   }

@@ -36,6 +36,7 @@ export const FIELD_LABELS: Record<string, Bi> = {
   invoiced: ['المفوتر', 'Invoiced'], collected: ['المحصّل', 'Collected'],
   // phase 7, step 5 (packages, contracts, production & marketing, client portal)
   // phase 7 step 6: HR and automation
+  convertedDealId: ['الصفقة الناتجة', 'Resulting deal'],
   departmentId: ['القسم', 'Department'], annualLeaveDays: ['رصيد الإجازة السنوية (أيام)', 'Annual leave (days)'], taskTemplate: ['مهام تلقائية عند بدء المشروع', 'Tasks created when a project starts'],
   month: ['الشهر', 'Month'], allowances: ['البدلات والمكافآت', 'Allowances'], absentDays: ['أيام الغياب', 'Absent days'], unpaidDays: ['أيام إجازة بدون أجر', 'Unpaid leave days'], net: ['الصافي', 'Net pay'],
   employeeCount: ['عدد الموظفين', 'Employees'], totalBase: ['إجمالي الرواتب الأساسية', 'Total base pay'], totalNet: ['إجمالي الصافي', 'Total net pay'], expenseId: ['المصروف المسجّل', 'Recorded expense'],

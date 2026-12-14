@@ -15,9 +15,12 @@ export default function Attendance() {
   const emps = useAsync<List>(() => listAll<Rec>('employee', 'status=active').then((data) => ({ data })), []);
   // only the shown month (the day view and the month summary both read from it), all of its pages
   const ym = date.slice(0, 7); const rows = useAsync<List>(() => listAll<Rec>('attendance', `date_from=${ym}-01&date_to=${ym}-31&sort=date&dir=desc`).then((data) => ({ data })), [ym]);
+  // approved leave shown in the sheet straight from the leave requests (nothing is copied into attendance)
+  const leaves = useAsync<List>(() => (app.entity('leaveRequest') ? listAll<Rec>('leaveRequest', `status=approved&fromDate_to=${ym}-31`).then((data) => ({ data: data.filter((l) => String(l.data.toDate) >= `${ym}-01`) })) : Promise.resolve({ data: [] })), [ym]);
   if (!def) return <div className="card"><p className="muted">{t('لا تملك صلاحية الحضور.', 'You do not have access to attendance.')}</p></div>;
   if (emps.error) return <ErrorBox error={emps.error} retry={emps.reload} />; if (rows.error) return <ErrorBox error={rows.error} retry={rows.reload} />; if (!emps.data || !rows.data) return <Loading />;
   const today = new Map(rows.data.data.filter((r) => r.data.date === date).map((r) => [String(r.data.employeeId), r])); const month = date.slice(0, 7);
+  const onLeave = (empId: string, d: string) => (leaves.data?.data ?? []).find((l) => l.data.employeeId === empId && String(l.data.fromDate) <= d && String(l.data.toDate) >= d);
 
   async function save(e: React.FormEvent<HTMLFormElement>, empId: string) {
     e.preventDefault(); const f = new FormData(e.currentTarget); const status = String(f.get('status')); const away = status === 'absent' || status === 'leave'; setBusy(empId); setMsg(null);
@@ -28,6 +31,8 @@ export default function Attendance() {
   }
   const sum = new Map<string, { present: number; late: number; absent: number; leave: number; minutes: number }>();
   for (const r of rows.data.data.filter((x) => String(x.data.date).startsWith(month))) { const k = String(r.data.employeeId); const c = sum.get(k) ?? { present: 0, late: 0, absent: 0, leave: 0, minutes: 0 }; c[String(r.data.status) as 'present'] += 1; c.minutes += Number(r.data.minutes ?? 0); sum.set(k, c); }
+  const marked = new Set(rows.data.data.map((r) => `${r.data.employeeId}|${r.data.date}`));
+  for (const l of leaves.data?.data ?? []) { const k = String(l.data.employeeId); for (let d = new Date(`${l.data.fromDate}T00:00:00Z`); d.toISOString().slice(0, 10) <= String(l.data.toDate); d.setUTCDate(d.getUTCDate() + 1)) { const iso = d.toISOString().slice(0, 10); if (!iso.startsWith(month) || marked.has(`${k}|${iso}`)) continue; const c = sum.get(k) ?? { present: 0, late: 0, absent: 0, leave: 0, minutes: 0 }; c.leave += 1; sum.set(k, c); } }
 
   return (
     <div className="stack"><h1>{t('الحضور والانصراف', 'Attendance')}</h1>
@@ -39,10 +44,10 @@ export default function Attendance() {
       {tab === 'day' ? (
         <div className="table-wrap"><table><thead><tr><th>{t('الموظف', 'Employee')}</th><th>{t('حضور', 'In')}</th><th>{t('انصراف', 'Out')}</th><th>{t('الحالة', 'Status')}</th><th>{t('الساعات', 'Hours')}</th><th /></tr></thead>
           <tbody>{emps.data.data.map((e) => { const r = today.get(e.id); return (
-            <tr key={`${e.id}-${r?.id ?? 'new'}-${date}`}><td><b>{String(e.data.name)}</b><br /><span className="muted small">{String(e.data.position ?? '')}</span></td>
+            <tr key={`${e.id}-${r?.id ?? 'new'}-${date}-${leaves.data ? 1 : 0}`}><td><b>{String(e.data.name)}</b><br /><span className="muted small">{String(e.data.position ?? '')}</span>{onLeave(e.id, date) && <><br /><span className="badge info">🌴 {t('في إجازة', 'On leave')} · {enumLabel(String(onLeave(e.id, date)!.data.type), app.locale)}</span></>}</td>
               <td colSpan={4}><form className="row" style={{ flexWrap: 'wrap', alignItems: 'center' }} onSubmit={(ev) => save(ev, e.id)}>
                 <input name="in" type="time" className="ltr" aria-label={t('حضور', 'In')} defaultValue={String(r?.data.checkIn ?? '')} /><input name="out" type="time" className="ltr" aria-label={t('انصراف', 'Out')} defaultValue={String(r?.data.checkOut ?? '')} />
-                <select name="status" aria-label={t('الحالة', 'Status')} defaultValue={String(r?.data.status ?? 'present')}>{STATUSES.map((s) => <option key={s} value={s}>{enumLabel(s, app.locale)}</option>)}</select>
+                <select name="status" aria-label={t('الحالة', 'Status')} defaultValue={String(r?.data.status ?? (onLeave(e.id, date) ? 'leave' : 'present'))}>{STATUSES.map((s) => <option key={s} value={s}>{enumLabel(s, app.locale)}</option>)}</select>
                 <span className="mono small">{r ? hm(Number(r.data.minutes ?? 0)) : '—'}</span>{def.canCreate || def.canUpdate ? <button className="btn sm primary" disabled={busy === e.id}>{busy === e.id ? '…' : t('حفظ', 'Save')}</button> : null}</form></td><td /></tr>); })}</tbody></table></div>
       ) : (
         <div className="table-wrap"><table><thead><tr><th>{t('الموظف', 'Employee')}</th>{STATUSES.map((s) => <th key={s}>{enumLabel(s, app.locale)}</th>)}<th>{t('إجمالي الساعات', 'Total hours')}</th></tr></thead>
