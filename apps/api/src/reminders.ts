@@ -10,13 +10,15 @@ const CONFIG: Record<string, { person: string; ref: string; open: string[] }> = 
   booking: { person: 'customer', ref: 'customerId', open: ['pending', 'confirmed'] },
 };
 
-/** Calendar date (YYYY-MM-DD) of "tomorrow" in the tenant's time zone. */
-export function tomorrowIn(tz: string, now = new Date()): string {
+/** Calendar date (YYYY-MM-DD) `ahead` days from today in the tenant's time zone (an unknown zone counts as UTC). */
+export function dateIn(tz: string, now = new Date(), ahead = 0): string {
   let zone = tz; try { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); } catch { zone = 'UTC'; }
   const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
   const [y, m, d] = fmt.format(now).split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  return new Date(Date.UTC(y, m - 1, d + ahead)).toISOString().slice(0, 10);
 }
+/** Calendar date (YYYY-MM-DD) of "tomorrow" in the tenant's time zone. */
+export const tomorrowIn = (tz: string, now = new Date()): string => dateIn(tz, now, 1);
 
 /** Queues one reminder per upcoming appointment dated tomorrow (tenant time zone). Idempotent: an appointment is never reminded twice. Returns how many were queued. */
 export function queueAppointmentReminders(db: Db, now = new Date()): number {

@@ -45,7 +45,7 @@ export interface EntityDef {
   beforeDelete?: (ctx: HookCtx, record: RecordRow) => void;
 }
 export interface KpiDef { key: string; labelEn: string; labelAr: string; entity: string; agg: 'count' | 'sum'; field?: string; where?: Record<string, string | number | boolean | (string | number)[]>; minusField?: string; period?: 'today' | 'month'; dateField?: string; money?: boolean; hidden?: boolean; permission?: string; derived?: { plus?: string[]; minus?: string[] } }
-export interface ReportDef { where?: Record<string, string | number | boolean>; key: string; labelEn: string; labelAr: string; entity: string; groupBy: string; agg: 'count' | 'sum'; field?: string; permission?: string }
+export interface ReportDef { where?: Record<string, string | number | boolean | (string | number)[]>; key: string; labelEn: string; labelAr: string; entity: string; groupBy: string; agg: 'count' | 'sum'; field?: string; permission?: string }
 export interface PublicActionDef { key: string; method: 'GET' | 'POST'; write: boolean; status?: number; handler: (ctx: HookCtx, input: Record<string, unknown>) => unknown }
 export interface PublicFormDef { key: string; entity: string; fields: string[]; defaults?: Record<string, unknown> }
 export type ModuleAction = 'read' | 'create' | 'update' | 'delete' | 'approve' | 'export';

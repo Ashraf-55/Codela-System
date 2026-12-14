@@ -19,9 +19,9 @@ export default function Studio() {
   const [tab, setTab] = useState<'calendar' | 'board' | 'campaigns' | 'shoots'>('calendar'); const [cust, setCust] = useState(''); const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => { app.ensureRefs(['customer', 'employee', 'contentPlan']); }, [app]);
   const q = cust ? `&customerId=${cust}` : '';
-  const content = useAsync<List>(() => safe(api<Rec[]>(`/tenant/p/contentItem?pageSize=100&sort=publishDate&dir=desc${q}`)), [cust]);
-  const campaigns = useAsync<List>(() => safe(api<Rec[]>(`/tenant/p/campaign?pageSize=100&sort=startDate&dir=desc${q}`)), [cust]);
-  const shoots = useAsync<List>(() => safe(api<Rec[]>(`/tenant/p/shootRequest?pageSize=100&sort=date&dir=asc${q}`)), [cust]);
+  const content = useAsync<List>(() => (app.entity('contentItem') ? safe(api<Rec[]>(`/tenant/p/contentItem?pageSize=100&sort=publishDate&dir=desc${q}`)) : Promise.resolve({ data: [] } as List)), [cust]);
+  const campaigns = useAsync<List>(() => (app.entity('campaign') ? safe(api<Rec[]>(`/tenant/p/campaign?pageSize=100&sort=startDate&dir=desc${q}`)) : Promise.resolve({ data: [] } as List)), [cust]);
+  const shoots = useAsync<List>(() => (app.entity('shootRequest') ? safe(api<Rec[]>(`/tenant/p/shootRequest?pageSize=100&sort=date&dir=asc${q}`)) : Promise.resolve({ data: [] } as List)), [cust]);
   const ci = app.entity('contentItem'); const st = (v: string) => enumLabel(v, locale, ci?.fields.status);
   if (!ci && !app.entity('campaign')) return <div className="alert warn" role="alert">{t('لا تملك صلاحية الإنتاج والتسويق.', 'You cannot open production & marketing.')}</div>;
   if (content.error) return <ErrorBox error={content.error} retry={content.reload} />; if (!content.data || !campaigns.data || !shoots.data) return <Loading />;

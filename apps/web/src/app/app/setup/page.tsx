@@ -23,7 +23,7 @@ export default function Setup() {
     for (const k of keys) { try { const r = await api<unknown[]>(`/tenant/p/${k}?pageSize=1`); done[k] = (r.meta?.total ?? r.data.length) > 0; } catch { done[k] = false; } }
     // booking: a staff member only counts as ready once linked to at least one service
     if (app.me.tenant.productSlug === 'booking' && done.staff) { try { done.staffSkills = (await api<{ data: { skills?: unknown[] } }[]>('/tenant/p/staff?pageSize=100')).data.some((r: { data: { skills?: unknown[] } }) => (r.data.skills ?? []).length > 0); } catch { done.staffSkills = false; } }
-    let published = false; try { published = !!(await api<{ publishedAt: string | null }>('/tenant/site')).data.publishedAt; } catch { /* no site permission */ }
+    let published = false; if (app.can('tenant.settings')) try { published = !!(await api<{ publishedAt: string | null }>('/tenant/site')).data.publishedAt; } catch { /* no site permission */ }
     return { done, published };
   }, []);
   if (!state.data) return <Loading />;

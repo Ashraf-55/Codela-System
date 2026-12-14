@@ -65,7 +65,7 @@ const BUSINESS_GROUP_OF: Record<string, string> = {
   contentPlan: 'production', contentItem: 'production', campaign: 'production', socialAccount: 'production', shootRequest: 'production',
   expense: 'finance', ledgerEntry: 'finance', cashAccount: 'finance', supplierPayment: 'finance', ledgerAccount: 'finance', journalEntry: 'finance',
   product: 'stock', supplier: 'stock', warehouse: 'stock', purchaseOrder: 'stock', stockMovement: 'stock', transfer: 'stock',
-  employee: 'people', attendance: 'people', job: 'people', jobApplication: 'people',
+  employee: 'people', attendance: 'people', job: 'people', jobApplication: 'people', department: 'people', leaveRequest: 'people', payrollRun: 'people', performanceReview: 'people',
   teamMember: 'admin',
 };
 export const groupsFor = (product: string): Record<string, { order: number; icon: string; ar: string; en: string }> => PRODUCT_GROUPS[product] ?? GROUPS;

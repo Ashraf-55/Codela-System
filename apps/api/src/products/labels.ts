@@ -35,6 +35,12 @@ export const FIELD_LABELS: Record<string, Bi> = {
   decidedAt: ['تاريخ القرار', 'Decided at'], fileUrl: ['رابط الملف', 'File link'], doneCount: ['المهام المنجزة', 'Tasks done'], managerId: ['مدير المشروع', 'Project manager'], progress: ['نسبة الإنجاز %', 'Progress %'], spent: ['المصروف الفعلي', 'Spent'], taskCount: ['عدد المهام', 'Tasks'], estimateHours: ['الساعات المقدّرة', 'Estimated hours'],
   invoiced: ['المفوتر', 'Invoiced'], collected: ['المحصّل', 'Collected'],
   // phase 7, step 5 (packages, contracts, production & marketing, client portal)
+  // phase 7 step 6: HR and automation
+  departmentId: ['القسم', 'Department'], annualLeaveDays: ['رصيد الإجازة السنوية (أيام)', 'Annual leave (days)'], taskTemplate: ['مهام تلقائية عند بدء المشروع', 'Tasks created when a project starts'],
+  month: ['الشهر', 'Month'], allowances: ['البدلات والمكافآت', 'Allowances'], absentDays: ['أيام الغياب', 'Absent days'], unpaidDays: ['أيام إجازة بدون أجر', 'Unpaid leave days'], net: ['الصافي', 'Net pay'],
+  employeeCount: ['عدد الموظفين', 'Employees'], totalBase: ['إجمالي الرواتب الأساسية', 'Total base pay'], totalNet: ['إجمالي الصافي', 'Total net pay'], expenseId: ['المصروف المسجّل', 'Recorded expense'],
+  reviewerId: ['المقيِّم', 'Reviewer'], initiative: ['المبادرة', 'Initiative'], teamwork: ['العمل الجماعي', 'Teamwork'], overall: ['التقييم العام (من 500)', 'Overall (out of 500)'],
+  tasksDone: ['مهام منجزة', 'Tasks done'], tasksOverdue: ['مهام متأخرة', 'Tasks overdue'], strengths: ['نقاط القوة', 'Strengths'], improvements: ['مجالات التحسين', 'To improve'],
   clientNote: ['ملاحظات العميل', 'Client notes'], billing: ['طريقة المحاسبة', 'Billing'], durationDays: ['المدة (أيام)', 'Duration (days)'], includes: ['ما تشمله الباقة', 'What is included'],
   signedBy: ['وقّع باسم', 'Signed by'], signedAt: ['تاريخ التوقيع', 'Signed at'], industryId: ['القطاع', 'Industry'],
   platform: ['المنصة', 'Platform'], followers: ['عدد المتابعين', 'Followers'], goal: ['الهدف', 'Goal'], itemCount: ['عدد المنشورات', 'Posts'], approvedCount: ['المعتمد', 'Approved'], publishedCount: ['المنشور', 'Published'],
@@ -223,11 +229,11 @@ export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
   dentalProcedure: { position: ['الترتيب', 'Order'], name: ['اسم الإجراء', 'Procedure'] },
   toothRecord: { note: ['ملاحظة', 'Note'] },
   insuranceClaim: { status: ['حالة المطالبة', 'Claim status'] },
-  contentItem: { planId: ['خطة المحتوى', 'Content plan'] }, contract: { terms: ['بنود العقد', 'Terms'] },
+  contentItem: { planId: ['خطة المحتوى', 'Content plan'] }, performanceReview: { quality: ['جودة العمل', 'Quality of work'], delivery: ['الالتزام بالمواعيد', 'On-time delivery'], period: ['فترة التقييم', 'Review period'] }, contract: { terms: ['بنود العقد', 'Terms'] },
 };
 
 export const ENUM_LABELS: Record<string, Bi> = {
-  once: ['مرة واحدة', 'One-off'], new_message: ['رسالة جديدة', 'New message'], yearly: ['سنويًا', 'Yearly'], signed: ['موقّع', 'Signed'], facebook: ['فيسبوك', 'Facebook'], instagram: ['إنستجرام', 'Instagram'], tiktok: ['تيك توك', 'TikTok'], youtube: ['يوتيوب', 'YouTube'], linkedin: ['لينكدإن', 'LinkedIn'], x: ['إكس (تويتر)', 'X (Twitter)'],
+  once: ['مرة واحدة', 'One-off'], staff: ['موظف', 'Staff'], annual: ['سنوية', 'Annual'], sick: ['مرضية', 'Sick'], new_message: ['رسالة جديدة', 'New message'], yearly: ['سنويًا', 'Yearly'], signed: ['موقّع', 'Signed'], facebook: ['فيسبوك', 'Facebook'], instagram: ['إنستجرام', 'Instagram'], tiktok: ['تيك توك', 'TikTok'], youtube: ['يوتيوب', 'YouTube'], linkedin: ['لينكدإن', 'LinkedIn'], x: ['إكس (تويتر)', 'X (Twitter)'],
   snapchat: ['سناب شات', 'Snapchat'], google: ['جوجل', 'Google'], internal_review: ['مراجعة داخلية', 'Internal review'], client_review: ['بانتظار موافقة العميل', 'Waiting for the client'], post: ['منشور', 'Post'], carousel: ['ألبوم صور', 'Carousel'],
   reel: ['ريلز', 'Reel'], story: ['ستوري', 'Story'], article: ['مقال', 'Article'], awareness: ['الوعي بالعلامة', 'Awareness'], traffic: ['زيارات', 'Traffic'], engagement: ['تفاعل', 'Engagement'], leads: ['عملاء محتملون', 'Leads'], sales: ['مبيعات', 'Sales'],
   running: ['جارية', 'Running'], paused: ['متوقفة مؤقتًا', 'Paused'], photo: ['تصوير فوتوغرافي', 'Photo'], both: ['صور وفيديو', 'Photo & video'],

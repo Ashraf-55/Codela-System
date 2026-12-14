@@ -170,3 +170,24 @@ details.more-details { border: 1px dashed var(--border); border-radius: calc(var
 .bz-price { display: flex; align-items: baseline; gap: 6px; } .bz-price b { font-size: 1.6rem; }
 .bz-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; } .bz-list li::before { content: "✓"; color: var(--color-primary); font-weight: 800; margin-inline-end: 8px; }
 @media (prefers-reduced-motion: reduce) { .bz-svc, .ccard { transition: none; } .bz-svc:hover, .ccard:hover { transform: none; } }
+/* phase 7 step 6: business performance (reports page). Series colours: the validated categorical slots 1-2, own steps in dark mode */
+.ins { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; --s1: #257de0; --s2: #f47230; } [data-theme="dark"] .ins { --s1: #338ced; --s2: #e76624; }
+.ins .seg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.ins-kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); } .ins-kpi { display: grid; gap: 4px; align-content: start; } .ins-delta { font-size: .78rem; font-weight: 700; } .ins-delta.up { color: var(--ok); } .ins-delta.down { color: var(--danger); } .ins-delta .muted { font-weight: 400; }
+.ins-key { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; } .ins i.s1, .ins i.s2 { display: inline-block; } .ins-key i, .ins-tip span i { width: 10px; height: 10px; border-radius: 3px; }
+.ins i.s1 { background: var(--s1); } .ins i.s2 { background: var(--s2); }
+.ins-chart { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; height: 230px; padding: 8px 0 26px; padding-inline-start: 64px; margin-top: 26px; }
+.ins-grid { position: absolute; inset-inline: 0; border-top: 1px dashed color-mix(in srgb, var(--color-muted-foreground) 30%, transparent); margin-bottom: 26px; pointer-events: none; } .ins-grid span { position: absolute; inset-inline-start: 0; top: -9px; font-size: .68rem; color: var(--color-muted-foreground); background: var(--surface); padding-inline-end: 4px; }
+.ins-chart::after { content: ''; position: absolute; inset-inline: 0 0; bottom: 26px; border-top: 1px solid var(--border); }
+.ins-col { position: relative; display: grid; grid-template-rows: 1fr auto; min-width: 0; outline: none; border-radius: 8px; }
+.ins-col:hover, .ins-col:focus-visible { background: color-mix(in srgb, var(--color-primary) 6%, transparent); }
+.ins-bars { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 100%; } .ins-bars i { width: min(30%, 26px); border-radius: 4px 4px 0 0; min-height: 0; transition: height .35s ease; }
+.ins-lbl { text-align: center; font-size: .72rem; color: var(--color-muted-foreground); position: absolute; bottom: -22px; inset-inline: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-tip { display: none; position: absolute; z-index: 5; bottom: calc(100% - 40px); inset-inline-start: 50%; transform: translateX(-50%); min-width: 170px; background: var(--surface); color: var(--color-foreground); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; box-shadow: var(--shadow); font-size: .8rem; gap: 3px; }
+[dir="rtl"] .ins-tip { transform: translateX(50%); }
+.ins-tip span { display: flex; align-items: center; gap: 6px; white-space: nowrap; } .ins-tip { min-width: 210px; } .ins-col:hover .ins-tip, .ins-col:focus-visible .ins-tip { display: grid; }
+.ins-col:first-child .ins-tip { inset-inline-start: 0; transform: none; } .ins-col:last-child .ins-tip { inset-inline-start: auto; inset-inline-end: 0; transform: none; }
+.ins-meter { display: block; height: 4px; margin-top: 4px; background: var(--surface-2); border-radius: 4px; overflow: hidden; max-width: 160px; } .ins-meter i { display: block; height: 100%; background: var(--s1); border-radius: 4px; }
+@media (max-width: 640px) { .ins-chart { padding-inline-start: 0; gap: 4px; } .ins-grid span { display: none; } }
+.ins, .ins .grid > *, .ins .ins-kpis > * { min-width: 0; } /* wide tables scroll inside their card instead of widening the page on phones */
+.pos-wide { grid-column: span 2; } @media (max-width: 760px) { .pos-wide { grid-column: auto; } } /* the menu takes two columns only where two fit */

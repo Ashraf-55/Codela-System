@@ -87,7 +87,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           })}
           {entities.some((e) => e.partyRole) && nav('/app/contacts', locale === 'ar' ? '👤 جهات الاتصال' : '👤 Contacts')}
           <h4>{t('settings')}</h4>
-          {nav('/app/billing', t('billing'))}{ctx.can('roles.manage') && nav('/app/roles', locale === 'ar' ? 'الأدوار والصلاحيات' : 'Roles & permissions')}{ctx.can('tenant.settings') && nav('/app/settings', t('settings'))}{nav('/app/site', t('website'))}{nav('/app/domains', t('domains'))}{ctx.can('tenant.settings') && nav('/app/outbox', locale === 'ar' ? 'الرسائل الصادرة' : 'Outbox')}{ctx.can('employees.read') && nav('/app/team', t('team'))}{ctx.can('audit.read') && nav('/app/audit', t('audit'))}
+          {ctx.can('subscription.manage') && nav('/app/billing', t('billing'))}{ctx.can('roles.manage') && nav('/app/roles', locale === 'ar' ? 'الأدوار والصلاحيات' : 'Roles & permissions')}{ctx.can('tenant.settings') && nav('/app/settings', t('settings'))}{ctx.can('tenant.settings') && nav('/app/site', t('website'))}{ctx.can('domains.manage') && nav('/app/domains', t('domains'))}{ctx.can('tenant.settings') && nav('/app/outbox', locale === 'ar' ? 'الرسائل الصادرة' : 'Outbox')}{ctx.can('employees.read') && nav('/app/team', t('team'))}{ctx.can('audit.read') && nav('/app/audit', t('audit'))}
         </aside>
         <div style={{ minWidth: 0 }}>
           <div className="topbar">

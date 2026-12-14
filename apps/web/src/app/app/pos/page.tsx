@@ -71,8 +71,8 @@ export default function Pos() {
     <>
       <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('نقطة البيع', 'Point of sale')}</h1><button className="btn sm" onClick={() => { menu.reload(); unpaid.reload(); }}>{t('تحديث', 'Refresh')}</button></div>
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', alignItems: 'start' }}>
-        <section className="card stack" style={{ gridColumn: 'span 2' }} aria-label={t('المنيو', 'Menu')}>
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', alignItems: 'start' }}>
+        <section className="card stack pos-wide" aria-label={t('المنيو', 'Menu')}>
           <div className="row" style={{ flexWrap: 'wrap' }}><input type="search" placeholder={t('ابحث عن صنف…', 'Search items…')} value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 240 }} aria-label={t('بحث', 'Search')} />
             <button className={`btn sm${!cat ? ' primary' : ''}`} onClick={() => setCat('')}>{t('الكل', 'All')}</button>{menu.data.cats.filter((c) => c.data.active !== false).sort((a, b) => Number(a.data.sortOrder ?? 0) - Number(b.data.sortOrder ?? 0)).map((c) => <button key={c.id} className={`btn sm${cat === c.id ? ' primary' : ''}`} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>{String(c.data.name)}</button>)}</div>
           {pick && (() => { const groups = groupsOf(pick); const sizes = sizesOf(pick); const per = (g: Group) => g.options.filter((o) => pmods.includes(o.name)).length; const ok = groups.every((g) => per(g) >= g.min && per(g) <= g.max);
@@ -83,7 +83,7 @@ export default function Pos() {
               {!!((pick.data.extras as Extra[] | undefined) ?? []).length && <fieldset className="stack" style={{ border: 0, padding: 0 }}><legend className="small muted">{t('الإضافات', 'Extras')}</legend>
                 {(pick.data.extras as Extra[]).map((e) => <label key={e.name} className="row small"><input type="checkbox" checked={chosen.includes(e.name)} onChange={(ev) => setChosen((c) => (ev.target.checked ? [...c, e.name] : c.filter((x) => x !== e.name)))} /> {e.name} <span className="muted">+{fmtMoney(e.price, currency, locale)}</span></label>)}</fieldset>}
               <div className="row"><button className="btn sm primary" disabled={!ok} onClick={() => add(pick, chosen, psize || undefined, pmods)}>{t('إضافة للطلب', 'Add to order')}</button><button className="btn sm" onClick={() => { setPick(null); setPmods([]); }}>{t('إلغاء', 'Cancel')}</button></div></div>; })()}
-          {!items.length ? <p className="muted">{t('لا أصناف متاحة.', 'No available items.')}</p> : <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>{items.map((i) => (
+          {!items.length ? <p className="muted">{t('لا أصناف متاحة.', 'No available items.')}</p> : <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(150px, 100%), 1fr))' }}>{items.map((i) => (
             <button key={i.id} className="card stack" style={{ textAlign: 'start', cursor: 'pointer', minHeight: 84 }} onClick={() => click(i)}><b>{String(i.data.name)}</b><span className="mono small">{sizesOf(i).length ? t('من ', 'from ') : ''}{fmtMoney(sizesOf(i).length ? Math.min(...sizesOf(i).map((z) => z.price)) : Number(i.data.price), currency, locale)}</span>{i.data.isCombo === true && <span className="badge">{t('كومبو', 'Combo')}</span>}</button>))}</div>}
         </section>
 

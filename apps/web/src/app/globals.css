@@ -20,7 +20,7 @@ p { margin: 0 0 1em; } .muted { color: var(--color-muted-foreground); } .small {
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--color-primary) 70%, #fff); outline-offset: 2px; }
 .container { width: min(1180px, 100% - 2rem); margin-inline: auto; }
 .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; } .row.between { justify-content: space-between; } .stack { display: grid; gap: 14px; } .grow { flex: 1; }
-.grid { display: grid; gap: 16px; } .g2 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); } .g3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); } .g4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.grid { display: grid; gap: 16px; } .grid > * { min-width: 0; } /* a wide table scrolls inside its card, never stretches the page on phones */ .g2 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); } .g3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); } .g4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
 /* buttons & form controls */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--color-foreground); font: inherit; font-weight: 600; cursor: pointer; text-decoration: none !important; }
 .btn:hover { background: var(--surface-2); } .btn:disabled { opacity: .55; cursor: not-allowed; }
@@ -34,7 +34,7 @@ input[type="checkbox"] { width: 20px; min-height: 20px; height: 20px; } input[ty
 .badge { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700; background: var(--surface-2); border: 1px solid var(--border); white-space: nowrap; }
 .badge.ok { color: var(--ok); } .badge.warn { color: var(--warn); } .badge.bad { color: var(--danger); } .badge.info { color: color-mix(in srgb, var(--color-primary) 72%, #000); } /* >= 4.5:1 on the tinted badge background for every product colour */
 .alert { padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface-2); } .alert.error { border-color: var(--danger); color: var(--danger); } .alert.ok { border-color: var(--ok); color: var(--ok); } .alert.warn { border-color: var(--warn); }
-.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: calc(var(--radius) + 2px); background: var(--surface); }
+.table-wrap { position: relative; /* keeps a screen-reader caption inside the scroll area */ overflow-x: auto; border: 1px solid var(--border); border-radius: calc(var(--radius) + 2px); background: var(--surface); }
 table { border-collapse: collapse; width: 100%; font-size: .92rem; } th, td { text-align: start; padding: 10px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; vertical-align: middle; } th { background: var(--surface-2); font-size: .8rem; text-transform: none; color: var(--color-muted-foreground); }
 th.sortable { cursor: pointer; user-select: none; } tbody tr:hover { background: var(--surface-2); } tr:last-child td { border-bottom: 0; }
 .skeleton { background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2)); background-size: 200% 100%; animation: sk 1.2s infinite; border-radius: 8px; min-height: 18px; } @keyframes sk { to { background-position: -200% 0; } }

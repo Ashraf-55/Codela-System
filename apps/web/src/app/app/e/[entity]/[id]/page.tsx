@@ -18,7 +18,7 @@ export default function RecordPage() {
   const [editing, setEditing] = useState(false); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const res = useAsync(() => api<Rec>(`/tenant/p/${entity}/${id}`), [entity, id]);
   const who = useAsync(() => (def?.partyRole ? api<{ roles: string[]; links: { entityType: string; recordId: string }[] } | null>(`/tenant/parties/of/${entity}/${id}`) : Promise.resolve({ data: null })), [entity, id]);
-  useEffect(() => { app.ensureRefs(Object.values(def?.fields ?? {}).map((f) => f.entity)); }, [def, app]);
+  useEffect(() => { app.ensureRefs(Object.values(def?.fields ?? {}).flatMap((f) => [f.entity, ...Object.values(f.fields ?? {}).map((sf) => sf.entity)])); }, [def, app]); // line items name their refs too (payroll employees, invoice products)
   if (!def) return <div className="alert error">404</div>;
   if (res.error) return <ErrorBox error={res.error} retry={res.reload} />;
   if (!res.data) return <Loading />;

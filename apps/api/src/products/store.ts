@@ -260,7 +260,7 @@ export function kpiValueAsync(db: Db, tenantId: string, k: import('./framework')
 }
 function reportSql(tenantId: string, r: import('./framework').ReportDef): SQL {
   const expr = r.agg === 'count' ? sql`count(*)` : sql`coalesce(sum(${jf(r.field!)}), 0)`;
-  const extra = Object.entries(r.where ?? {}).map(([f, v]) => sql` and ${jf(f)} = ${typeof v === 'boolean' ? (v ? 1 : 0) : v}`);
+  const extra = Object.entries(r.where ?? {}).map(([f, v]) => (Array.isArray(v) ? sql` and ${jf(f)} in (${sql.join(v.map((x) => sql`${x}`), sql`, `)})` : sql` and ${jf(f)} = ${typeof v === 'boolean' ? (v ? 1 : 0) : v}`)); // a list matches any of its values
   return sql`select ${jf(r.groupBy)} as k, ${expr} as v from ${records} where ${records.tenantId} = ${tenantId} and ${entityIs(r.entity)}${sql.join(extra, sql``)} group by k order by v desc`;
 }
 const reportRows = (rows: { k: unknown; v: number }[]) => rows.map((x) => ({ key: x.k === null ? 'unspecified' : String(x.k), value: x.v }));
@@ -338,4 +338,10 @@ export function installmentsOpen(db: Db, tenantId: string, q: { before?: string;
   const range = q.before ? sql`json_extract(data, '$.dueDate') < ${q.before}` : sql`json_extract(data, '$.dueDate') between ${q.from ?? ''} and ${q.to ?? ''}`;
   return (db.all(sql`select id, code, data, created_at as createdAt from records where tenant_id = ${tenantId} and entity_type = 'installment' and json_extract(data, '$.status') in ('pending', 'partial') and ${range} order by json_extract(data, '$.dueDate') asc limit 200`) as (Raw & { code: string | null })[])
     .map((x) => ({ ...parse(x), code: x.code }));
+}
+/** Business alerts (hourly job): open tasks past their due date, and live projects ending between `today` and `soon`. Bounded by `limit` each. */
+export function businessAlertRows(db: Db, tenantId: string, today: string, soon: string, limit: number) {
+  const rows = (type: string, cond: ReturnType<typeof sql>) => db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, type), cond)).limit(limit).all();
+  return { late: rows('task', sql`${jf('status')} != 'done' and ${jf('dueDate')} < ${today}`),
+    ending: rows('project', sql`${jf('status')} in ('planning', 'active') and ${jf('endDate')} between ${today} and ${soon}`) };
 }

@@ -19,6 +19,10 @@ import { accountingSummary } from './defs/automotive-books';
 import { stockAnalytics } from './defs/automotive-ext2';
 import { createRecord, deleteRecord, makeHookCtx, getRecord, publicCatalog, publicRow, updateRecord } from './store';
 import { repoFor } from './repo';
+import { exportSheet } from './export';
+import { XLSX_TYPE, xlsx } from '../xlsx';
+import { computeInsights, insightSheets, periodOf } from './business-insights';
+import { dateIn } from '../reminders';
 
 /** Escapes text for the printable HTML pages (invoice, receipt, contract). */
 const escHtml = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -125,7 +129,7 @@ export function productTenantRouter(db: Db) {
         if (!hasPermission(req.auth!.permissions, k.permission ?? `${def.module}.read`)) continue;
         kpis[k.key] = await val(k); labels[k.key] = { en: k.labelEn, ar: k.labelAr, money: !!k.money };
       }
-      const reports = p.reports.filter((x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`)).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum', ...((f) => ({ groupRef: f?.type === 'ref' ? f.entity ?? null : null, valueLabels: f?.type === 'enum' ? f.valueLabels : undefined }))(entityOf(p, x.entity).fields[x.groupBy]) }));
+      const reports = p.reports.filter((x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`)).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum' && entityOf(p, x.entity).fields[x.field ?? '']?.type === 'money', ...((f) => ({ groupRef: f?.type === 'ref' ? f.entity ?? null : null, valueLabels: f?.type === 'enum' ? f.valueLabels : undefined }))(entityOf(p, x.entity).fields[x.groupBy]) }));
       res.json({ data: { kpis, labels, reports } });
     } catch (e) { next(e); }
   });
@@ -263,6 +267,48 @@ export function productTenantRouter(db: Db) {
   r.get('/business/invoice/:id', bizPage('invoice'));
   r.get('/business/receipt/:id', bizPage('receipt'));
   r.get('/business/contract/:id', bizPage('contract'));
+  /** Business performance (plan 7.7): the period from..to (default: this month) against the same length before it. Needs reports.read; books figures need journal read,
+   *  the team section needs hr and attendance read; everything else needs invoices, deals and projects read. Every list read is bounded. */
+  const insightsOf = (req: Request) => {
+    const t = req.auth!.tenantId; const p = productOf(db, t); if (p.slug !== 'business') throw notFound('Not available for this product');
+    if (!hasPermission(req.auth!.permissions, 'reports.read')) throw forbidden(); // company figures: owners, managers and roles given reports
+    const E = (k: string) => entityOf(p, k); for (const k of ['invoice', 'deal', 'project']) need(req, E(k), 'read');
+    const can = (k: string) => hasPermission(req.auth!.permissions, `${E(k).module}.read`); const repo = repoFor(db, t); const all = (k: string, max = 20_000) => repo.each(E(k), {}, max);
+    const firm = db.select({ tz: tenants.timezone, cur: tenants.currency, name: tenants.name }).from(tenants).where(eq(tenants.id, t)).get(); const today = dateIn(firm?.tz ?? 'UTC');
+    const books = can('journalEntry') && can('ledgerAccount'); const staff = can('employee') && can('attendance') && can('task');
+    const rows = { accounts: books ? all('ledgerAccount', 500) : [], entries: books ? all('journalEntry') : [], invoices: all('invoice'), payments: can('payment') ? all('payment') : [], customers: can('customer') ? all('customer') : [],
+      deals: all('deal'), projects: all('project', 5_000), costs: can('projectCost') ? all('projectCost') : [], services: all('service', 500),
+      ...(staff ? { employees: all('employee', 2_000), tasks: all('task'), attendance: repo.each(E('attendance'), {}, 20_000) } : {}) };
+    const truncated = [rows.entries, rows.invoices, rows.payments, rows.deals, rows.costs, rows.tasks ?? [], rows.attendance ?? []].some((x) => x.length >= 20_000);
+    return { data: { ...computeInsights(rows, periodOf(req.query.from, req.query.to, today), today), books, truncated, currency: firm?.cur ?? '' }, firm, p };
+  };
+  r.get('/business/insights', (req, res, next) => { try { res.json({ data: insightsOf(req).data }); } catch (e) { next(e); } });
+  r.get('/business/insights.xlsx', (req, res, next) => {
+    try {
+      const x = insightsOf(req); need(req, entityOf(x.p, 'invoice'), 'export'); const ar = req.query.lang !== 'en';
+      db.insert(auditLogs).values({ action: 'report.export', tenantId: req.auth!.tenantId, actorId: req.auth!.userId, entity: 'insights', meta: { format: 'xlsx', ...x.data.period } }).run();
+      res.setHeader('cache-control', 'no-store'); res.setHeader('content-type', XLSX_TYPE); res.setHeader('content-disposition', `attachment; filename="insights-${x.data.period.from}-${x.data.period.to}.xlsx"`);
+      res.send(xlsx(insightSheets(x.data, ar)));
+    } catch (e) { next(e); }
+  });
+  /** The same report as a printable page: the browser's "Save as PDF" makes the PDF (no PDF engine on the server). */
+  r.get('/business/insights/print', (req, res, next) => {
+    try {
+      const x = insightsOf(req); const ar = req.query.lang !== 'en'; const h = escHtml; const cur = x.data.currency;
+      const fmt = (v: unknown) => (typeof v === 'number' ? v.toLocaleString(ar ? 'ar-EG' : 'en-US', { maximumFractionDigits: 2 }) : String(v ?? ''));
+      const sheets = insightSheets(x.data, ar); const trendMax = Math.max(1, ...x.data.trend.map((m) => Math.max(m.revenue, m.expenses, m.invoiced)));
+      const bars = `<div class="trend">${x.data.trend.map((m) => `<div class="m"><div class="b"><i style="height:${Math.round((m.revenue / trendMax) * 100)}%" class="r"></i><i style="height:${Math.round((m.expenses / trendMax) * 100)}%" class="e"></i></div><span>${h(m.month)}</span></div>`).join('')}</div>`
+        + `<p class="k"><i class="r"></i> ${ar ? 'الإيرادات' : 'Revenue'} &nbsp; <i class="e"></i> ${ar ? 'المصروفات' : 'Expenses'}</p>`;
+      const table = (rows: unknown[][]) => `<table>${rows.map((r2, i) => (r2.length ? `<tr>${r2.map((c) => (i === 0 ? `<th>${h(c)}</th>` : `<td>${h(fmt(c))}</td>`)).join('')}</tr>` : '')).join('')}</table>`;
+      const css = 'body{font-family:system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111}h1{margin:0}.sub{color:#555;margin:4px 0 16px}h2{font-size:17px;margin:22px 0 6px;border-bottom:2px solid #111;padding-bottom:4px}'
+        + 'table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:5px 6px;border-bottom:1px solid #ddd;text-align:start}td+td,th+th{text-align:end;font-variant-numeric:tabular-nums}'
+        + '.trend{display:flex;gap:10px;align-items:flex-end;height:160px;margin-top:10px}.m{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%}.b{flex:1;width:100%;display:flex;gap:3px;align-items:flex-end;justify-content:center}.b i{width:38%;display:block;min-height:1px}'
+        + 'i.r{background:#257de0}i.e{background:#f47230}.k i{display:inline-block;width:10px;height:10px}.m span{font-size:11px;color:#555}@media print{h2{break-after:avoid}.hint{display:none}}.hint{margin-top:24px;padding:10px;background:#f3f4f6;border-radius:8px;color:#333}';
+      res.type('html').send(`<!doctype html><html lang="${ar ? 'ar' : 'en'}" dir="${ar ? 'rtl' : 'ltr'}"><meta charset="utf-8"><title>${ar ? 'تقرير الأداء' : 'Performance report'}</title><style>${css}</style>`
+        + `<h1>${h(x.firm?.name)}</h1><p class="sub">${ar ? 'تقرير الأداء' : 'Performance report'} — ${h(x.data.period.from)} → ${h(x.data.period.to)}${cur ? ` (${ar ? 'المبالغ بـ' : 'amounts in'} ${h(cur)})` : ''}</p>`
+        + `<h2>${ar ? 'الإيرادات والمصروفات' : 'Revenue and expenses'}</h2>${bars}` + sheets.map((sh) => `<h2>${h(sh.name)}</h2>${table(sh.rows)}`).join('') + `<p class="hint">${ar ? 'للحفظ PDF: اضغط Ctrl+P ثم اختر «حفظ بتنسيق PDF».' : 'To save as PDF: press Ctrl+P and choose "Save as PDF".'}</p>`);
+    } catch (e) { next(e); }
+  });
   /** Learn: invoices past their due date with money still owed, oldest first, with who to call. */
   r.get('/learn/arrears', (req, res, next) => {
     try {
@@ -356,16 +402,23 @@ export function productTenantRouter(db: Db) {
     } catch (e) { next(e); }
   });
   /** CSV export of one list: needs `<module>.export`, is tenant-scoped through the same query as the list, capped, and always audited. */
-  r.get('/p/:entity/export.csv', (req, res, next) => {
+  /** A list as a file: CSV (raw values, for other systems) or Excel (labels in the chosen language, for people). Same filters, permission, row cap and audit entry. */
+  r.get('/p/:entity/export.:fmt(csv|xlsx)', (req, res, next) => {
     try {
       const p = productOf(db, req.auth!.tenantId); const def = entityOf(p, String(req.params.entity)); need(req, def, 'read'); need(req, def, 'export');
       const params = Object.fromEntries(Object.entries(req.query).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
       const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : undefined;
-      const rows = repoFor(db, req.auth!.tenantId).each(def, { q, params }, EXPORT_MAX).map(publicRow);
-      const cols = ['code', ...Object.entries(def.fields).filter(([, f]) => f.type !== 'lines').map(([k]) => k)]; const out = rows.slice(0, EXPORT_MAX);
+      const own = ownScope(req, p, def); if (own) params[own.field] = own.ids[0] ?? '-'; // a scoped employee exports only their own rows, as they list them
+      const out = repoFor(db, req.auth!.tenantId).each(def, { q, params }, EXPORT_MAX).map(publicRow).slice(0, EXPORT_MAX);
+      db.insert(auditLogs).values({ action: 'record.export', tenantId: req.auth!.tenantId, actorId: req.auth!.userId, entity: def.key, meta: { rows: out.length, format: req.params.fmt } }).run();
+      res.setHeader('cache-control', 'no-store');
+      if (req.params.fmt === 'xlsx') {
+        res.setHeader('content-type', XLSX_TYPE); res.setHeader('content-disposition', `attachment; filename="${def.key}.xlsx"`);
+        res.send(xlsx([exportSheet(db, req.auth!.tenantId, p, def, out as never, req.query.lang !== 'en')])); return;
+      }
+      const cols = ['code', ...Object.entries(def.fields).filter(([, f]) => f.type !== 'lines').map(([k]) => k)];
       const body = '\uFEFF' + [cols, ...out.map((row) => cols.map((c) => (c === 'code' ? (row as any).code : (row as any).data?.[c])))].map((l) => l.map(csvCell).join(',')).join('\r\n');
-      db.insert(auditLogs).values({ action: 'record.export', tenantId: req.auth!.tenantId, actorId: req.auth!.userId, entity: def.key, meta: { rows: out.length } }).run();
-      res.setHeader('content-type', 'text/csv; charset=utf-8'); res.setHeader('content-disposition', `attachment; filename="${def.key}.csv"`); res.setHeader('cache-control', 'no-store'); res.send(body);
+      res.setHeader('content-type', 'text/csv; charset=utf-8'); res.setHeader('content-disposition', `attachment; filename="${def.key}.csv"`); res.send(body);
     } catch (e) { next(e); }
   });
   r.get('/p/:entity/:id', (req, res, next) => {

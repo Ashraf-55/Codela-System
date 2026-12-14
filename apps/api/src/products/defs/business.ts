@@ -3,6 +3,8 @@ import { AUTOMOTIVE_BOOK_ENTITIES } from './automotive-books';
 import { BUSINESS_BOOK_ENTITIES, bizPost, checkCashAccount, moneyCode } from './business-books';
 import { BUSINESS_PROJECT_ENTITIES, recalcProject, recalcProjectMoney } from './business-projects';
 import { BUSINESS_STUDIO_ENTITIES } from './business-studio';
+import { BUSINESS_HR_ENTITIES } from './business-hr';
+import { startEngagement } from './business-flow';
 import type { EntityDef, HookCtx, ProductDef } from '../framework';
 import { notifyTenant } from '../../notify';
 
@@ -142,10 +144,17 @@ const lead: EntityDef = { key: 'lead', module: 'leads', labelEn: 'Lead', labelAr
 const PROB: Record<string, number> = { prospecting: 1000, qualified: 2500, proposal: 5000, negotiation: 7500, won: 10000, lost: 0 };
 const deal: EntityDef = { key: 'deal', module: 'deals', labelEn: 'Deal', labelAr: 'صفقة', titleField: 'title', subtitleField: '$code', autoCode: 'DL-', searchFields: ['title'], filterable: ['stage', 'customerId'], immutableWhen: { field: 'stage', values: ['won', 'lost'] },
   fields: { customerId: { type: 'ref', entity: 'customer', required: true }, title: { type: 'string', required: true }, value: { type: 'money', required: true }, expectedClose: { type: 'date' },
-    stage: { type: 'enum', values: ['prospecting', 'qualified', 'proposal', 'negotiation', 'won', 'lost'], default: 'prospecting' }, probabilityBp: { type: 'int', readonly: true }, weightedValue: { type: 'money', readonly: true } },
-  beforeSave: (_c, { data }) => { const p = PROB[String(data.stage ?? 'prospecting')]; return { ...data, stage: data.stage ?? 'prospecting', probabilityBp: p, weightedValue: applyBasisPoints(Number(data.value), p) }; } };
-const employee: EntityDef = { key: 'employee', module: 'hr', labelEn: 'Employee', labelAr: 'موظف', titleField: 'name', subtitleField: '$code', autoCode: 'EM-', sensitive: true, searchFields: ['name', 'phone', 'email', 'position', 'department'], filterable: ['department', 'status'],
-  fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, position: { type: 'string' }, department: { type: 'string' }, salary: { type: 'money', sensitive: true }, hireDate: { type: 'date' }, status: { type: 'enum', values: ['active', 'inactive'], default: 'active' } } };
+    stage: { type: 'enum', values: ['prospecting', 'qualified', 'proposal', 'negotiation', 'won', 'lost'], default: 'prospecting' }, probabilityBp: { type: 'int', readonly: true }, weightedValue: { type: 'money', readonly: true }, closedAt: { type: 'datetime', readonly: true } },
+  beforeSave: (ctx, { data, existing }) => { const stage = String(data.stage ?? 'prospecting'); const p = PROB[stage]; const closed = ['won', 'lost'].includes(stage);
+    // closedAt: when the deal was won or lost (the "won deals this month" figure counts by it)
+    return { ...data, stage, probabilityBp: p, weightedValue: applyBasisPoints(Number(data.value), p), closedAt: closed ? (existing?.data.stage === stage ? existing.data.closedAt : ctx.now.toISOString()) : null }; },
+  // a won deal opens its project and a draft contract (once)
+  afterSave: (ctx, { record, previous }) => { if (record.data.stage === 'won' && previous?.data.stage !== 'won') startEngagement(ctx, { customerId: String(record.data.customerId), title: String(record.data.title), value: Number(record.data.value), dealId: record.id }); } };
+const employee: EntityDef = { key: 'employee', module: 'hr', labelEn: 'Employee', labelAr: 'موظف', titleField: 'name', subtitleField: '$code', autoCode: 'EM-', sensitive: true, searchFields: ['name', 'phone', 'email', 'position', 'department'], filterable: ['department', 'departmentId', 'kind', 'status'],
+  fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, position: { type: 'string' }, department: { type: 'string' }, departmentId: { type: 'ref', entity: 'department' }, kind: { type: 'enum', values: ['staff', 'freelancer'], default: 'staff' },
+    salary: { type: 'money', sensitive: true }, annualLeaveDays: { type: 'int', min: 0, max: 60, default: 21 }, hireDate: { type: 'date' }, status: { type: 'enum', values: ['active', 'inactive'], default: 'active' } },
+  // the old free-text department keeps working (filters, exports); picking a department fills it with that department's name
+  beforeSave: (ctx, { data }) => (data.departmentId ? { ...data, department: ctx.get(String(data.departmentId))?.data.name ?? data.department } : data) };
 const task: EntityDef = { key: 'task', module: 'tasks', labelEn: 'Task', labelAr: 'مهمة', titleField: 'title', subtitleField: '$code', autoCode: 'TK-', searchFields: ['title'], filterable: ['status', 'assigneeId', 'priority', 'projectId', 'stageId', 'dueDate'],
   ownRows: { roles: ['employee'], field: 'assigneeId', from: 'employee' }, // a plain employee works with their own tasks only
   fields: { title: { type: 'string', required: true }, description: { type: 'text' }, projectId: { type: 'ref', entity: 'project' }, stageId: { type: 'ref', entity: 'projectStage' }, assigneeId: { type: 'ref', entity: 'employee' }, status: { type: 'enum', values: ['todo', 'doing', 'review', 'done'], default: 'todo' }, priority: { type: 'enum', values: ['low', 'normal', 'high'], default: 'normal' }, startDate: { type: 'date' }, dueDate: { type: 'date' }, estimateHours: { type: 'int', min: 0, max: 10000 } },
@@ -193,13 +202,16 @@ const quotation: EntityDef = { key: 'quotation', module: 'quotations', labelEn: 
     return { ...data, status: next, subtotal, tax, total: subtotal - discount + tax };
   },
   afterSave: (ctx, { record, previous }) => {
-    if (record.data.status !== 'accepted' || previous?.data.status === 'accepted' || !record.data.dealId) return;
-    const deal = ctx.get(String(record.data.dealId)); if (deal && !['won', 'lost'].includes(String(deal.data.stage))) ctx.patch(deal.id, { stage: 'won', probabilityBp: 10000, weightedValue: Number(deal.data.value) });
+    if (record.data.status !== 'accepted' || previous?.data.status === 'accepted') return;
+    if (record.data.dealId) { const deal = ctx.get(String(record.data.dealId)); if (deal && !['won', 'lost'].includes(String(deal.data.stage))) ctx.patch(deal.id, { stage: 'won', probabilityBp: 10000, weightedValue: Number(deal.data.value), closedAt: ctx.now.toISOString() }); }
     notifyTenant(ctx.db, ctx.tenantId, 'quotation', `Quotation ${record.code} accepted`, String(record.data.title));
+    // the accepted offer starts the contracting: its project and a draft contract carrying the quotation's lines and total
+    startEngagement(ctx, { customerId: String(record.data.customerId), title: String(record.data.title), value: Number(record.data.total), dealId: record.data.dealId ? String(record.data.dealId) : undefined, quotationId: record.id });
   } };
 
 // ---- public website content (shown only when active) ----
-const companyService = simple('service', 'services', 'Service', 'خدمة', { name: { type: 'string', required: true }, description: { type: 'text' }, industryId: { type: 'ref', entity: 'industry' }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true } },
+const companyService = simple('service', 'services', 'Service', 'خدمة', { name: { type: 'string', required: true }, description: { type: 'text' }, industryId: { type: 'ref', entity: 'industry' }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true },
+  taskTemplate: { type: 'lines', max: 50, fields: { title: { type: 'string', required: true, max: 200 }, days: { type: 'int', min: 0, max: 365, default: 0 } } } }, // standard tasks of a new project for this service
   { searchFields: ['name'], filterable: ['active', 'industryId'], public: { fields: ['name', 'description', 'position', 'industryId'], filter: { active: true } } });
 const teamMember = simple('teamMember', 'team', 'Team member (shown on the website)', 'عضو فريق (يظهر في الموقع)', { name: { type: 'string', required: true }, title: { type: 'string' }, bio: { type: 'text' }, photoUrl: { type: 'url' }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true } },
   { searchFields: ['name', 'title'], filterable: ['active'], public: { fields: ['name', 'title', 'bio', 'photoUrl', 'position'], filter: { active: true } } });
@@ -215,7 +227,7 @@ const jobApplication: EntityDef = { key: 'jobApplication', module: 'jobApplicati
 
 export const business: ProductDef = {
   slug: 'business',
-  entities: [...BUSINESS_PROJECT_ENTITIES, ...BUSINESS_STUDIO_ENTITIES, ...BUSINESS_BOOK_ENTITIES, ...AUTOMOTIVE_BOOK_ENTITIES.filter((e) => e.key !== 'expense'), customer, warehouse, supplier, product, stockMovement, transfer, ledgerEntry, expense, purchaseOrder, invoice, payment, lead, deal, employee, task, inquiry, quotation, attendance, companyService, teamMember, industry, portfolioItem, job, jobApplication],
+  entities: [...BUSINESS_PROJECT_ENTITIES, ...BUSINESS_STUDIO_ENTITIES, ...BUSINESS_HR_ENTITIES, ...BUSINESS_BOOK_ENTITIES, ...AUTOMOTIVE_BOOK_ENTITIES.filter((e) => e.key !== 'expense'), customer, warehouse, supplier, product, stockMovement, transfer, ledgerEntry, expense, purchaseOrder, invoice, payment, lead, deal, employee, task, inquiry, quotation, attendance, companyService, teamMember, industry, portfolioItem, job, jobApplication],
   kpis: [
     { key: 'customers', labelEn: 'Customers', labelAr: 'العملاء', entity: 'customer', agg: 'count' },
     { key: 'openDeals', labelEn: 'Open deals', labelAr: 'صفقات مفتوحة', entity: 'deal', agg: 'count', where: { stage: ['prospecting', 'qualified', 'proposal', 'negotiation'] } },
@@ -226,6 +238,7 @@ export const business: ProductDef = {
     { key: 'activeProjects', labelEn: 'Active projects', labelAr: 'مشاريع نشطة', entity: 'project', agg: 'count', where: { status: 'active' }, permission: 'projects.read' },
     { key: 'contentWaiting', labelEn: 'Content waiting for the client', labelAr: 'محتوى بانتظار موافقة العميل', entity: 'contentItem', agg: 'count', where: { status: 'client_review' }, permission: 'content.read' },
     { key: 'campaignSpend', labelEn: 'Running campaigns spend', labelAr: 'إنفاق الحملات الجارية', entity: 'campaign', agg: 'sum', field: 'spent', where: { status: 'running' }, money: true, permission: 'campaigns.read' },
+    { key: 'leavesPending', labelEn: 'Leave requests to decide', labelAr: 'طلبات إجازة تنتظر القرار', entity: 'leaveRequest', agg: 'count', where: { status: 'pending' }, permission: 'leaves.approve' },
     { key: 'outstanding', labelEn: 'Outstanding invoices', labelAr: 'فواتير مستحقة', entity: 'invoice', agg: 'sum', field: 'total', minusField: 'paidAmount', where: { status: ['issued', 'partially_paid'] }, money: true },
   ],
   reports: [
@@ -239,6 +252,8 @@ export const business: ProductDef = {
     { key: 'contentByStatus', labelEn: 'Content by status', labelAr: 'المحتوى حسب الحالة', entity: 'contentItem', groupBy: 'status', agg: 'count', permission: 'content.read' },
     { key: 'campaignSpendByPlatform', labelEn: 'Campaign spend by platform', labelAr: 'إنفاق الحملات حسب المنصة', entity: 'campaign', groupBy: 'platform', agg: 'sum', field: 'spent', permission: 'campaigns.read' },
     { key: 'contractsByStatus', labelEn: 'Contracts by status', labelAr: 'العقود حسب الحالة', entity: 'contract', groupBy: 'status', agg: 'count', permission: 'contracts.read' },
+    { key: 'tasksByEmployee', labelEn: 'Open tasks by employee', labelAr: 'المهام المفتوحة لكل موظف', entity: 'task', groupBy: 'assigneeId', agg: 'count', where: { status: ['todo', 'doing', 'review'] }, permission: 'tasks.read' },
+    { key: 'leaveDaysByType', labelEn: 'Approved leave days by type', labelAr: 'أيام الإجازات المعتمدة حسب النوع', entity: 'leaveRequest', groupBy: 'type', agg: 'sum', field: 'days', where: { status: 'approved' }, permission: 'leaves.read' },
     { key: 'expensesByCategory', labelEn: 'Expenses by category', labelAr: 'المصروفات حسب البند', entity: 'expense', groupBy: 'category', agg: 'sum', field: 'amount' },
   ],
   publicForms: [{ key: 'inquiry', entity: 'inquiry', fields: ['name', 'phone', 'email', 'message'] },
@@ -246,7 +261,7 @@ export const business: ProductDef = {
     { key: 'quoteRequest', entity: 'inquiry', fields: ['name', 'phone', 'email', 'message'], defaults: { kind: 'quote' } },
     { key: 'jobApplication', entity: 'jobApplication', fields: ['jobId', 'name', 'phone', 'email', 'message', 'cvUrl'] }],
   employeeModules: { businessCustomers: ['read', 'create', 'update'], leads: ['read', 'create', 'update'], deals: ['read', 'create', 'update'], products: ['read'], stock: ['read'], invoices: ['read', 'create', 'update'], payments: ['read', 'create'],
-    tasks: ['read', 'create', 'update'], projects: ['read'], deliverables: ['read'], inquiries: ['read', 'update'], warehouses: ['read'],
+    tasks: ['read', 'create', 'update'], projects: ['read'], deliverables: ['read'], inquiries: ['read', 'update'], warehouses: ['read'], leaves: ['read', 'create', 'update'], reviews: ['read'], // leaves and reviews: their own only (ownRows)
     quotations: ['read', 'create', 'update'], content: ['read', 'update'], shoots: ['read'], packages: ['read'] },
   // job roles: each sees (and can change) only what the job needs - enforced by the API, not just hidden in the menu
   roles: {
@@ -254,11 +269,11 @@ export const business: ProductDef = {
     warehouse: { labelEn: 'Warehouse', labelAr: 'مخازن', modules: { products: ['read', 'create', 'update'], stock: ['read', 'create'], warehouses: ['read'], transfers: ['read', 'create'], purchasing: ['read', 'create', 'update'], suppliers: ['read'], tasks: ['read', 'update'] } },
     accountant: { labelEn: 'Accountant', labelAr: 'محاسب', modules: { invoices: ['read', 'create', 'update', 'export'], payments: ['read', 'create', 'update', 'approve', 'export'], expenses: ['read', 'create', 'update', 'export'], ledger: ['read'], businessCustomers: ['read'], purchasing: ['read'], suppliers: ['read'], quotations: ['read'] } },
     // the seven roles of plan 7.7: system admin = the owner, management = the built-in manager, the employee = the built-in employee; the rest are below. "client" has no dashboard at all (client portal).
-    finance_manager: { labelEn: 'Finance manager', labelAr: 'المدير المالي', modules: { journal: ['read', 'create', 'export'], ledgerAccounts: ['read', 'create', 'update'], cashAccounts: ['read', 'create', 'update'], supplierPayments: ['read', 'create', 'export'], projects: ['read'], projectCosts: ['read', 'create', 'export'], invoices: ['read', 'create', 'update', 'export'], payments: ['read', 'create', 'update', 'approve', 'export'], expenses: ['read', 'create', 'update', 'export'], ledger: ['read', 'export'], businessCustomers: ['read'], contracts: ['read', 'export'], packages: ['read'], campaigns: ['read', 'export'], purchasing: ['read', 'export'], suppliers: ['read'], quotations: ['read'], products: ['read'], stock: ['read'], tasks: ['read'] } },
-    project_manager: { labelEn: 'Project manager', labelAr: 'مدير المشاريع', modules: { projects: ['read', 'create', 'update', 'export'], projectCosts: ['read', 'create', 'export'], deliverables: ['read', 'create', 'update'], tasks: ['read', 'create', 'update', 'export'], businessCustomers: ['read'], contracts: ['read', 'create', 'update', 'approve'], packages: ['read'], clientMessages: ['read', 'create'], content: ['read'], shoots: ['read', 'create', 'update'], deals: ['read'], quotations: ['read'], invoices: ['read'], hr: ['read'], attendance: ['read'], portfolio: ['read', 'create', 'update'], services: ['read'] } },
+    finance_manager: { labelEn: 'Finance manager', labelAr: 'المدير المالي', modules: { journal: ['read', 'create', 'export'], ledgerAccounts: ['read', 'create', 'update'], cashAccounts: ['read', 'create', 'update'], supplierPayments: ['read', 'create', 'export'], projects: ['read'], projectCosts: ['read', 'create', 'export'], invoices: ['read', 'create', 'update', 'export'], payments: ['read', 'create', 'update', 'approve', 'export'], expenses: ['read', 'create', 'update', 'export'], ledger: ['read', 'export'], businessCustomers: ['read'], contracts: ['read', 'export'], packages: ['read'], campaigns: ['read', 'export'], purchasing: ['read', 'export'], suppliers: ['read'], quotations: ['read'], products: ['read'], stock: ['read'], tasks: ['read'], payroll: ['read', 'update', 'approve', 'export'] } },
+    project_manager: { labelEn: 'Project manager', labelAr: 'مدير المشاريع', modules: { projects: ['read', 'create', 'update', 'export'], projectCosts: ['read', 'create', 'export'], deliverables: ['read', 'create', 'update'], tasks: ['read', 'create', 'update', 'export'], businessCustomers: ['read'], contracts: ['read', 'create', 'update', 'approve'], packages: ['read'], clientMessages: ['read', 'create'], content: ['read'], shoots: ['read', 'create', 'update'], deals: ['read'], quotations: ['read'], invoices: ['read'], hr: ['read'], attendance: ['read'], portfolio: ['read', 'create', 'update'], services: ['read'], leaves: ['read', 'update', 'approve'], reviews: ['read', 'create', 'update'] } },
     marketing_manager: { labelEn: 'Marketing manager', labelAr: 'مدير التسويق', modules: { leads: ['read', 'create', 'update', 'export'], deals: ['read'], inquiries: ['read', 'update'], businessCustomers: ['read', 'create', 'update'], quotations: ['read'], services: ['read', 'create', 'update'], portfolio: ['read', 'create', 'update'], team: ['read', 'create', 'update'], industries: ['read', 'create', 'update'], careers: ['read'], tasks: ['read', 'create', 'update'],
       content: ['read', 'create', 'update', 'delete', 'approve', 'export'], campaigns: ['read', 'create', 'update', 'export'], socialAccounts: ['read', 'create', 'update'], shoots: ['read', 'create', 'update'], packages: ['read', 'create', 'update'], clientMessages: ['read', 'create'], projects: ['read'], hr: ['read'] } },
     client: { labelEn: 'Client', labelAr: 'عميل', modules: {} },
-    hr: { labelEn: 'HR', labelAr: 'موارد بشرية', modules: { hr: ['read', 'create', 'update'], attendance: ['read', 'create', 'update'], jobApplications: ['read', 'update'], tasks: ['read'] } },
+    hr: { labelEn: 'HR', labelAr: 'موارد بشرية', modules: { hr: ['read', 'create', 'update', 'export'], attendance: ['read', 'create', 'update', 'export'], jobApplications: ['read', 'update'], tasks: ['read'], leaves: ['read', 'create', 'update', 'approve', 'export'], payroll: ['read', 'create', 'update', 'export'], reviews: ['read', 'create', 'update', 'export'], careers: ['read', 'create', 'update'] } },
   },
 };

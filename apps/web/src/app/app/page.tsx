@@ -1,24 +1,12 @@
 'use client';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import { enumLabel } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
+import { ReportCard, num, type ReportMeta } from '@/components/app/ReportCard';
 import { useEffect, useState } from 'react';
 
-interface Dash { kpis: Record<string, number>; labels: Record<string, { en: string; ar: string; money: boolean }>; reports: { key: string; labelEn: string; labelAr: string; money: boolean; groupRef: string | null; valueLabels?: Record<string, [string, string]> }[] }
-/** Counts in the dashboard's digits (Arabic-Indic in Arabic), the same as money. */
-const num = (v: number, locale: string) => new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-US').format(v);
-function Report({ r }: { r: Dash['reports'][number] }) {
-  const app = useApp(); const { t, locale } = useI18n(); const res = useAsync(() => api<{ key: string; value: number }[]>(`/tenant/reports/${r.key}`), [r.key]);
-  useEffect(() => { app.ensureRefs([r.groupRef ?? undefined]); }, [r.groupRef, app]);
-  const rows = res.data?.data ?? []; const max = Math.max(1, ...rows.map((x) => x.value));
-  return (
-    <section className="card" aria-label={locale === 'ar' ? r.labelAr : r.labelEn}><h3>{locale === 'ar' ? r.labelAr : r.labelEn}</h3>
-      {res.error ? <ErrorBox error={res.error} /> : res.loading ? <div className="skeleton" style={{ height: 80 }} /> : !rows.length ? <p className="muted small">{t('empty')}</p> : (
-        <div className="stack">{rows.slice(0, 8).map((x) => <div key={x.key}><div className="row between small"><span>{r.groupRef ? app.refTitle(r.groupRef, x.key) : enumLabel(x.key, locale, r)}</span><b className="mono">{r.money ? app.money(x.value) : num(x.value, locale)}</b></div><div className="bar"><i style={{ width: `${(x.value / max) * 100}%` }} /></div></div>)}</div>)}</section>
-  );
-}
+interface Dash { kpis: Record<string, number>; labels: Record<string, { en: string; ar: string; money: boolean }>; reports: ReportMeta[] }
 
 const QUICK: Record<string, { href: string; ar: string; en: string }[]> = {
   booking: [{ href: '/app/calendar', ar: 'التقويم', en: 'Calendar' }, { href: '/app/e/appointment/new', ar: 'حجز جديد', en: 'New booking' }],
@@ -36,7 +24,7 @@ function GettingStarted() {
   const keys = (CORE[app.me.tenant.productSlug] ?? []).filter((k) => app.entity(k)); const [done, setDone] = useState<Record<string, boolean> | null>(null); const [published, setPublished] = useState<boolean | null>(null); const [hide, setHide] = useState(false);
   useEffect(() => { let live = true;
     void (async () => { const out: Record<string, boolean> = {}; for (const k of keys) { try { const r = await api<unknown[]>(`/tenant/p/${k}?pageSize=1`); out[k] = (r.meta?.total ?? r.data.length) > 0; } catch { out[k] = false; } }
-      let pub = false; try { pub = !!(await api<{ publishedAt: string | null }>('/tenant/site')).data.publishedAt; } catch { /* no site permission */ } if (live) { setDone(out); setPublished(pub); } })();
+      let pub = false; if (app.can('tenant.settings')) try { pub = !!(await api<{ publishedAt: string | null }>('/tenant/site')).data.publishedAt; } catch { /* no site permission */ } if (live) { setDone(out); setPublished(pub); } })();
     return () => { live = false; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (hide || !done || published === null) return null;
   const steps = [{ ok: published, href: '/app/site', text: t('خصّص موقعك وانشره', 'Customise and publish your website') }, ...keys.map((k) => ({ ok: !!done[k], href: `/app/e/${k}/new`, text: `${t('أضف', 'Add')}: ${app.label(app.entity(k)!)}` }))];
@@ -59,7 +47,7 @@ export default function Dashboard() {
       <GettingStarted />
       <div className="grid g4">{Object.entries(d.kpis).map(([k, v]) => <div key={k} className="card kpi"><span>{d.labels[k][locale]}</span><b className="mono">{d.labels[k].money ? app.money(v) : num(v, locale)}</b></div>)}</div>
       <h2 style={{ fontSize: '1.2rem', margin: 0 }}>{t('reports')}</h2>
-      <div className="grid g2" style={{ alignItems: 'start' }}>{d.reports.map((r) => <Report key={r.key} r={r} />)}</div>
+      <div className="grid g2" style={{ alignItems: 'start' }}>{d.reports.map((r) => <ReportCard key={r.key} r={r} />)}</div>
     </>
   );
 }

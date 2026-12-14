@@ -25,7 +25,7 @@ export default function EntityList() {
   const goNext = () => { if (meta?.nextCursor) setCursors((c) => { const n = c.slice(0, page - 1); n[page - 1] = meta.nextCursor!; return n; }); setPage(page + 1); };
   return (
     <>
-      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{app.label(def)}</h1><div className="row">{def.canExport && <a className="btn" href={`/api/v1/tenant/p/${entity}/export.csv?${new URLSearchParams([...(dq ? [['q', dq]] : []), ...Object.entries(filters).filter(([, v]) => v)]).toString()}`} download>{locale === 'ar' ? 'تصدير CSV' : 'Export CSV'}</a>}{def.canCreate && <Link className="btn primary" href={`/app/e/${entity}/new`}>{t('create')}</Link>}</div></div>
+      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{app.label(def)}</h1><div className="row">{def.canExport && (['xlsx', 'csv'] as const).map((fmt) => <a key={fmt} className="btn" href={`/api/v1/tenant/p/${entity}/export.${fmt}?${new URLSearchParams([...(dq ? [['q', dq]] : []), ...Object.entries(filters).filter(([, v]) => v), ['lang', locale]]).toString()}`} download>{fmt === 'xlsx' ? (locale === 'ar' ? '📊 تصدير Excel' : '📊 Export Excel') : 'CSV'}</a>)}{def.canCreate && <Link className="btn primary" href={`/app/e/${entity}/new`}>{t('create')}</Link>}</div></div>
       <div className="row">
         <input type="search" className="grow" style={{ maxWidth: 360 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} aria-label={t('search')} />
         {def.filterable.filter((k) => ['enum', 'bool', 'ref'].includes(def.fields[k]?.type)).map((k) => { const f = def.fields[k]; return (

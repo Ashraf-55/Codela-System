@@ -18,6 +18,8 @@ export const TEMPLATES: Record<string, (p: P) => Message> = {
   subscription_notice: (p) => ({ to: '', subject: 'Subscription / الاشتراك', body: bi(`${s(p.messageAr)}`, `${s(p.messageEn)}`) }),
   payment_confirmation: (p) => ({ to: '', subject: `Payment received ${s(p.invoice)} / تم استلام الدفع`, body: bi(`تم استلام دفعتك للفاتورة ${s(p.invoice)} بمبلغ ${s(p.amount)} ${s(p.currency)}. شكرًا لك.`, `We received your payment for invoice ${s(p.invoice)}: ${s(p.amount)} ${s(p.currency)}. Thank you.`) }),
   // optional `title` names the record ("Ramadan ad (CN-0002)"); a status with a known label is shown in words in each language
+  task_overdue: (p) => ({ to: '', subject: `مهمة متأخرة ${s(p.code)} / Overdue task ${s(p.code)}`, body: bi(`المهمة «${s(p.title)}» (${s(p.code)})${p.project ? ` في مشروع ${s(p.project)}` : ''} كان موعدها ${s(p.due)} ولم تنتهِ بعد.`, `The task "${s(p.title)}" (${s(p.code)})${p.project ? ` on ${s(p.project)}` : ''} was due on ${s(p.due)} and is not done yet.`) }),
+  deadline_soon: (p) => ({ to: '', subject: `اقترب تسليم ${s(p.code)} / ${s(p.code)} is due soon`, body: bi(`موعد تسليم المشروع «${s(p.title)}» (${s(p.code)}) هو ${s(p.due)}.`, `The project "${s(p.title)}" (${s(p.code)}) is due on ${s(p.due)}.`) }),
   status_update: (p) => { const what = p.title ? `${s(p.title)} (${s(p.code)})` : s(p.code);
     return { to: '', subject: `${what} — ${st(p.status, 0)} / ${st(p.status, 1)}`, body: bi(`تم تحديث حالة ${what} إلى: ${st(p.status, 0)}.`, `Status of ${what} is now: ${st(p.status, 1)}.`) }; },
   verify_email: (p) => ({ to: '', subject: 'Verify your e-mail / تأكيد البريد', body: bi(`لتأكيد بريدك افتح الرابط (صالح 24 ساعة): ${s(p.link)}`, `Confirm your e-mail with this link (valid 24 hours): ${s(p.link)}`) }),
@@ -40,6 +42,8 @@ export const TEMPLATE_VARS: Record<string, { vars: string[]; required?: string[]
   subscription_notice: { vars: ['messageEn', 'messageAr'] },
   payment_confirmation: { vars: ['invoice', 'amount', 'currency'] },
   status_update: { vars: ['code', 'status', 'title'] },
+  task_overdue: { vars: ['code', 'title', 'due', 'project'] },
+  deadline_soon: { vars: ['code', 'title', 'due'] },
   verify_email: { vars: ['link'], required: ['link'] },
   password_reset: { vars: ['link'], required: ['link'] },
 };
