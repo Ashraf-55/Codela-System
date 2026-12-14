@@ -15,6 +15,7 @@ import { TEMPLATES } from './templates';
 import { avatarFile, removeAvatar, saveAvatar } from './avatars';
 import { learningPortalRoutes } from './portal-learning';
 import { returnsPortalRoutes } from './portal-returns';
+import { businessPortalRoutes } from './portal-business';
 import { MAX_UPLOAD_BYTES } from './file-validation';
 import { absPath, send } from './uploads';
 
@@ -31,6 +32,7 @@ export const PORTAL_MAP: Record<string, { person: string; children: { entity: st
   learning: { person: 'student', children: [
     { entity: 'enrollment', ref: 'studentId', fields: ['courseId', 'status', 'accessUntil', 'price', 'paidAmount', 'paymentStatus', 'progressPct', 'enrolledAt'] },
     { entity: 'certificate', ref: 'studentId', fields: ['enrollmentId', 'courseId', 'verifyCode', 'issuedAt'] } ] },
+  business: { person: 'customer', children: [] }, // projects, approvals, contracts and messages come from /portal/business (portal-business.ts)
 };
 
 /** Templates a customer may see in their notification list (no verification / reset links, no business-internal notices). */
@@ -41,6 +43,7 @@ const PAYMENT_MAP: Record<string, { entity: string; ref: string; total: string; 
   booking: { entity: 'appointment', ref: 'customerId', total: 'price', paid: 'paidAmount', status: 'status', skip: { field: 'status', values: ['cancelled'] } },
   ecommerce: { entity: 'order', ref: 'customerId', total: 'total', status: 'paymentStatus', skip: { field: 'status', values: ['cancelled'] } },
   learning: { entity: 'enrollment', ref: 'studentId', total: 'price', paid: 'paidAmount', status: 'paymentStatus' },
+  business: { entity: 'invoice', ref: 'customerId', total: 'total', paid: 'paidAmount', status: 'status', skip: { field: 'status', values: ['draft', 'cancelled'] } },
 };
 
 const strongPw = password;
@@ -203,6 +206,9 @@ export function portalRouter(db: Db, o: PortalOpts) {
 
   // ---- e-commerce returns: the customer asks to return lines of their own delivered orders (see portal-returns.ts) ----
   returnsPortalRoutes(r, db, { auth, who: (req) => { const p = P(req); return { tenantId: p.tenantId, email: db.select({ e: portalAccounts.email }).from(portalAccounts).where(eq(portalAccounts.id, p.accountId)).get()!.e }; } });
+
+  // ---- business clients: projects, approvals, contracts, quotations and messages (see portal-business.ts) ----
+  businessPortalRoutes(r, db, { auth, who: (req) => { const p = P(req); return { tenantId: p.tenantId, email: db.select({ e: portalAccounts.email }).from(portalAccounts).where(eq(portalAccounts.id, p.accountId)).get()!.e }; } });
 
   // ---- notifications: the customer-facing messages this business sent to the account's e-mail ----
   // Whitelist: verification / reset links are never listed. Status is honest: only `sent` means a provider accepted the message.

@@ -60,12 +60,13 @@ export const PRODUCT_GROUPS: Record<string, Record<string, { order: number; icon
   },
 };
 const BUSINESS_GROUP_OF: Record<string, string> = {
-  customer: 'sales', lead: 'sales', deal: 'sales', quotation: 'sales', invoice: 'sales', payment: 'sales', inquiry: 'sales',
-  project: 'projects', projectStage: 'projects', projectMember: 'projects', projectCost: 'projects', deliverable: 'projects', task: 'projects', service: 'projects', portfolioItem: 'projects',
+  customer: 'sales', lead: 'sales', deal: 'sales', quotation: 'sales', contract: 'sales', invoice: 'sales', payment: 'sales', inquiry: 'sales', clientMessage: 'sales',
+  project: 'projects', projectStage: 'projects', projectMember: 'projects', projectCost: 'projects', deliverable: 'projects', task: 'projects', service: 'projects', servicePackage: 'projects', industry: 'projects', portfolioItem: 'projects',
+  contentPlan: 'production', contentItem: 'production', campaign: 'production', socialAccount: 'production', shootRequest: 'production',
   expense: 'finance', ledgerEntry: 'finance', cashAccount: 'finance', supplierPayment: 'finance', ledgerAccount: 'finance', journalEntry: 'finance',
   product: 'stock', supplier: 'stock', warehouse: 'stock', purchaseOrder: 'stock', stockMovement: 'stock', transfer: 'stock',
   employee: 'people', attendance: 'people', job: 'people', jobApplication: 'people',
-  teamMember: 'admin', industry: 'admin',
+  teamMember: 'admin',
 };
 export const groupsFor = (product: string): Record<string, { order: number; icon: string; ar: string; en: string }> => PRODUCT_GROUPS[product] ?? GROUPS;
 export function groupOf(product: string, entity: string): string | undefined {

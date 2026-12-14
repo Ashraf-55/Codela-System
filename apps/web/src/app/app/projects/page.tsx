@@ -13,8 +13,8 @@ export default function Projects() {
   const app = useApp(); const t = (ar: string, en: string) => (app.locale === 'ar' ? ar : en); const [id, setId] = useState('');
   const list = useAsync<List>(() => api<Rec[]>('/tenant/p/project?pageSize=100&sort=createdAt&dir=desc'), []);
   const det = useAsync<{ budget: List; expenses: List; claims: List; contracts: List; tasks: List }>(async () => id ? ({
-    budget: await safe(api<Rec[]>(`/tenant/p/budgetLine?projectId=${id}&pageSize=100`)), expenses: await safe(api<Rec[]>(`/tenant/p/expense?projectId=${id}&pageSize=200`)),
-    claims: await safe(api<Rec[]>(`/tenant/p/progressClaim?projectId=${id}&pageSize=100`)), contracts: await safe(api<Rec[]>(`/tenant/p/contract?projectId=${id}&pageSize=20`)), tasks: await safe(api<Rec[]>(`/tenant/p/task?projectId=${id}&pageSize=200`)) }) : ({ budget: { data: [] }, expenses: { data: [] }, claims: { data: [] }, contracts: { data: [] }, tasks: { data: [] } }), [id]);
+    budget: await safe(api<Rec[]>(`/tenant/p/budgetLine?projectId=${id}&pageSize=100`)), expenses: await safe(api<Rec[]>(`/tenant/p/expense?projectId=${id}&pageSize=100`)),
+    claims: await safe(api<Rec[]>(`/tenant/p/progressClaim?projectId=${id}&pageSize=100`)), contracts: await safe(api<Rec[]>(`/tenant/p/contract?projectId=${id}&pageSize=20`)), tasks: await safe(api<Rec[]>(`/tenant/p/task?projectId=${id}&pageSize=100`)) }) : ({ budget: { data: [] }, expenses: { data: [] }, claims: { data: [] }, contracts: { data: [] }, tasks: { data: [] } }), [id]);
   if (list.error) return <ErrorBox error={list.error} retry={list.reload} />; if (!list.data) return <Loading />;
   const p = list.data.data.find((x) => x.id === id); const d = det.data;
   const byCat = (rows: Rec[]) => Object.fromEntries(CATS.map((c) => [c, rows.filter((r) => r.data.category === c).reduce((a, r) => a + Number(r.data.amount ?? 0), 0)]));

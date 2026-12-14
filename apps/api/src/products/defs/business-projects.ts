@@ -1,4 +1,5 @@
 import type { EntityDef, HookCtx } from '../framework';
+import { tellClient } from './business-studio';
 
 /* Phase 7, step 2 (plan 7.7): projects, stages, team, costs and deliverables, with tasks tied to them. Additions only:
    existing tasks keep working without a project. */
@@ -45,13 +46,14 @@ export const projectCost: EntityDef = { key: 'projectCost', module: 'projectCost
 
 /** Something handed to the client. It is approved or rejected once; later the client does that from the portal. */
 export const deliverable: EntityDef = { key: 'deliverable', module: 'deliverables', labelEn: 'Deliverable', labelAr: 'تسليم', titleField: 'title', subtitleField: 'status', searchFields: ['title'], filterable: ['projectId', 'status'], noDelete: true, immutableWhen: { field: 'status', values: ['approved'] },
-  fields: { projectId: { type: 'ref', entity: 'project', required: true }, stageId: { type: 'ref', entity: 'projectStage' }, title: { type: 'string', required: true }, fileUrl: { type: 'url' }, status: { type: 'enum', values: ['draft', 'submitted', 'approved', 'rejected'], default: 'draft' }, note: { type: 'string', max: 300 }, decidedAt: { type: 'datetime', readonly: true } },
+  fields: { projectId: { type: 'ref', entity: 'project', required: true }, stageId: { type: 'ref', entity: 'projectStage' }, title: { type: 'string', required: true }, fileUrl: { type: 'url' }, status: { type: 'enum', values: ['draft', 'submitted', 'approved', 'rejected'], default: 'draft' }, note: { type: 'string', max: 300 }, clientNote: { type: 'text', max: 2000 }, decidedAt: { type: 'datetime', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
     if (data.stageId && ctx.get(String(data.stageId))?.data.projectId !== data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'The stage belongs to another project');
     if (action === 'create') return { ...data, status: data.status === 'submitted' ? 'submitted' : 'draft' };
     const e = existing!.data; const to = String(data.status ?? e.status); if (to === e.status) return { ...e, ...data, decidedAt: e.decidedAt };
     const ok: Record<string, string[]> = { draft: ['submitted'], submitted: ['approved', 'rejected', 'draft'], rejected: ['submitted', 'draft'] }; if (!(ok[String(e.status)] ?? []).includes(to)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change deliverable from ${e.status} to ${to}`);
     return { ...e, ...data, status: to, decidedAt: ['approved', 'rejected'].includes(to) ? ctx.now.toISOString() : null };
-  } };
+  },
+  afterSave: (ctx, { record, previous }) => { if (record.data.status === 'submitted' && previous?.data.status !== 'submitted') tellClient(ctx, ctx.get(String(record.data.projectId))?.data.customerId, record, 'submitted'); } }; // the client sees it in the portal and gets an e-mail
 
 export const BUSINESS_PROJECT_ENTITIES: EntityDef[] = [project, projectStage, projectMember, projectCost, deliverable];

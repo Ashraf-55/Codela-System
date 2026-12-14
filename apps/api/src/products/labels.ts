@@ -34,6 +34,13 @@ export const FIELD_LABELS: Record<string, Bi> = {
   // phase 7, step 2 (projects)
   decidedAt: ['تاريخ القرار', 'Decided at'], fileUrl: ['رابط الملف', 'File link'], doneCount: ['المهام المنجزة', 'Tasks done'], managerId: ['مدير المشروع', 'Project manager'], progress: ['نسبة الإنجاز %', 'Progress %'], spent: ['المصروف الفعلي', 'Spent'], taskCount: ['عدد المهام', 'Tasks'], estimateHours: ['الساعات المقدّرة', 'Estimated hours'],
   invoiced: ['المفوتر', 'Invoiced'], collected: ['المحصّل', 'Collected'],
+  // phase 7, step 5 (packages, contracts, production & marketing, client portal)
+  clientNote: ['ملاحظات العميل', 'Client notes'], billing: ['طريقة المحاسبة', 'Billing'], durationDays: ['المدة (أيام)', 'Duration (days)'], includes: ['ما تشمله الباقة', 'What is included'],
+  signedBy: ['وقّع باسم', 'Signed by'], signedAt: ['تاريخ التوقيع', 'Signed at'], industryId: ['القطاع', 'Industry'],
+  platform: ['المنصة', 'Platform'], followers: ['عدد المتابعين', 'Followers'], goal: ['الهدف', 'Goal'], itemCount: ['عدد المنشورات', 'Posts'], approvedCount: ['المعتمد', 'Approved'], publishedCount: ['المنشور', 'Published'],
+  format: ['الشكل', 'Format'], publishDate: ['تاريخ النشر', 'Publish date'], publishTime: ['وقت النشر', 'Publish time'], designerId: ['المسؤول عن التصميم', 'Designer'], photographerId: ['المصوّر', 'Photographer'],
+  editorId: ['المونتير', 'Video editor'], finalUrl: ['رابط النسخة النهائية', 'Final version link'], publishedAt: ['وقت النشر الفعلي', 'Published at'], objective: ['هدف الحملة', 'Objective'], impressions: ['مرات الظهور', 'Impressions'], clicks: ['النقرات', 'Clicks'],
+  leads: ['العملاء المحتملون', 'Leads'], conversions: ['التحويلات (مبيعات)', 'Conversions'], direction: ['الاتجاه', 'Direction'],
   ledgerCode: ['كود الحساب', 'Account code'], openingBalance: ['الرصيد الافتتاحي', 'Opening balance'], cashAccountId: ['الخزينة / الحساب البنكي', 'Till / bank account'],
   // medical
   hours: ['ساعات العمل', 'Working hours'], specialtyId: ['التخصص', 'Specialty'], consultationFee: ['سعر الكشف', 'Consultation fee'], image: ['الصورة', 'Image'], from: ['من', 'From'], to: ['إلى', 'To'], nationalId: ['الرقم القومي', 'National ID'],
@@ -216,9 +223,14 @@ export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
   dentalProcedure: { position: ['الترتيب', 'Order'], name: ['اسم الإجراء', 'Procedure'] },
   toothRecord: { note: ['ملاحظة', 'Note'] },
   insuranceClaim: { status: ['حالة المطالبة', 'Claim status'] },
+  contentItem: { planId: ['خطة المحتوى', 'Content plan'] }, contract: { terms: ['بنود العقد', 'Terms'] },
 };
 
 export const ENUM_LABELS: Record<string, Bi> = {
+  once: ['مرة واحدة', 'One-off'], new_message: ['رسالة جديدة', 'New message'], yearly: ['سنويًا', 'Yearly'], signed: ['موقّع', 'Signed'], facebook: ['فيسبوك', 'Facebook'], instagram: ['إنستجرام', 'Instagram'], tiktok: ['تيك توك', 'TikTok'], youtube: ['يوتيوب', 'YouTube'], linkedin: ['لينكدإن', 'LinkedIn'], x: ['إكس (تويتر)', 'X (Twitter)'],
+  snapchat: ['سناب شات', 'Snapchat'], google: ['جوجل', 'Google'], internal_review: ['مراجعة داخلية', 'Internal review'], client_review: ['بانتظار موافقة العميل', 'Waiting for the client'], post: ['منشور', 'Post'], carousel: ['ألبوم صور', 'Carousel'],
+  reel: ['ريلز', 'Reel'], story: ['ستوري', 'Story'], article: ['مقال', 'Article'], awareness: ['الوعي بالعلامة', 'Awareness'], traffic: ['زيارات', 'Traffic'], engagement: ['تفاعل', 'Engagement'], leads: ['عملاء محتملون', 'Leads'], sales: ['مبيعات', 'Sales'],
+  running: ['جارية', 'Running'], paused: ['متوقفة مؤقتًا', 'Paused'], photo: ['تصوير فوتوغرافي', 'Photo'], both: ['صور وفيديو', 'Photo & video'],
   freelancer: ['مستقل', 'Freelancer'], software: ['برمجيات واشتراكات', 'Software'], tools: ['أدوات ومعدات', 'Tools'], review: ['مراجعة', 'Review'],
   weekly: ['أسبوعيًا', 'Weekly'], daily: ['يوميًا', 'Daily'], monthly: ['شهريًا', 'Monthly'],
   easy: ['سهل', 'Easy'], medium: ['متوسط', 'Medium'], hard: ['صعب', 'Hard'], calculated: ['تم الحساب', 'Calculated'],

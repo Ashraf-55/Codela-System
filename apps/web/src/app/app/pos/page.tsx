@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { toMinor } from '@codela/shared';
-import { ApiError, api } from '@/lib/api';
+import { ApiError, api, listAll } from '@/lib/api';
 import { fmtMoney } from '@/lib/i18n';
 import { printSlip } from '@/lib/print';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
@@ -11,7 +11,7 @@ interface Line { key: string; itemId: string; name: string; unit: number; qty: n
 interface Size { name: string; price: number }
 interface Group { id: string; name: string; min: number; max: number; options: Extra[] }
 type OType = 'dine_in' | 'takeaway' | 'delivery';
-async function all(entity: string): Promise<Rec[]> { const out: Rec[] = []; for (let p = 1; p <= 10; p++) { const r = await api<Rec[]>(`/tenant/p/${entity}?page=${p}&pageSize=100`); out.push(...r.data); if (out.length >= (r.meta?.total ?? 0)) break; } return out; }
+const all = (entity: string) => listAll<Rec>(entity);
 
 /** Cashier point-of-sale: pick items (with extras), choose dine-in / takeaway / delivery, send to the kitchen, take payment. Prices, tax and totals are always computed by the server. */
 export default function Pos() {

@@ -16,8 +16,82 @@ const SAMPLES: Record<string, [string, object][]> = {
   medical: [['specialty', { name: 'باطنة' }], ['patient', { name: 'أحمد علي', phone: '01112223334', gender: 'male', birthDate: '1990-05-01' }], ['patient', { name: 'منى سعيد', phone: '01009998887', gender: 'female', birthDate: '1995-02-10' }],
     ['doctor', { name: 'د. هاني', consultationFee: 30000 }], ['noteTemplate', { name: 'باطنة (Internal medicine)', kind: 'internal', sections: [{ title: 'الشكوى' }, { title: 'الفحص الإكلينيكي' }, { title: 'الخطة والعلاج' }] }],
     ['appointmentType', { name: 'كشف جديد', color: '#1a9e8f', durationMin: 30, price: 30000 }], ['appointmentType', { name: 'متابعة', color: '#e0a800', durationMin: 15, price: 15000 }],
-    ['insuranceCompany', { name: 'مصر للتأمين (تجريبي)', coverageBp: 8000 }], ['service', { name: 'حشو (تجريبي)', price: 45000, durationMin: 45 }]],
-  realestate: [['propertyType', { name: 'شقة' }], ['location', { name: 'التجمع الخامس', city: 'القاهرة' }]],
+    ['insuranceCompany', { name: 'مصر للتأمين (تجريبي)', coverageBp: 8000 }], ['service', { name: 'حشو (تجريبي)', price: 45000, durationMin: 45 }],
+    ['specialty', { name: 'أسنان', description: 'حشو وتقويم وتجميل وزراعة أسنان' }], ['specialty', { name: 'أطفال', description: 'متابعة نمو وتطعيمات وكشف حديثي الولادة' }],
+    ['branch', { name: 'فرع مدينة نصر', address: 'شارع عباس العقاد، مدينة نصر', phone: '0222223333', hours: 'يوميًا 10 ص – 10 م' }],
+    ['doctor', { name: 'د. ريم مصطفى', specialtyId: '@specialty#1', consultationFee: 40000, bio: 'استشاري طب وتجميل الأسنان، خبرة 12 سنة' }], ['doctor', { name: 'د. كريم عادل', specialtyId: '@specialty#2', consultationFee: 35000, bio: 'أخصائي طب الأطفال وحديثي الولادة' }],
+    ['service', { name: 'تنظيف وتلميع الأسنان', price: 60000, durationMin: 40, specialtyId: '@specialty#1', description: 'جلسة تنظيف كاملة بالموجات فوق الصوتية' }], ['service', { name: 'كشف أطفال', price: 35000, durationMin: 20, specialtyId: '@specialty#2' }],
+    ['faq', { question: 'هل يمكن الحجز أونلاين؟', answer: 'نعم، احجز من الموقع وسيصلك تأكيد برسالة.', position: 1 }], ['faq', { question: 'هل تقبلون التأمين؟', answer: 'نتعامل مع شركات التأمين الكبرى، اسأل الاستقبال عن شركتك.', position: 2 }],
+    ['article', { title: '5 عادات يومية لأسنان أقوى', summary: 'نصائح بسيطة تحمي أسنانك من التسوس', body: 'نظّف أسنانك مرتين يوميًا، واستخدم الخيط، وقلّل السكريات، وزر طبيبك كل 6 شهور.', published: true }],
+    ['appointment', { patientId: '@patient#0', doctorId: '@doctor#0', date: '@d+1', startTime: '11:00' }], ['appointment', { patientId: '@patient#1', doctorId: '@doctor#1', date: '@d+1', startTime: '12:30' }]],
+  realestate: [['propertyType', { name: 'شقة' }], ['location', { name: 'التجمع الخامس', city: 'القاهرة' }], ['propertyType', { name: 'فيلا' }], ['location', { name: 'الشيخ زايد', city: 'الجيزة' }],
+    ['project', { name: 'كمبوند النخيل', locationId: '@location#0', developer: 'النخيل للتطوير', description: 'كمبوند متكامل بمساحات خضراء ونادي اجتماعي', status: 'under_construction' }],
+    ['broker', { name: 'محمود سامي', phone: '01012121212', email: 'broker@demo.local' }],
+    ['property', { title: 'شقة 165م بإطلالة على الحديقة', purpose: 'sale', typeId: '@propertyType#0', locationId: '@location#0', projectId: '@project#0', price: 450000000, area: 165, bedrooms: 3, bathrooms: 2, featured: true, description: 'تشطيب سوبر لوكس، قريبة من الخدمات' }],
+    ['property', { title: 'فيلا مستقلة بحمام سباحة', purpose: 'sale', typeId: '@propertyType#1', locationId: '@location#1', price: 1250000000, area: 420, bedrooms: 5, bathrooms: 4, featured: true, description: 'حديقة خاصة وحمام سباحة وجراج لسيارتين' }],
+    ['property', { title: 'شقة مفروشة للإيجار', purpose: 'rent', typeId: '@propertyType#0', locationId: '@location#1', price: 3500000, area: 120, bedrooms: 2, bathrooms: 2, description: 'مفروشة بالكامل، متاحة فورًا' }],
+    ['lead', { name: 'ياسمين فؤاد', phone: '01055566677' }]],
+  ecommerce: [['category', { name: 'ملابس' }], ['category', { name: 'إكسسوارات' }],
+    ['shippingMethod', { name: 'شحن عادي', fee: 5000, freeOver: 100000, etaDays: 3, active: true }], ['shippingMethod', { name: 'شحن سريع', fee: 9000, etaDays: 1, active: true }],
+    ['paymentMethod', { name: 'الدفع عند الاستلام', type: 'cod', active: true }],
+    ['product', { name: 'تيشيرت قطن مصري', categoryId: '@category#0', basePrice: 35000, compareAtPrice: 45000, featured: true, status: 'active', description: 'قطن 100% مريح لكل يوم' }],
+    ['product', { name: 'هودي شتوي', categoryId: '@category#0', basePrice: 85000, featured: true, status: 'active', description: 'خامة ثقيلة وبطانة دافئة' }],
+    ['product', { name: 'شنطة جلد يدوية', categoryId: '@category#1', basePrice: 120000, status: 'active', description: 'جلد طبيعي وخياطة يدوية' }],
+    ['product', { name: 'ساعة كلاسيك', categoryId: '@category#1', basePrice: 95000, compareAtPrice: 110000, status: 'active' }],
+    ['variant', { productId: '@product#0', sku: 'TS-M', stock: 25 }], ['variant', { productId: '@product#1', sku: 'HD-L', stock: 12 }], ['variant', { productId: '@product#2', sku: 'BG-1', stock: 8 }], ['variant', { productId: '@product#3', sku: 'WT-1', stock: 5 }],
+    ['policy', { title: 'سياسة الاستبدال والاسترجاع', kind: 'returns', body: 'يمكنك الاستبدال أو الاسترجاع خلال 14 يومًا من الاستلام.', active: true }],
+    ['customer', { name: 'نورهان أحمد', phone: '01033344455' }]],
+  restaurant: [['menuCategory', { name: 'المشويات', sortOrder: 1, active: true }], ['menuCategory', { name: 'المشروبات', sortOrder: 2, active: true }],
+    ['menuItem', { name: 'مشكل مشويات', categoryId: '@menuCategory#0', price: 32000, description: 'كفتة وطرب وشيش طاووق مع أرز وسلطات', prepTimeMin: 25, available: true }],
+    ['menuItem', { name: 'نص فرخة مشوية', categoryId: '@menuCategory#0', price: 18000, description: 'متبلة بخلطة البيت', prepTimeMin: 20, available: true }],
+    ['menuItem', { name: 'عصير مانجو فريش', categoryId: '@menuCategory#1', price: 4500, available: true }], ['menuItem', { name: 'ليمون نعناع', categoryId: '@menuCategory#1', price: 3500, available: true }],
+    ['branch', { name: 'فرع المعادي', address: 'شارع 9، المعادي', phone: '0225556666', hours: 'يوميًا 12 ظ – 2 ص' }],
+    ['restaurantTable', { number: 'T1', seats: 4 }], ['restaurantTable', { number: 'T2', seats: 2 }], ['restaurantTable', { number: 'T3', seats: 6 }],
+    ['promotion', { title: 'خصم 20% على الطلبات الأونلاين', description: 'كل يوم خميس', validUntil: '@d+30', active: true }],
+    ['reservation', { name: 'عمر خالد', phone: '01077788899', date: '@d+1', time: '20:00', partySize: 4 }]],
+  automotive: [['service', { name: 'تغيير زيت وفلتر', price: 60000, durationMin: 30, description: 'زيت أصلي وفحص 20 نقطة', active: true }], ['service', { name: 'صيانة فرامل', price: 90000, durationMin: 60, active: true }], ['service', { name: 'ضبط زوايا', price: 40000, durationMin: 45, active: true }],
+    ['branch', { name: 'فرع الهرم', address: 'شارع الهرم الرئيسي', phone: '0233334444', hours: 'السبت – الخميس 9 ص – 9 م', active: true }],
+    ['supportedMake', { make: 'تويوتا', active: true }], ['supportedMake', { make: 'هيونداي', active: true }], ['carModel', { makeId: '@supportedMake#0', name: 'كورولا', yearFrom: 2015, yearTo: 2025, active: true }],
+    ['sparePart', { sku: 'OF-100', name: 'فلتر زيت', brand: 'دنسو', price: 15000, active: true }], ['sparePart', { sku: 'BP-200', name: 'تيل فرامل أمامي', brand: 'بوش', price: 65000, active: true }],
+    ['technician', { name: 'م. سيد' }], ['customer', { name: 'طارق حسن', phone: '01066677788' }], ['vehicle', { customerId: '@customer#0', plate: 'أ ب ج 1234', make: 'تويوتا', model: 'كورولا', year: 2019 }],
+    ['appointment', { vehicleId: '@vehicle#0', date: '@d+2', startTime: '10:00' }], ['workOrder', { vehicleId: '@vehicle#0', complaint: 'صوت في الفرامل عند التوقف' }]],
+  learning: [['category', { name: 'برمجة' }], ['category', { name: 'لغات' }],
+    ['instructor', { name: 'م. أحمد شوقي', bio: 'مطوّر ويب بخبرة 10 سنوات', active: true }], ['instructor', { name: 'أ. سلمى نبيل', bio: 'مدرّبة لغة إنجليزية معتمدة', active: true }],
+    ['course', { title: 'أساسيات تطوير الويب', categoryId: '@category#0', instructorId: '@instructor#0', price: 150000, level: 'beginner', durationHours: 24, description: 'HTML وCSS وJavaScript من الصفر حتى أول موقع', status: 'published' }],
+    ['course', { title: 'React للمحترفين', categoryId: '@category#0', instructorId: '@instructor#0', price: 250000, level: 'advanced', durationHours: 30, status: 'published' }],
+    ['course', { title: 'إنجليزي محادثة', categoryId: '@category#1', instructorId: '@instructor#1', price: 90000, level: 'beginner', durationHours: 16, status: 'published' }],
+    ['lesson', { courseId: '@course#0', position: 1, title: 'مقدمة: كيف يعمل الويب' }], ['lesson', { courseId: '@course#1', position: 1, title: 'Hooks بعمق' }], ['lesson', { courseId: '@course#2', position: 1, title: 'التعارف وتقديم النفس' }],
+    ['course@0', { status: 'published' }], ['course@1', { status: 'published' }], ['course@2', { status: 'published' }],
+    ['faq', { question: 'هل أحصل على شهادة؟', answer: 'نعم، شهادة إتمام بعد اجتياز الاختبار النهائي.', position: 1, active: true }],
+    ['student', { name: 'يوسف محمد', email: 'student@demo.local' }], ['enrollment', { studentId: '@student#0', courseId: '@course#0' }]],
+  construction: [['client', { name: 'شركة الأمل للاستثمار', phone: '01022233344' }],
+    ['project', { name: 'برج سكني – التجمع', clientId: '@client#0', location: 'القاهرة الجديدة', description: '12 طابقًا بتشطيب كامل' }],
+    ['service', { name: 'تصميم معماري', description: 'تصميمات ثلاثية الأبعاد ورسومات تنفيذية', position: 1, active: true }], ['service', { name: 'تنفيذ وتشطيب', description: 'من الأساسات حتى التسليم', position: 2, active: true }], ['service', { name: 'إدارة مشروعات', description: 'جدولة ومتابعة وتقارير أسبوعية', position: 3, active: true }],
+    ['teamMember', { name: 'م. خالد فاروق', title: 'المدير الفني', position: 1, active: true }], ['teamMember', { name: 'م. دينا عمرو', title: 'مهندسة تصميم', position: 2, active: true }],
+    ['project', { name: 'فيلا سكنية – الشيخ زايد', clientId: '@client#0', location: 'الشيخ زايد', description: 'تصميم وتنفيذ فيلا 3 أدوار مع لاندسكيب', showInPortfolio: true }],
+    ['project@1', { status: 'active' }], ['project@1', { status: 'completed' }], ['worker', { name: 'عم رجب', dailyRate: 40000 }], ['milestone', { projectId: '@project#0', title: 'صب الأساسات' }], ['task', { projectId: '@project#0', title: 'استلام حديد التسليح' }]],
+  booking: [['branch', { name: 'فرع الزمالك', address: 'شارع 26 يوليو، الزمالك', phone: '0227778888', hours: 'يوميًا 11 ص – 11 م', active: true }],
+    ['serviceCategory', { name: 'شعر' }], ['serviceCategory', { name: 'بشرة' }],
+    ['service', { name: 'قص وتصفيف', categoryId: '@serviceCategory#0', durationMin: 45, price: 25000, description: 'قص احترافي مع استشوار', active: true }], ['service', { name: 'تنظيف بشرة عميق', categoryId: '@serviceCategory#1', durationMin: 60, price: 45000, active: true }],
+    ['staff', { name: 'مي حسام', title: 'خبيرة تصفيف', branchId: '@branch#0', active: true, skills: [{ serviceId: '@service#0' }] }], ['staff', { name: 'هبة رامي', title: 'أخصائية بشرة', branchId: '@branch#0', active: true, skills: [{ serviceId: '@service#1' }] }],
+    ...[0, 1, 2, 3, 4, 5, 6].flatMap((weekday) => [0, 1].map((i): [string, object] => ['schedule', { staffId: `@staff#${i}`, weekday, from: '11:00', to: '22:00' }])),
+    ['servicePackage', { name: 'باقة 5 جلسات بشرة', serviceId: '@service#1', sessions: 5, price: 180000, validDays: 90, active: true }],
+    ['customer', { name: 'سارة يحيى', phone: '01044455566' }],
+    ['appointment', { customerId: '@customer#0', serviceId: '@service#0', staffId: '@staff#0', date: '@d+1', startTime: '13:00' }]],
+  fleet: [['branch', { name: 'فرع العبور', address: 'المنطقة الصناعية، العبور', phone: '0244445555', active: true }],
+    ['area', { name: 'القاهرة', governorate: 'القاهرة', estimatedDays: 1, active: true }], ['area', { name: 'الإسكندرية', governorate: 'الإسكندرية', estimatedDays: 2, active: true }],
+    ['shippingFeeRule', { name: 'عادي', serviceType: 'standard', baseFee: 4500, perKgFee: 500, includedKg: 2, active: true }], ['shippingFeeRule', { name: 'سريع', serviceType: 'express', baseFee: 7500, perKgFee: 800, includedKg: 2, active: true }],
+    ['customer', { name: 'متجر لمسة', phone: '01088899900' }], ['driver', { name: 'حسن المندوب', phone: '01099988877' }], ['fleetVehicle', { plate: 'س ص ع 555', type: 'van', capacityKg: 800 }],
+    ['shipment', { senderId: '@customer#0', recipientName: 'منة الله', recipientPhone: '01011122233', recipientAddress: '15 شارع النصر', recipientCity: 'القاهرة', serviceType: 'standard', weightGrams: 1500 }]],
+};
+// a sample value '@entity#n' is the id of the n-th sample row of that entity made above it; '@d+n' is the date n days from today;
+// an entry named 'entity@n' updates (PATCH) that row instead of creating one, e.g. publishing a course once it has a lesson
+const sampleValue = (v: unknown, made: Record<string, string[]>): unknown => {
+  if (Array.isArray(v)) return v.map((x) => sampleValue(x, made));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sampleValue(x, made)]));
+  if (typeof v !== 'string' || !v.startsWith('@')) return v;
+  const d = /^@d\+(\d+)$/.exec(v); if (d) return new Date(Date.now() + Number(d[1]) * 86_400_000).toISOString().slice(0, 10);
+  const [entity, n] = v.slice(1).split('#'); return made[entity]?.[Number(n)] ?? v;
 };
 
 async function main() {
@@ -28,11 +102,17 @@ async function main() {
     const slug = `demo-${p}`; const agent = request.agent(app);
     const r = await agent.post('/api/v1/auth/register-business').send({ businessName: NAMES[p], slug, productSlug: p, name: 'مدير تجريبي', email: `${slug}@demo.local`, password: PASSWORD });
     if (r.status !== 201) { rows.push(`${p}: skipped (${r.status} ${r.body?.error?.message ?? ''})`); continue; }
-    const csrf = r.body.data.csrfToken as string; let ok = 0, bad = 0;
-    for (const [entity, body] of SAMPLES[p] ?? []) { const c = await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body); if (c.status === 201) ok++; else { bad++; console.error(`[seed:demo] ${p}.${entity} failed: ${c.status} ${c.body?.error?.message}`); } }
+    const csrf = r.body.data.csrfToken as string; let ok = 0, bad = 0; const made: Record<string, string[]> = {};
+    for (const [entity, raw] of SAMPLES[p] ?? []) {
+      const body = sampleValue(raw, made) as object; const [key, n] = entity.split('@');
+      const c = n === undefined ? await agent.post(`/api/v1/tenant/p/${key}`).set('x-csrf-token', csrf).send(body) : await agent.patch(`/api/v1/tenant/p/${key}/${made[key]?.[Number(n)]}`).set('x-csrf-token', csrf).send(body);
+      if (c.status === 201 || (n !== undefined && c.status === 200)) { ok++; if (n === undefined) (made[key] ??= []).push(c.body.data.id); } else { bad++; console.error(`[seed:demo] ${p}.${entity} failed: ${c.status} ${c.body?.error?.message}`); } }
+    // publish the starter website (same endpoints the site builder uses) so the demo site and its portal open in the browser
+    await agent.get('/api/v1/tenant/site'); const pub = await agent.post('/api/v1/tenant/site/publish').set('x-csrf-token', csrf);
+    if (pub.status !== 200) console.error(`[seed:demo] ${p} site publish failed: ${pub.status}`);
     if (p === 'business') { // a project with stages, tasks, cost and a deliverable, and an employee login that sees only their own tasks
       const mk = async (entity: string, body: object) => (await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body)).body.data?.id as string;
-      const cust = await mk('customer', { name: 'شركة النور (تجريبي)', phone: '01012345678' }); const mona = await mk('employee', { name: 'منى (مدير المشروع)', email: 'mona@demo.local' }); const emp = await mk('employee', { name: 'موظف تجريبي', email: 'emp@demo.local' });
+      const cust = await mk('customer', { name: 'شركة النور (تجريبي)', phone: '01012345678', email: 'client@demo.local', company: 'شركة النور للتجارة' }); const mona = await mk('employee', { name: 'منى (مدير المشروع)', email: 'mona@demo.local' }); const emp = await mk('employee', { name: 'موظف تجريبي', email: 'emp@demo.local' });
       await agent.post('/api/v1/tenant/employees').set('x-csrf-token', csrf).send({ name: 'موظف تجريبي', email: 'emp@demo.local', password: PASSWORD, role: 'employee' });
       const pj = await mk('project', { name: 'موقع شركة النور', customerId: cust, managerId: mona, status: 'active', budget: 5000000, startDate: new Date().toISOString().slice(0, 10) });
       const d1 = await mk('projectStage', { projectId: pj, name: 'التصميم', position: 1, status: 'doing' }); const d2 = await mk('projectStage', { projectId: pj, name: 'البرمجة', position: 2 });
@@ -44,7 +124,29 @@ async function main() {
       await mk('expense', { category: 'rent', amount: 300000, date: new Date().toISOString().slice(0, 10), cashAccountId: till, vendor: 'إيجار المكتب' });
       const inv = await mk('invoice', { customerId: cust, projectId: pj, taxBp: 1400, lines: [{ description: 'دفعة مقدمة — تصميم الموقع', unitPrice: 2000000, qty: 1 }] });
       await agent.patch(`/api/v1/tenant/p/invoice/${inv}`).set('x-csrf-token', csrf).send({ status: 'issued' }); await mk('payment', { invoiceId: inv, amount: 1000000, method: 'transfer' });
-      rows.push('business: demo project + employee login emp@demo.local');
+      // step 5: services and packages, a contract waiting for the client's signature, a content plan across every state, campaigns, shoots, messages, and the client's portal login
+      const ind = await mk('industry', { name: 'التجزئة والمطاعم' }); const svc = await mk('service', { name: 'إدارة السوشيال ميديا', description: 'خطة محتوى شهرية وتصميم ونشر وتقارير', industryId: ind }); await mk('service', { name: 'تصميم المواقع', description: 'مواقع سريعة متجاوبة بالعربي والإنجليزي' }); await mk('service', { name: 'التصوير والمونتاج', description: 'تصوير منتجات وفيديوهات قصيرة', industryId: ind });
+      await mk('servicePackage', { name: 'باقة البداية', serviceId: svc, price: 450000, billing: 'monthly', includes: '8 منشورات شهريًا\nتصميم احترافي\nتقرير أداء شهري' });
+      const pkg = await mk('servicePackage', { name: 'باقة النمو', serviceId: svc, price: 900000, billing: 'monthly', featured: true, includes: '16 منشورًا و4 ريلز\nإدارة الإعلانات الممولة\nتصوير شهري\nتقرير أسبوعي' });
+      await mk('servicePackage', { name: 'باقة الشركات', serviceId: svc, price: 1800000, billing: 'monthly', includes: 'محتوى يومي\nفريق مخصص\nحملات متعددة المنصات\nاجتماع أسبوعي' });
+      const ct = await mk('contract', { customerId: cust, projectId: pj, packageId: pkg, startDate: day(0), endDate: day(180), terms: '1. مدة العقد ستة أشهر.\n2. يحق للعميل تعديلين على كل تصميم.\n3. تُدفع القيمة الشهرية مقدمًا.' });
+      await agent.patch(`/api/v1/tenant/p/contract/${ct}`).set('x-csrf-token', csrf).send({ status: 'sent' });
+      const des = await mk('employee', { name: 'سارة (مصممة)', email: 'sara@demo.local' }); await agent.post('/api/v1/tenant/employees').set('x-csrf-token', csrf).send({ name: 'سارة (مصممة)', email: 'sara@demo.local', password: PASSWORD, role: 'employee' }); // a login that sees only her own content await mk('socialAccount', { customerId: cust, platform: 'instagram', handle: '@alnoor', url: 'https://instagram.com/alnoor', followers: 12400 }); await mk('socialAccount', { customerId: cust, platform: 'facebook', handle: 'AlNoor', followers: 38000 });
+      const plan = await mk('contentPlan', { customerId: cust, projectId: pj, title: 'خطة هذا الشهر', startDate: day(-10), endDate: day(20), status: 'active', goal: 'زيادة الطلبات من إنستجرام' });
+      const flow = ['in_progress', 'internal_review', 'client_review', 'approved', 'published'];
+      const posts: [string, string, string, number, number][] = [['عرض الافتتاح', 'instagram', 'reel', -6, 5], ['صور المنتجات الجديدة', 'facebook', 'carousel', -2, 4], ['تصميم إعلان رمضان', 'instagram', 'post', 2, 3], ['فيديو آراء العملاء', 'tiktok', 'video', 4, 2], ['نصائح الأسبوع', 'facebook', 'post', 7, 1], ['ستوري المسابقة', 'instagram', 'story', 9, 0], ['مقال المدونة', 'website', 'article', 12, 0]];
+      for (const [title, platform, format, d, steps] of posts) { const id = await mk('contentItem', { planId: plan, title, platform, format, publishDate: day(d), publishTime: '19:00', designerId: des, caption: `${title} — اكتشف عروضنا الآن`, finalUrl: 'https://images.unsplash.com/photo-1557804506-669a67965ba0' });
+        for (const st of flow.slice(0, steps)) await agent.patch(`/api/v1/tenant/p/contentItem/${id}`).set('x-csrf-token', csrf).send({ status: st }); }
+      await mk('campaign', { name: 'حملة الافتتاح', customerId: cust, platform: 'facebook', objective: 'leads', budget: 1500000, spent: 980000, startDate: day(-12), endDate: day(18), status: 'running', impressions: 184000, clicks: 5200, leads: 214, conversions: 37 });
+      await mk('campaign', { name: 'زيارات الموقع', customerId: cust, platform: 'google', objective: 'traffic', budget: 600000, spent: 570000, startDate: day(-20), status: 'running', impressions: 61000, clicks: 3900, leads: 41 });
+      await mk('campaign', { name: 'إطلاق المنتج الجديد', customerId: cust, platform: 'tiktok', objective: 'awareness', budget: 800000, startDate: day(10), status: 'planned' });
+      await mk('shootRequest', { title: 'تصوير منتجات المجموعة الجديدة', customerId: cust, projectId: pj, kind: 'photo', date: day(3), time: '11:00', location: 'فرع المعادي', photographerId: emp, status: 'scheduled' });
+      await mk('shootRequest', { title: 'فيديو تعريفي بالشركة', customerId: cust, kind: 'video', date: day(8), time: '14:00', location: 'المقر الرئيسي' });
+      await mk('clientMessage', { customerId: cust, projectId: pj, body: 'أهلًا بكم، تم رفع مسودة التصميم للمراجعة.' });
+      const portal = request.agent(app); const ph = `${slug}.${process.env.ROOT_DOMAIN ?? 'localhost'}`;
+      const pr = await portal.post('/api/v1/public/portal/register').set('Host', ph).send({ name: 'عميل شركة النور', email: 'client@demo.local', password: PASSWORD, locale: 'ar' });
+      if (pr.status === 201) await portal.post('/api/v1/public/portal/business/messages').set('Host', ph).set('x-csrf-token', pr.body.data.csrfToken).send({ body: 'ممتاز، متى نتوقع النسخة النهائية؟', projectId: pj });
+      rows.push(`business: demo project + employee logins emp@demo.local, sara@demo.local + client portal client@demo.local (${pr.status === 201 ? 'created' : 'not created: ' + pr.status})`);
     }
     rows.push(`${p}: created ${slug} (${ok} sample records${bad ? `, ${bad} failed` : ''})`);
   }

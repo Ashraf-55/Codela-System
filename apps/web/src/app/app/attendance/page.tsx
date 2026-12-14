@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { ApiError, api } from '@/lib/api';
+import { ApiError, api, listAll } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
 
@@ -12,8 +12,9 @@ const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0
 export default function Attendance() {
   const app = useApp(); const t = (ar: string, en: string) => (app.locale === 'ar' ? ar : en); const def = app.entity('attendance');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10)); const [tab, setTab] = useState<'day' | 'month'>('day'); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const [busy, setBusy] = useState('');
-  const emps = useAsync<List>(() => api<Rec[]>('/tenant/p/employee?status=active&pageSize=200'), []);
-  const rows = useAsync<List>(() => api<Rec[]>('/tenant/p/attendance?pageSize=500&sort=date&dir=desc'), []);
+  const emps = useAsync<List>(() => listAll<Rec>('employee', 'status=active').then((data) => ({ data })), []);
+  // only the shown month (the day view and the month summary both read from it), all of its pages
+  const ym = date.slice(0, 7); const rows = useAsync<List>(() => listAll<Rec>('attendance', `date_from=${ym}-01&date_to=${ym}-31&sort=date&dir=desc`).then((data) => ({ data })), [ym]);
   if (!def) return <div className="card"><p className="muted">{t('لا تملك صلاحية الحضور.', 'You do not have access to attendance.')}</p></div>;
   if (emps.error) return <ErrorBox error={emps.error} retry={emps.reload} />; if (rows.error) return <ErrorBox error={rows.error} retry={rows.reload} />; if (!emps.data || !rows.data) return <Loading />;
   const today = new Map(rows.data.data.filter((r) => r.data.date === date).map((r) => [String(r.data.employeeId), r])); const month = date.slice(0, 7);

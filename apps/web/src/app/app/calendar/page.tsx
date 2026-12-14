@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, listAll } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
 
@@ -17,9 +17,7 @@ const CFG: Record<string, { staff: string; person: string; staffEntity: string; 
   booking: { staff: 'staffId', person: 'customerId', staffEntity: 'staff', personEntity: 'customer' },
   medical: { staff: 'doctorId', person: 'patientId', staffEntity: 'doctor', personEntity: 'patient' },
 };
-async function loadAll(): Promise<Rec[]> {
-  const out: Rec[] = []; for (let p = 1; p <= 20; p++) { const r = await api<Rec[]>(`/tenant/p/appointment?page=${p}&pageSize=100`); out.push(...r.data); if (out.length >= (r.meta?.total ?? 0)) break; } return out;
-}
+const loadAll = () => listAll<Rec>('appointment', '', 20);
 /** Salon calendar: day / week / month over real bookings, filterable by staff and branch; every chip opens the booking. */
 export default function CalendarPage() {
   const app = useApp(); const { locale } = app; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);

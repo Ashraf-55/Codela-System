@@ -3,23 +3,28 @@ import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
+import { MonthCalendar, ymd } from '@/components/app/MonthCalendar';
 
 type List = { data: Rec[] };
 const COLS = ['todo', 'doing', 'review', 'done'] as const;
 const safe = (p: Promise<List>): Promise<List> => p.then((r) => ({ data: r.data })).catch(() => ({ data: [] })); // a role without access to a section simply sees it empty
-const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Business: projects and tasks in one place - the project at a glance, and its tasks as a Kanban board, a list or a calendar. */
 export default function Work() {
   const app = useApp(); const { locale } = app; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
-  const [pid, setPid] = useState(''); const [view, setView] = useState<'kanban' | 'list' | 'calendar'>('kanban'); const [month, setMonth] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); });
+  const [pid, setPid] = useState(''); const [view, setView] = useState<'kanban' | 'list' | 'calendar'>('kanban');
   const [msg, setMsg] = useState<string | null>(null); const [title, setTitle] = useState(''); const [assignee, setAssignee] = useState(''); const [due, setDue] = useState(''); const [stage, setStage] = useState(''); const [invDesc, setInvDesc] = useState(''); const [invAmt, setInvAmt] = useState('');
   useEffect(() => { app.ensureRefs(['employee', 'project', 'customer']); }, [app]);
   const projects = useAsync<List>(() => safe(api<Rec[]>('/tenant/p/project?pageSize=100&sort=createdAt&dir=desc')), []);
-  const tasks = useAsync<List>(() => safe(api<Rec[]>(`/tenant/p/task?pageSize=200${pid ? `&projectId=${pid}` : ''}`)), [pid]);
-  const det = useAsync<{ stages: List; costs: List; deliverables: List; team: List; invoices: List; payments: List }>(async () => pid ? ({
-    stages: await safe(api<Rec[]>(`/tenant/p/projectStage?projectId=${pid}&pageSize=100`)), costs: await safe(api<Rec[]>(`/tenant/p/projectCost?projectId=${pid}&pageSize=200`)),
-    invoices: await safe(api<Rec[]>(`/tenant/p/invoice?projectId=${pid}&pageSize=100`)), payments: await safe(api<Rec[]>('/tenant/p/payment?pageSize=200')), deliverables: await safe(api<Rec[]>(`/tenant/p/deliverable?projectId=${pid}&pageSize=100`)), team: await safe(api<Rec[]>(`/tenant/p/projectMember?projectId=${pid}&pageSize=100`)) }) : ({ stages: { data: [] }, costs: { data: [] }, deliverables: { data: [] }, team: { data: [] }, invoices: { data: [] }, payments: { data: [] } }), [pid]);
+  const tasks = useAsync<List>(() => safe(api<Rec[]>(`/tenant/p/task?pageSize=100${pid ? `&projectId=${pid}` : ''}`)), [pid]);
+  // one project's details, fetched in parallel; payments only for this project's invoices (never every payment of the company)
+  const det = useAsync<{ stages: List; costs: List; deliverables: List; team: List; invoices: List; payments: List }>(async () => {
+    if (!pid) return { stages: { data: [] }, costs: { data: [] }, deliverables: { data: [] }, team: { data: [] }, invoices: { data: [] }, payments: { data: [] } };
+    const of = (e: string) => safe(api<Rec[]>(`/tenant/p/${e}?projectId=${pid}&pageSize=100`));
+    const [stages, costs, invoices, deliverables, team] = await Promise.all([of('projectStage'), of('projectCost'), of('invoice'), of('deliverable'), of('projectMember')]);
+    const pays = await Promise.all(invoices.data.map((i) => safe(api<Rec[]>(`/tenant/p/payment?invoiceId=${i.id}&pageSize=100`))));
+    return { stages, costs, invoices, deliverables, team, payments: { data: pays.flatMap((x) => x.data) } };
+  }, [pid]);
   if (projects.error) return <ErrorBox error={projects.error} retry={projects.reload} />; if (!projects.data || !tasks.data) return <Loading />;
   const proj = projects.data.data.find((p) => p.id === pid); const rows = tasks.data.data; const d = det.data;
   const fail = (e: unknown) => setMsg(e instanceof ApiError ? e.message : t('حدث خطأ', 'Something went wrong'));
@@ -35,7 +40,6 @@ export default function Work() {
   const spent = Number(proj?.data.spent ?? 0), budget = Number(proj?.data.budget ?? 0), invoiced = Number(proj?.data.invoiced ?? 0), collected = Number(proj?.data.collected ?? 0);
   async function quickInvoice() { const amount = Math.round(Number(invAmt) * 100); if (!proj || !invDesc.trim() || !(amount > 0)) return; setMsg(null); try { const r = await api<Rec>('/tenant/p/invoice', { method: 'POST', body: { customerId: proj.data.customerId, projectId: proj.id, lines: [{ description: invDesc.trim(), unitPrice: amount, qty: 1 }] } }); await api(`/tenant/p/invoice/${r.data.id}`, { method: 'PATCH', body: { status: 'issued' } }); setInvDesc(''); setInvAmt(''); det.reload(); projects.reload(); } catch (e) { fail(e); } }
   const printUrl = (kind: 'invoice' | 'receipt', id: string) => `/api/v1/tenant/business/${kind}/${id}?lang=${locale}`;
-  const first = new Date(month.getFullYear(), month.getMonth(), 1); const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); const lead = first.getDay();
   return (
     <>
       <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -79,16 +83,8 @@ export default function Work() {
         <div style={{ overflowX: 'auto' }}><table className="table"><thead><tr><th>{t('المهمة', 'Task')}</th><th>{t('المسؤول', 'Assignee')}</th><th>{t('الحالة', 'Status')}</th><th>{t('الأولوية', 'Priority')}</th><th>{t('الاستحقاق', 'Due')}</th></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.id}><td>{String(r.data.title)}</td><td>{app.refTitle('employee', r.data.assigneeId)}</td><td><select value={String(r.data.status)} onChange={(e) => move(r, e.target.value)}>{COLS.map((c) => <option key={c} value={c}>{enumLabel(c, locale)}</option>)}</select></td><td>{enumLabel(String(r.data.priority), locale)}</td><td style={{ color: late(r) ? 'var(--danger, #c0392b)' : undefined }}>{r.data.dueDate ? String(r.data.dueDate) : '—'}</td></tr>)}
             {!rows.length && <tr><td colSpan={5} className="muted">—</td></tr>}</tbody></table></div>)}
-      {view === 'calendar' && (
-        <section className="card" style={{ display: 'grid', gap: 8 }}>
-          <div className="row between"><button className="btn small" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>‹</button><b>{month.toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-US', { month: 'long', year: 'numeric' })}</b><button className="btn small" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>›</button></div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4 }}>
-            {Array.from({ length: lead }).map((_, i) => <div key={`b${i}`} />)}
-            {Array.from({ length: days }).map((_, i) => { const day = ymd(new Date(month.getFullYear(), month.getMonth(), i + 1)); const here = rows.filter((r) => r.data.dueDate === day); return (
-              <div key={day} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 4, minHeight: 70, background: day === today ? 'var(--surface-2)' : undefined }}><div className="muted small">{i + 1}</div>
-                {here.slice(0, 3).map((r) => <div key={r.id} className="small" title={String(r.data.title)} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: r.data.status === 'done' ? 'line-through' : undefined }}>• {String(r.data.title)}</div>)}{here.length > 3 && <div className="muted small">+{here.length - 3}</div>}</div>); })}
-          </div>
-        </section>)}
+      {view === 'calendar' && <MonthCalendar items={rows} locale={locale} dateOf={(r) => (r.data.dueDate ? String(r.data.dueDate) : undefined)}
+        render={(r) => <div className="small cal-chip" title={String(r.data.title)} style={{ textDecoration: r.data.status === 'done' ? 'line-through' : undefined }}>• {String(r.data.title)}</div>} />}
     </>
   );
 }

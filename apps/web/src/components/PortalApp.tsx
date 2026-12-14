@@ -4,6 +4,7 @@ import { ApiError, api } from '@/lib/api';
 import { enumLabel, fieldLabel, fmtMoney, type Locale } from '@/lib/i18n';
 import { AvatarCard, LearningCard, NotificationsCard, PaymentsCard } from './PortalExtras';
 import { ReturnsCard } from './PortalReturns';
+import { PortalBusiness } from './PortalBusiness';
 
 interface Account { id: string; name: string; email: string; phone: string | null; locale: string; hasAvatar?: boolean }
 interface PayReq { code: string; targetCode: string; method: string; amount: number; status: string; reviewNote: string; createdAt: string }
@@ -68,7 +69,7 @@ export function PortalApp({ site, locale, currency, brandName }: { site?: string
       <div className="row between"><h2>{t('مرحبًا', 'Welcome')}، {acct.name}</h2>
         <button className="btn sm" onClick={() => run(async () => { await call('/logout', 'POST'); setAcct(null); setMy(null); setView('login'); })}>{t('تسجيل الخروج', 'Sign out')}</button></div>
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
-      <section className="card stack" aria-labelledby="mine"><h3 id="mine">{t('سجلاتي', 'My records')}</h3>
+      {my?.product === 'business' ? <PortalBusiness site={site} locale={locale} currency={currency} /> : <section className="card stack" aria-labelledby="mine"><h3 id="mine">{t('سجلاتي', 'My records')}</h3>
         {!my && <div role="status" aria-busy="true">{t('جارٍ التحميل…', 'Loading…')}</div>}
         {my && !my.supported && <p className="muted">{t('لا توجد سجلات متاحة في هذه البوابة.', 'No records are available in this portal.')}</p>}
         {my && my.supported && !my.person && <p className="muted">{t('لا توجد سجلات مرتبطة ببريدك بعد. ستظهر هنا بعد أن ينشئها النشاط التجاري باستخدام نفس البريد.', 'Nothing is linked to your e-mail yet. Records appear here once the business creates them with this same e-mail.')}</p>}
@@ -77,13 +78,13 @@ export function PortalApp({ site, locale, currency, brandName }: { site?: string
             {rows.length === 0 ? <p className="muted">{t('لا يوجد شيء بعد.', 'Nothing yet.')}</p> : <div className="table-wrap"><table><thead><tr><th>{t('الكود', 'Code')}</th>{Object.keys(rows[0]).filter((k) => !['id', 'code', 'createdAt', 'items'].includes(k) && !/Id$/.test(k)).map((k) => <th key={k}>{fieldLabel(k, locale)}</th>)}</tr></thead>
               <tbody>{rows.map((r) => <tr key={r.id}><td className="mono">{r.code ?? ''}</td>{Object.keys(rows[0]).filter((k) => !['id', 'code', 'createdAt', 'items'].includes(k) && !/Id$/.test(k)).map((k) => <td key={k}>{['price', 'paidAmount', 'subtotal', 'discount', 'shippingFee', 'tax', 'total'].includes(k) ? money(r[k]) : k === 'status' || k === 'paymentStatus' ? ent(String(r[k])) : String(r[k] ?? '')}</td>)}</tr>)}</tbody></table></div>}
           </div>))}
-      </section>
+      </section>}
       {my?.person && !!my.paymentRequests?.length && <section className="card stack" aria-labelledby="prq"><h3 id="prq">{t('طلبات الدفع الخاصة بي', 'My payment requests')}</h3><div className="table-wrap"><table><thead><tr><th scope="col">{t('الكود', 'Code')}</th><th scope="col">{t('المرتبط به', 'For')}</th><th scope="col">{t('الطريقة', 'Method')}</th><th scope="col">{t('المبلغ', 'Amount')}</th><th scope="col">{t('الحالة', 'Status')}</th></tr></thead><tbody>{my.paymentRequests.map((p) => <tr key={p.code}><td className="mono">{p.code}</td><td className="mono">{p.targetCode}</td><td>{p.method === 'instapay' ? 'InstaPay' : 'Vodafone Cash'}</td><td className="mono">{money(p.amount)}</td><td><span className={`badge ${p.status === 'approved' ? 'ok' : p.status === 'pending' ? 'warn' : 'bad'}`}>{({ pending: t('قيد المراجعة', 'Pending review'), approved: t('مقبول', 'Approved'), rejected: t('مرفوض', 'Rejected'), refunded: t('تم الاسترداد', 'Refunded') } as Record<string, string>)[p.status] ?? p.status}</span>{p.reviewNote && <div className="small muted">{p.reviewNote}</div>}</td></tr>)}</tbody></table></div></section>}
       {my?.product === 'medical' && my.person && <MedicalResults locale={locale} lab={my.items.labRequest ?? []} imaging={my.items.imagingRequest ?? []} />}
       {my?.product === 'learning' && <Courses site={site} locale={locale} currency={currency} acct={acct} onDone={() => call<My>('/my').then((r) => setMy(r.data)).catch(() => undefined)} />}
       {my?.product === 'booking' && <BookingCard site={site} locale={locale} acct={acct} onDone={() => call<My>('/my').then((r) => setMy(r.data)).catch(() => undefined)} />}
       {my?.product === 'medical' && <AppointmentRequest site={site} locale={locale} acct={acct} />}
-      {my && my.product && !['learning', 'booking', 'medical'].includes(my.product) && my.supported && <section className="card row between"><span>{t('للحجز أو الطلب استخدم صفحات الموقع.', 'To book or order, use the website pages.')}</span><a className="btn primary" href={site ? `/sites/${site}` : '/'}>{t('فتح الموقع', 'Open website')}</a></section>}
+      {my && my.product && !['learning', 'booking', 'medical', 'business'].includes(my.product) && my.supported && <section className="card row between"><span>{t('للحجز أو الطلب استخدم صفحات الموقع.', 'To book or order, use the website pages.')}</span><a className="btn primary" href={site ? `/sites/${site}` : '/'}>{t('فتح الموقع', 'Open website')}</a></section>}
       {my?.product === 'learning' && my.items.enrollment?.length > 0 && <LearningCard site={site} locale={locale} enrollments={my.items.enrollment.map((e) => ({ id: String(e.id), code: e.code ?? null }))} />}
       {my?.product === 'ecommerce' && my.person && <ReturnsCard site={site} locale={locale} orders={(my.items.order ?? []).map((x) => ({ id: String(x.id), code: x.code ?? null, status: String(x.status ?? ''), items: Array.isArray(x.items) ? x.items : [] }))} />}
       <PaymentsCard site={site} locale={locale} />

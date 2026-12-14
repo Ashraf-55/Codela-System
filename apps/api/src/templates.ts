@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { notificationTemplates, type Db } from '@codela/db';
 import type { Message } from './outbox';
+import { ENUM_LABELS } from './products/labels';
 
 type P = Record<string, unknown>;
 const bi = (ar: string, en: string) => `${en}\n\n${ar}`;
@@ -16,11 +17,15 @@ export const TEMPLATES: Record<string, (p: P) => Message> = {
   order_update: (p) => ({ to: '', subject: `Order ${s(p.code)} / طلب`, body: bi(`تم تحديث حالة طلبك ${s(p.code)} إلى: ${s(p.status)}.`, `Your order ${s(p.code)} is now: ${s(p.status)}.`) }),
   subscription_notice: (p) => ({ to: '', subject: 'Subscription / الاشتراك', body: bi(`${s(p.messageAr)}`, `${s(p.messageEn)}`) }),
   payment_confirmation: (p) => ({ to: '', subject: `Payment received ${s(p.invoice)} / تم استلام الدفع`, body: bi(`تم استلام دفعتك للفاتورة ${s(p.invoice)} بمبلغ ${s(p.amount)} ${s(p.currency)}. شكرًا لك.`, `We received your payment for invoice ${s(p.invoice)}: ${s(p.amount)} ${s(p.currency)}. Thank you.`) }),
-  status_update: (p) => ({ to: '', subject: `Update ${s(p.code)} / تحديث`, body: bi(`تم تحديث حالة ${s(p.code)} إلى: ${s(p.status)}.`, `Status of ${s(p.code)} is now: ${s(p.status)}.`) }),
+  // optional `title` names the record ("Ramadan ad (CN-0002)"); a status with a known label is shown in words in each language
+  status_update: (p) => { const what = p.title ? `${s(p.title)} (${s(p.code)})` : s(p.code);
+    return { to: '', subject: `${what} — ${st(p.status, 0)} / ${st(p.status, 1)}`, body: bi(`تم تحديث حالة ${what} إلى: ${st(p.status, 0)}.`, `Status of ${what} is now: ${st(p.status, 1)}.`) }; },
   verify_email: (p) => ({ to: '', subject: 'Verify your e-mail / تأكيد البريد', body: bi(`لتأكيد بريدك افتح الرابط (صالح 24 ساعة): ${s(p.link)}`, `Confirm your e-mail with this link (valid 24 hours): ${s(p.link)}`) }),
   password_reset: (p) => ({ to: '', subject: 'Reset your password / إعادة تعيين كلمة المرور', body: bi(`لإعادة تعيين كلمة المرور افتح الرابط (صالح ساعة واحدة): ${s(p.link)}\nإن لم تطلب ذلك فتجاهل الرسالة.`, `Reset your password with this link (valid 1 hour): ${s(p.link)}\nIgnore this message if you did not ask for it.`) }),
 };
 function s(v: unknown): string { return v === undefined || v === null ? '' : String(v); }
+/** A status value in words (0 = Arabic, 1 = English) when it has a label, else as given. */
+function st(v: unknown, i: 0 | 1): string { return ENUM_LABELS[s(v)]?.[i] ?? s(v); }
 
 /** Variables each template may use in an owner/Super-Admin edited version, written {{name}}. Anything else is rejected at save time. */
 export const TEMPLATE_VARS: Record<string, { vars: string[]; required?: string[] }> = {
@@ -34,7 +39,7 @@ export const TEMPLATE_VARS: Record<string, { vars: string[]; required?: string[]
   order_update: { vars: ['code', 'status'] },
   subscription_notice: { vars: ['messageEn', 'messageAr'] },
   payment_confirmation: { vars: ['invoice', 'amount', 'currency'] },
-  status_update: { vars: ['code', 'status'] },
+  status_update: { vars: ['code', 'status', 'title'] },
   verify_email: { vars: ['link'], required: ['link'] },
   password_reset: { vars: ['link'], required: ['link'] },
 };

@@ -29,6 +29,13 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 }
 
 /** Uploads a file (raw body, type detected server-side from the bytes). Returns the stored file record incl. its url. */
+/** Every row of a tenant list, 100 per request (the API maximum), stopping at the total or after maxPages. `query` is the rest of the query string, e.g. 'date_from=2026-12-01'. */
+export async function listAll<T = any>(entity: string, query = '', maxPages = 10): Promise<T[]> {
+  const out: T[] = [];
+  for (let p = 1; p <= maxPages; p++) { const r = await api<T[]>(`/tenant/p/${entity}?page=${p}&pageSize=100${query ? `&${query}` : ''}`); out.push(...r.data); if (!r.data.length || out.length >= (r.meta?.total ?? 0)) break; }
+  return out;
+}
+
 export async function uploadFile(purpose: string, file: File): Promise<{ id: string; url: string; name: string; mime: string; size: number }> {
   const t = cookie('csrf'); const headers: Record<string, string> = { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name) };
   if (t) headers['x-csrf-token'] = t;

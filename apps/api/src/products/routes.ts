@@ -1,4 +1,5 @@
 import { groupOf, groupsFor } from './groups';
+import { ENUM_LABELS } from './labels';
 import { TtlCache, tenantVersion } from '../cache';
 import { GOVERNORATES, formatAddress } from '../geo';
 import { PARTY_ROLE_BY_ENTITY, ROLE_LABELS, duplicateGroups, findMatches, listParties, mergeParties, undoMerge } from '../parties';
@@ -18,6 +19,9 @@ import { accountingSummary } from './defs/automotive-books';
 import { stockAnalytics } from './defs/automotive-ext2';
 import { createRecord, deleteRecord, makeHookCtx, getRecord, publicCatalog, publicRow, updateRecord } from './store';
 import { repoFor } from './repo';
+
+/** Escapes text for the printable HTML pages (invoice, receipt, contract). */
+const escHtml = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export const productOf = (db: Db, tenantId: string): ProductDef => {
   const t = db.select({ p: tenants.productSlug }).from(tenants).where(eq(tenants.id, tenantId)).get();
@@ -121,7 +125,7 @@ export function productTenantRouter(db: Db) {
         if (!hasPermission(req.auth!.permissions, k.permission ?? `${def.module}.read`)) continue;
         kpis[k.key] = await val(k); labels[k.key] = { en: k.labelEn, ar: k.labelAr, money: !!k.money };
       }
-      const reports = p.reports.filter((x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`)).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum', groupRef: ((f) => (f?.type === 'ref' ? f.entity ?? null : null))(entityOf(p, x.entity).fields[x.groupBy]) }));
+      const reports = p.reports.filter((x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`)).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum', ...((f) => ({ groupRef: f?.type === 'ref' ? f.entity ?? null : null, valueLabels: f?.type === 'enum' ? f.valueLabels : undefined }))(entityOf(p, x.entity).fields[x.groupBy]) }));
       res.json({ data: { kpis, labels, reports } });
     } catch (e) { next(e); }
   });
@@ -226,12 +230,25 @@ export function productTenantRouter(db: Db) {
     } catch (e) { next(e); }
   });
   /** Business: a printable invoice or payment receipt (a plain page for the browser's print dialog), Arabic or English. Needs invoices.read. */
-  const bizPage = (kind: 'invoice' | 'receipt') => (req: Request, res: import('express').Response, next: import('express').NextFunction) => {
+  const bizPage = (kind: 'invoice' | 'receipt' | 'contract') => (req: Request, res: import('express').Response, next: import('express').NextFunction) => {
     try {
-      const t = req.auth!.tenantId; const p = productOf(db, t); if (p.slug !== 'business') throw notFound('Not available for this product'); need(req, entityOf(p, 'invoice'), 'read');
-      const rec = getRecord(db, t, String(req.params.id)); const pay = kind === 'receipt' ? rec : undefined; const inv = kind === 'receipt' ? (pay && pay.entityType === 'payment' ? getRecord(db, t, String(pay.data.invoiceId)) : undefined) : rec;
-      if (!inv || inv.entityType !== 'invoice') throw notFound('Not found'); const ar = req.query.lang !== 'en'; const h = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-      const money = (n: unknown) => (Number(n) / 100).toFixed(2); const cu = getRecord(db, t, String(inv.data.customerId)); const pj = inv.data.projectId ? getRecord(db, t, String(inv.data.projectId)) : undefined; const co = db.select({ n: tenants.name }).from(tenants).where(eq(tenants.id, t)).get()?.n;
+      const t = req.auth!.tenantId; const p = productOf(db, t); if (p.slug !== 'business') throw notFound('Not available for this product'); need(req, entityOf(p, kind === 'contract' ? 'contract' : 'invoice'), 'read');
+      const rec = getRecord(db, t, String(req.params.id)); const ar = req.query.lang !== 'en'; const h = escHtml;
+      const firm = db.select({ n: tenants.name, cur: tenants.currency }).from(tenants).where(eq(tenants.id, t)).get(); const co = firm?.n;
+      const money = (n: unknown) => `${(Number(n ?? 0) / 100).toFixed(2)} ${firm?.cur ?? ''}`.trim();
+      if (kind === 'contract') { // the agreement as both sides read it: parties, value, period, terms and the signature
+        if (!rec || rec.entityType !== 'contract') throw notFound('Not found');
+        const cu = getRecord(db, t, String(rec.data.customerId)); const pj = rec.data.projectId ? getRecord(db, t, String(rec.data.projectId)) : undefined;
+        const row = (a: string, e: string, v: unknown) => (v === undefined || v === null || v === '' ? '' : `<tr><th>${ar ? a : e}</th><td>${h(v)}</td></tr>`); const bill = ENUM_LABELS[String(rec.data.billing)] ?? [String(rec.data.billing), String(rec.data.billing)];
+        const css = 'body{font-family:system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px;line-height:1.8}h1{text-align:center;margin-bottom:0}.c{text-align:center;color:#555}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{padding:6px;border-bottom:1px solid #ddd;text-align:start;vertical-align:top}th{width:32%;color:#444}.terms{white-space:pre-wrap;border:1px solid #ddd;border-radius:8px;padding:12px}.sig{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:32px}.sig div{border-top:1px solid #333;padding-top:8px}';
+        res.type('html').send(`<!doctype html><html lang="${ar ? 'ar' : 'en'}" dir="${ar ? 'rtl' : 'ltr'}"><meta charset="utf-8"><title>${h(rec.code)}</title><style>${css}</style><h1>${h(rec.data.title)}</h1><p class="c">${h(co)} — ${h(rec.code)}</p>`
+          + `<table>${row('الطرف الأول', 'First party', co)}${row('الطرف الثاني (العميل)', 'Second party (client)', [cu?.data.name, cu?.data.company].filter(Boolean).join(' — '))}${row('الرقم الضريبي للعميل', 'Client tax ID', cu?.data.taxId)}${row('العنوان', 'Address', cu?.data.address)}${pj ? row('المشروع', 'Project', pj.data.name) : ''}`
+          + `${row('قيمة العقد', 'Contract value', money(rec.data.value))}${row('طريقة المحاسبة', 'Billing', ar ? bill[0] : bill[1])}${row('من', 'From', rec.data.startDate)}${row('إلى', 'To', rec.data.endDate)}</table>`
+          + (rec.data.terms ? `<h3>${ar ? 'بنود العقد' : 'Terms'}</h3><div class="terms">${h(rec.data.terms)}</div>` : '')
+          + `<div class="sig"><div>${ar ? 'عن الطرف الأول' : 'For the first party'}<br>${h(co)}</div><div>${ar ? 'عن الطرف الثاني' : 'For the second party'}<br>${rec.data.signedBy ? `${h(rec.data.signedBy)} — ${h(String(rec.data.signedAt ?? '').slice(0, 10))}` : '&nbsp;'}</div></div>`); return;
+      } const pay = kind === 'receipt' ? rec : undefined; const inv = kind === 'receipt' ? (pay && pay.entityType === 'payment' ? getRecord(db, t, String(pay.data.invoiceId)) : undefined) : rec;
+      if (!inv || inv.entityType !== 'invoice') throw notFound('Not found');
+      const cu = getRecord(db, t, String(inv.data.customerId)); const pj = inv.data.projectId ? getRecord(db, t, String(inv.data.projectId)) : undefined;
       const items = (inv.data.items as { name: string; qty: number; unitPrice: number; lineTotal: number }[] | undefined) ?? []; const row = (a: string, e: string, v: unknown) => `<tr><th>${ar ? a : e}</th><td>${h(v)}</td></tr>`;
       const css = 'body{font-family:system-ui,sans-serif;max-width:720px;margin:24px auto;padding:0 12px}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{padding:6px;border-bottom:1px solid #ccc;text-align:start}.n{text-align:end}';
       const head = `<!doctype html><html lang="${ar ? 'ar' : 'en'}" dir="${ar ? 'rtl' : 'ltr'}"><meta charset="utf-8"><title>${h(kind === 'receipt' ? pay!.code : inv.code)}</title><style>${css}</style><h2>${h(co)}</h2>`;
@@ -245,6 +262,7 @@ export function productTenantRouter(db: Db) {
   };
   r.get('/business/invoice/:id', bizPage('invoice'));
   r.get('/business/receipt/:id', bizPage('receipt'));
+  r.get('/business/contract/:id', bizPage('contract'));
   /** Learn: invoices past their due date with money still owed, oldest first, with who to call. */
   r.get('/learn/arrears', (req, res, next) => {
     try {
@@ -280,7 +298,7 @@ export function productTenantRouter(db: Db) {
     try {
       const p = productOf(db, req.auth!.tenantId); const E = (k: string) => p.entities.find((e) => e.key === k); const pay = E('feePayment'), inv = E('feeInvoice'), st = E('student'); if (!pay || !inv || !st) throw notFound('Unknown receipt');
       need(req, pay, 'read'); const repo = repoFor(db, req.auth!.tenantId); void repo; const pr = getRecord(db, req.auth!.tenantId, String(req.params.paymentId)); if (!pr || pr.entityType !== 'feePayment') throw notFound('Receipt not found');
-      const iv = getRecord(db, req.auth!.tenantId, String(pr.data.invoiceId))!, stu = getRecord(db, req.auth!.tenantId, String(iv.data.studentId)); const ar = req.query.lang !== 'en'; const h = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+      const iv = getRecord(db, req.auth!.tenantId, String(pr.data.invoiceId))!, stu = getRecord(db, req.auth!.tenantId, String(iv.data.studentId)); const ar = req.query.lang !== 'en'; const h = escHtml;
       const money = (n: unknown) => (Number(n) / 100).toFixed(2); const row = (a: string, e: string, v: unknown) => `<tr><th>${ar ? a : e}</th><td>${h(v)}</td></tr>`;
       res.type('html').send(`<!doctype html><html lang="${ar ? 'ar' : 'en'}" dir="${ar ? 'rtl' : 'ltr'}"><meta charset="utf-8"><title>${h(pr.code)}</title><style>body{font-family:system-ui,sans-serif;max-width:420px;margin:24px auto}table{width:100%;border-collapse:collapse}th,td{padding:6px;border-bottom:1px solid #ccc;text-align:start}</style><h2>${ar ? 'إيصال دفع' : 'Payment receipt'} ${h(pr.code)}</h2><table>${row('الطالب', 'Student', stu?.data.name)}${row('الفاتورة', 'Invoice', iv.code)}${row('المبلغ المدفوع', 'Amount paid', money(pr.data.amount))}${row('طريقة الدفع', 'Method', pr.data.method)}${row('التاريخ', 'Date', String(pr.data.paidAt ?? pr.createdAt).slice(0, 10))}${row('إجمالي الفاتورة', 'Invoice total', money(iv.data.total))}${row('المتبقي', 'Remaining', money(iv.data.dueAmount))}</table>`);
     } catch (e) { next(e); }

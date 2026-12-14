@@ -5,15 +5,19 @@
 ```powershell
 npm install
 copy .env.example .env
-npm run seed:demo        # يعمل demo-business فيه مشروع ومهام (بيانات تجريبية محلية فقط)
+npm run seed:demo        # بيانات تجريبية للعشر أنظمة ومواقعها منشورة (محلي فقط؛ يرفض مع NODE_ENV=production)
 npm run dev:api          # http://localhost:4000   (نافذة 1)
 npm run dev:web          # http://localhost:3000   (نافذة 2)
 ```
 الدخول (مدير): `demo-business@demo.local` / `Demo-Pass-2026!`
 الدخول (موظف عادي): `emp@demo.local` / `Demo-Pass-2026!`
+الدخول (مصممة — ترى المحتوى المسند لها فقط): `sara@demo.local` / `Demo-Pass-2026!`
+موقع الشركة: http://demo-business.localhost:3000 — بوابة العميل: http://demo-business.localhost:3000/portal بـ `client@demo.local` / `Demo-Pass-2026!`
+أي نظام تاني: `demo-<النظام>@demo.local` (مثلًا `demo-restaurant@demo.local`) وموقعه `http://demo-<النظام>.localhost:3000`
 
-لا migration جديد ولا حذف بيانات. لو كنت شغّلت `seed:demo` قبل كده، `demo-business` موجودة وهتتخطى؛ احذف ملف قاعدة البيانات المحلية أو سجّل شركة Business جديدة لتشوف بيانات المشروع.
+لا migration جديد ولا حذف بيانات. لو كنت شغّلت `seed:demo` قبل كده الشركات الموجودة هتتخطى؛ احذف مجلد `data` المحلي (بيانات تجريبية بس) وشغّله تاني عشان تشوف بيانات الخطوة 5.
 
 ```powershell
-npm run check     # المتوقع: 80 ملف اختبار و791 اختبارًا ناجحًا
+npm run check     # المتوقع: 82 ملف اختبار و802 اختبارًا ناجحًا
+npm run loadtest  # اختياري (~4 دقايق): 100 ألف سجل و200 مستخدم
 ```

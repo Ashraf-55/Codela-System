@@ -9,7 +9,7 @@ export default function Proofs() {
   const app = useApp(); const t = (ar: string, en: string) => (app.locale === 'ar' ? ar : en); const [driver, setDriver] = useState(''); const [msg, setMsg] = useState('');
   const ships = useAsync<{ data: Rec[] }>(() => api<Rec[]>(`/tenant/p/shipment?status=delivered&pageSize=100&sort=createdAt&dir=desc${driver ? `&driverId=${driver}` : ''}`), [driver]);
   const drivers = useAsync<{ data: Rec[] }>(() => api<Rec[]>('/tenant/p/driver?pageSize=100'), []);
-  const cash = useAsync<{ data: Rec[] }>(() => api<Rec[]>('/tenant/p/cashCollection?pageSize=200'), []);
+  const cash = useAsync<{ data: Rec[] }>(() => api<Rec[]>('/tenant/p/cashCollection?pageSize=100'), []);
   if (ships.error) return <ErrorBox error={ships.error} retry={ships.reload} />; if (!ships.data || !drivers.data || !cash.data) return <Loading />;
   const nameOf = new Map(drivers.data.data.map((d) => [d.id, String(d.data.name)])); const colOf = new Map(cash.data.data.map((c) => [String(c.data.shipmentId), c]));
   async function view(id: string) {

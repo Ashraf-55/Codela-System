@@ -7,3 +7,6 @@
 .next/
 data/
 *.tsbuildinfo
+
+# written by `next build` (Next.js 16); not project code
+apps/web/AGENTS.md

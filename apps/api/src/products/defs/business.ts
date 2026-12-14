@@ -2,6 +2,7 @@ import { applyBasisPoints } from '@codela/shared';
 import { AUTOMOTIVE_BOOK_ENTITIES } from './automotive-books';
 import { BUSINESS_BOOK_ENTITIES, bizPost, checkCashAccount, moneyCode } from './business-books';
 import { BUSINESS_PROJECT_ENTITIES, recalcProject, recalcProjectMoney } from './business-projects';
+import { BUSINESS_STUDIO_ENTITIES } from './business-studio';
 import type { EntityDef, HookCtx, ProductDef } from '../framework';
 import { notifyTenant } from '../../notify';
 
@@ -198,8 +199,8 @@ const quotation: EntityDef = { key: 'quotation', module: 'quotations', labelEn: 
   } };
 
 // ---- public website content (shown only when active) ----
-const companyService = simple('service', 'services', 'Service', 'خدمة', { name: { type: 'string', required: true }, description: { type: 'text' }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true } },
-  { searchFields: ['name'], filterable: ['active'], public: { fields: ['name', 'description', 'position'], filter: { active: true } } });
+const companyService = simple('service', 'services', 'Service', 'خدمة', { name: { type: 'string', required: true }, description: { type: 'text' }, industryId: { type: 'ref', entity: 'industry' }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true } },
+  { searchFields: ['name'], filterable: ['active', 'industryId'], public: { fields: ['name', 'description', 'position', 'industryId'], filter: { active: true } } });
 const teamMember = simple('teamMember', 'team', 'Team member (shown on the website)', 'عضو فريق (يظهر في الموقع)', { name: { type: 'string', required: true }, title: { type: 'string' }, bio: { type: 'text' }, photoUrl: { type: 'url' }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true } },
   { searchFields: ['name', 'title'], filterable: ['active'], public: { fields: ['name', 'title', 'bio', 'photoUrl', 'position'], filter: { active: true } } });
 const industry = simple('industry', 'industries', 'Industry served', 'قطاع نخدمه', { name: { type: 'string', required: true }, description: { type: 'text' }, position: { type: 'int', default: 0 }, active: { type: 'bool', default: true } },
@@ -214,7 +215,7 @@ const jobApplication: EntityDef = { key: 'jobApplication', module: 'jobApplicati
 
 export const business: ProductDef = {
   slug: 'business',
-  entities: [...BUSINESS_PROJECT_ENTITIES, ...BUSINESS_BOOK_ENTITIES, ...AUTOMOTIVE_BOOK_ENTITIES.filter((e) => e.key !== 'expense'), customer, warehouse, supplier, product, stockMovement, transfer, ledgerEntry, expense, purchaseOrder, invoice, payment, lead, deal, employee, task, inquiry, quotation, attendance, companyService, teamMember, industry, portfolioItem, job, jobApplication],
+  entities: [...BUSINESS_PROJECT_ENTITIES, ...BUSINESS_STUDIO_ENTITIES, ...BUSINESS_BOOK_ENTITIES, ...AUTOMOTIVE_BOOK_ENTITIES.filter((e) => e.key !== 'expense'), customer, warehouse, supplier, product, stockMovement, transfer, ledgerEntry, expense, purchaseOrder, invoice, payment, lead, deal, employee, task, inquiry, quotation, attendance, companyService, teamMember, industry, portfolioItem, job, jobApplication],
   kpis: [
     { key: 'customers', labelEn: 'Customers', labelAr: 'العملاء', entity: 'customer', agg: 'count' },
     { key: 'openDeals', labelEn: 'Open deals', labelAr: 'صفقات مفتوحة', entity: 'deal', agg: 'count', where: { stage: ['prospecting', 'qualified', 'proposal', 'negotiation'] } },
@@ -222,6 +223,9 @@ export const business: ProductDef = {
     { key: 'incomeMonth', labelEn: 'Income this month', labelAr: 'إيرادات الشهر', entity: 'ledgerEntry', agg: 'sum', field: 'amount', where: { type: 'income' }, period: 'month', dateField: 'date', money: true },
     { key: 'expenseMonth', labelEn: 'Expenses this month', labelAr: 'مصروفات الشهر', entity: 'ledgerEntry', agg: 'sum', field: 'amount', where: { type: 'expense' }, period: 'month', dateField: 'date', money: true },
     { key: 'quotationsOpen', labelEn: 'Open quotations', labelAr: 'عروض أسعار مفتوحة', entity: 'quotation', agg: 'count', where: { status: ['draft', 'sent'] } },
+    { key: 'activeProjects', labelEn: 'Active projects', labelAr: 'مشاريع نشطة', entity: 'project', agg: 'count', where: { status: 'active' }, permission: 'projects.read' },
+    { key: 'contentWaiting', labelEn: 'Content waiting for the client', labelAr: 'محتوى بانتظار موافقة العميل', entity: 'contentItem', agg: 'count', where: { status: 'client_review' }, permission: 'content.read' },
+    { key: 'campaignSpend', labelEn: 'Running campaigns spend', labelAr: 'إنفاق الحملات الجارية', entity: 'campaign', agg: 'sum', field: 'spent', where: { status: 'running' }, money: true, permission: 'campaigns.read' },
     { key: 'outstanding', labelEn: 'Outstanding invoices', labelAr: 'فواتير مستحقة', entity: 'invoice', agg: 'sum', field: 'total', minusField: 'paidAmount', where: { status: ['issued', 'partially_paid'] }, money: true },
   ],
   reports: [
@@ -232,6 +236,9 @@ export const business: ProductDef = {
     { key: 'dealsByStage', labelEn: 'Deals by stage', labelAr: 'الصفقات حسب المرحلة', entity: 'deal', groupBy: 'stage', agg: 'count' },
     { key: 'salesByCustomer', labelEn: 'Collected sales by customer', labelAr: 'المبيعات المحصّلة حسب العميل', entity: 'invoice', groupBy: 'customerId', agg: 'sum', field: 'paidAmount' },
     { key: 'cashflowByType', labelEn: 'Cash flow', labelAr: 'التدفق النقدي', entity: 'ledgerEntry', groupBy: 'type', agg: 'sum', field: 'amount' },
+    { key: 'contentByStatus', labelEn: 'Content by status', labelAr: 'المحتوى حسب الحالة', entity: 'contentItem', groupBy: 'status', agg: 'count', permission: 'content.read' },
+    { key: 'campaignSpendByPlatform', labelEn: 'Campaign spend by platform', labelAr: 'إنفاق الحملات حسب المنصة', entity: 'campaign', groupBy: 'platform', agg: 'sum', field: 'spent', permission: 'campaigns.read' },
+    { key: 'contractsByStatus', labelEn: 'Contracts by status', labelAr: 'العقود حسب الحالة', entity: 'contract', groupBy: 'status', agg: 'count', permission: 'contracts.read' },
     { key: 'expensesByCategory', labelEn: 'Expenses by category', labelAr: 'المصروفات حسب البند', entity: 'expense', groupBy: 'category', agg: 'sum', field: 'amount' },
   ],
   publicForms: [{ key: 'inquiry', entity: 'inquiry', fields: ['name', 'phone', 'email', 'message'] },
@@ -240,16 +247,17 @@ export const business: ProductDef = {
     { key: 'jobApplication', entity: 'jobApplication', fields: ['jobId', 'name', 'phone', 'email', 'message', 'cvUrl'] }],
   employeeModules: { businessCustomers: ['read', 'create', 'update'], leads: ['read', 'create', 'update'], deals: ['read', 'create', 'update'], products: ['read'], stock: ['read'], invoices: ['read', 'create', 'update'], payments: ['read', 'create'],
     tasks: ['read', 'create', 'update'], projects: ['read'], deliverables: ['read'], inquiries: ['read', 'update'], warehouses: ['read'],
-    quotations: ['read', 'create', 'update'] },
+    quotations: ['read', 'create', 'update'], content: ['read', 'update'], shoots: ['read'], packages: ['read'] },
   // job roles: each sees (and can change) only what the job needs - enforced by the API, not just hidden in the menu
   roles: {
-    sales: { labelEn: 'Sales', labelAr: 'مبيعات', modules: { businessCustomers: ['read', 'create', 'update'], leads: ['read', 'create', 'update'], deals: ['read', 'create', 'update'], quotations: ['read', 'create', 'update'], products: ['read'], invoices: ['read'], tasks: ['read', 'create', 'update'], inquiries: ['read', 'update'] } },
+    sales: { labelEn: 'Sales', labelAr: 'مبيعات', modules: { businessCustomers: ['read', 'create', 'update'], leads: ['read', 'create', 'update'], deals: ['read', 'create', 'update'], quotations: ['read', 'create', 'update'], contracts: ['read', 'create', 'update'], packages: ['read'], clientMessages: ['read', 'create'], products: ['read'], invoices: ['read'], tasks: ['read', 'create', 'update'], inquiries: ['read', 'update'] } },
     warehouse: { labelEn: 'Warehouse', labelAr: 'مخازن', modules: { products: ['read', 'create', 'update'], stock: ['read', 'create'], warehouses: ['read'], transfers: ['read', 'create'], purchasing: ['read', 'create', 'update'], suppliers: ['read'], tasks: ['read', 'update'] } },
     accountant: { labelEn: 'Accountant', labelAr: 'محاسب', modules: { invoices: ['read', 'create', 'update', 'export'], payments: ['read', 'create', 'update', 'approve', 'export'], expenses: ['read', 'create', 'update', 'export'], ledger: ['read'], businessCustomers: ['read'], purchasing: ['read'], suppliers: ['read'], quotations: ['read'] } },
     // the seven roles of plan 7.7: system admin = the owner, management = the built-in manager, the employee = the built-in employee; the rest are below. "client" has no dashboard at all (client portal).
-    finance_manager: { labelEn: 'Finance manager', labelAr: 'المدير المالي', modules: { journal: ['read', 'create', 'export'], ledgerAccounts: ['read', 'create', 'update'], cashAccounts: ['read', 'create', 'update'], supplierPayments: ['read', 'create', 'export'], projects: ['read'], projectCosts: ['read', 'create', 'export'], invoices: ['read', 'create', 'update', 'export'], payments: ['read', 'create', 'update', 'approve', 'export'], expenses: ['read', 'create', 'update', 'export'], ledger: ['read', 'export'], businessCustomers: ['read'], purchasing: ['read', 'export'], suppliers: ['read'], quotations: ['read'], products: ['read'], stock: ['read'], tasks: ['read'] } },
-    project_manager: { labelEn: 'Project manager', labelAr: 'مدير المشاريع', modules: { projects: ['read', 'create', 'update', 'export'], projectCosts: ['read', 'create', 'export'], deliverables: ['read', 'create', 'update'], tasks: ['read', 'create', 'update', 'export'], businessCustomers: ['read'], deals: ['read'], quotations: ['read'], invoices: ['read'], hr: ['read'], attendance: ['read'], portfolio: ['read', 'create', 'update'], services: ['read'] } },
-    marketing_manager: { labelEn: 'Marketing manager', labelAr: 'مدير التسويق', modules: { leads: ['read', 'create', 'update', 'export'], deals: ['read'], inquiries: ['read', 'update'], businessCustomers: ['read', 'create', 'update'], quotations: ['read'], services: ['read', 'create', 'update'], portfolio: ['read', 'create', 'update'], team: ['read', 'create', 'update'], industries: ['read', 'create', 'update'], careers: ['read'], tasks: ['read', 'create', 'update'] } },
+    finance_manager: { labelEn: 'Finance manager', labelAr: 'المدير المالي', modules: { journal: ['read', 'create', 'export'], ledgerAccounts: ['read', 'create', 'update'], cashAccounts: ['read', 'create', 'update'], supplierPayments: ['read', 'create', 'export'], projects: ['read'], projectCosts: ['read', 'create', 'export'], invoices: ['read', 'create', 'update', 'export'], payments: ['read', 'create', 'update', 'approve', 'export'], expenses: ['read', 'create', 'update', 'export'], ledger: ['read', 'export'], businessCustomers: ['read'], contracts: ['read', 'export'], packages: ['read'], campaigns: ['read', 'export'], purchasing: ['read', 'export'], suppliers: ['read'], quotations: ['read'], products: ['read'], stock: ['read'], tasks: ['read'] } },
+    project_manager: { labelEn: 'Project manager', labelAr: 'مدير المشاريع', modules: { projects: ['read', 'create', 'update', 'export'], projectCosts: ['read', 'create', 'export'], deliverables: ['read', 'create', 'update'], tasks: ['read', 'create', 'update', 'export'], businessCustomers: ['read'], contracts: ['read', 'create', 'update', 'approve'], packages: ['read'], clientMessages: ['read', 'create'], content: ['read'], shoots: ['read', 'create', 'update'], deals: ['read'], quotations: ['read'], invoices: ['read'], hr: ['read'], attendance: ['read'], portfolio: ['read', 'create', 'update'], services: ['read'] } },
+    marketing_manager: { labelEn: 'Marketing manager', labelAr: 'مدير التسويق', modules: { leads: ['read', 'create', 'update', 'export'], deals: ['read'], inquiries: ['read', 'update'], businessCustomers: ['read', 'create', 'update'], quotations: ['read'], services: ['read', 'create', 'update'], portfolio: ['read', 'create', 'update'], team: ['read', 'create', 'update'], industries: ['read', 'create', 'update'], careers: ['read'], tasks: ['read', 'create', 'update'],
+      content: ['read', 'create', 'update', 'delete', 'approve', 'export'], campaigns: ['read', 'create', 'update', 'export'], socialAccounts: ['read', 'create', 'update'], shoots: ['read', 'create', 'update'], packages: ['read', 'create', 'update'], clientMessages: ['read', 'create'], projects: ['read'], hr: ['read'] } },
     client: { labelEn: 'Client', labelAr: 'عميل', modules: {} },
     hr: { labelEn: 'HR', labelAr: 'موارد بشرية', modules: { hr: ['read', 'create', 'update'], attendance: ['read', 'create', 'update'], jobApplications: ['read', 'update'], tasks: ['read'] } },
   },
