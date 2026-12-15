@@ -348,6 +348,11 @@ export function fleetIncidentRows(db: Db, tenantId: string, today: string, nowIs
     overdue: rows('incident', sql`${jf('status')} in ('open', 'in_progress') and coalesce(${jf('escalated')}, 0) = 0 and ${jf('dueAt')} < ${nowIso}`),
   };
 }
+/** Unpaid store orders whose stock hold ran out, unless the customer already sent a payment that waits for review. */
+export function expiredHoldRows(db: Db, tenantId: string, nowIso: string, limit: number) {
+  return db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, 'order'), sql`${jf('status')} = 'awaiting_payment' and ${jf('stockState')} = 'reserved' and ${jf('reservedUntil')} < ${nowIso}
+    and not exists (select 1 from records r where r.tenant_id = ${tenantId} and r.entity_type = 'paymentRequest' and json_extract(r.data, '$.targetId') = records.id and json_extract(r.data, '$.status') = 'pending')`)).limit(limit).all();
+}
 export function businessAlertRows(db: Db, tenantId: string, today: string, soon: string, limit: number) {
   const rows = (type: string, cond: ReturnType<typeof sql>) => db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, type), cond)).limit(limit).all();
   return { late: rows('task', sql`${jf('status')} != 'done' and ${jf('dueDate')} < ${today}`),

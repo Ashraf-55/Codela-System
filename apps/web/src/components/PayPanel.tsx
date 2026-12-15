@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError, api, toApiError } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
 
@@ -10,11 +10,13 @@ const METHOD = { instapay: { ar: 'إنستا باي', en: 'InstaPay' }, vodafone
 const STATUS = { pending: { ar: 'قيد المراجعة', en: 'Pending review' }, approved: { ar: 'مقبول', en: 'Approved' }, rejected: { ar: 'مرفوض', en: 'Rejected' }, refunded: { ar: 'تم الاسترداد', en: 'Refunded' } } as const;
 
 /** Customer side of manual payments: prove ownership with code + phone, see what is owed and the business's InstaPay / Vodafone Cash details, submit reference and/or receipt. Never marks anything as paid. */
-export function PayPanel({ productSlug, locale, currency, site }: { productSlug: string; locale: Locale; currency: string; site?: string }) {
+/** With `lookup` (the store's order page already knows the code and phone) it shows the amount straight away, inside the page, without its own search form. */
+export function PayPanel({ productSlug, locale, currency, site, lookup: known, onSent }: { productSlug: string; locale: Locale; currency: string; site?: string; lookup?: { code: string; phone: string }; onSent?: () => void }) {
   const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const label = ({ ecommerce: ['رقم الطلب', 'Order code'], learning: ['رقم التسجيل', 'Enrollment code'], medical: ['رقم الفاتورة', 'Invoice code'], booking: ['رقم الحجز', 'Booking code'], restaurant: ['رقم الطلب', 'Order code'], automotive: ['رقم الفاتورة', 'Invoice code'], construction: ['رقم الفاتورة', 'Invoice code'], business: ['رقم الفاتورة', 'Invoice code'], fleet: ['رقم الفاتورة', 'Invoice code'] } as Record<string, [string, string]>)[productSlug] ?? ['الرقم', 'Code'];
   const [lookup, setLookup] = useState<{ code: string; phone: string } | null>(null); const [due, setDue] = useState<Due | null>(null); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const [busy, setBusy] = useState(false); const [method, setMethod] = useState('');
   const money = (n: number) => fmtMoney(n, currency, locale);
+  useEffect(() => { if (known) load(known.code, known.phone).catch((x) => setMsg({ ok: false, text: (x as ApiError).message })); }, [known?.code, known?.phone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function load(code: string, phone: string) {
     const r = await api<Due>(`/public/actions/paymentDue?code=${encodeURIComponent(code)}&phone=${encodeURIComponent(phone)}`, { site }); setDue(r.data); setLookup({ code, phone }); setMethod((m) => m || r.data.accounts[0]?.method || '');
@@ -32,22 +34,20 @@ export function PayPanel({ productSlug, locale, currency, site }: { productSlug:
         const j = await up.json().catch(() => ({})); if (!up.ok) throw toApiError(up.status, j, up.statusText); receiptId = j.data.receiptId;
       }
       await api('/public/actions/submitPayment', { method: 'POST', site, body: { ...lookup, method, amount: Math.round(Number(f.get('amount')) * 100), reference: String(f.get('reference') ?? '').trim() || undefined, payerName: String(f.get('payerName') ?? '').trim() || undefined, receiptId } });
-      form.reset(); setMsg({ ok: true, text: t('تم إرسال طلب الدفع. لن يُحتسب إلا بعد موافقة المسؤول.', 'Payment request sent. It counts only after the business approves it.') }); await load(lookup.code, lookup.phone);
+      form.reset(); setMsg({ ok: true, text: t('تم إرسال طلب الدفع. لن يُحتسب إلا بعد موافقة المسؤول.', 'Payment request sent. It counts only after the business approves it.') }); await load(lookup.code, lookup.phone); onSent?.();
     } catch (x) { setMsg({ ok: false, text: (x as ApiError).message }); } finally { setBusy(false); }
   }
   const acc = due?.accounts.find((a) => a.method === method);
-  return (
-    <section id="pay" className="block"><div className="container stack" style={{ maxWidth: 720 }}>
-      <h2>{t('ادفع عبر إنستا باي أو فودافون كاش', 'Pay with InstaPay or Vodafone Cash')}</h2>
-      <form className="card stack" onSubmit={find}>
+  const body = (<>
+      {!known && <form className="card stack" onSubmit={find}>
         <label className="field">{t(label[0], label[1])} *<input name="code" required className="ltr" autoComplete="off" /></label>
         <label className="field">{t('رقم هاتفك', 'Your phone')} *<input name="phone" required type="tel" className="ltr" autoComplete="tel" /></label>
         <div><button className="btn primary" disabled={busy}>{busy && !due ? '…' : t('عرض المبلغ المستحق', 'Show amount due')}</button></div>
-      </form>
+      </form>}
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
       {due && (
         <div className="card stack">
-          <div className="row between"><b className="mono">{due.code}</b><span>{t('المستحق', 'Amount due')}: <b>{money(due.due)}</b></span></div>
+          <div className="row between">{!known && <b className="mono">{due.code}</b>}<span>{t('المستحق', 'Amount due')}: <b>{money(due.due)}</b></span></div>
           {due.pending > 0 && <p className="muted small">{t('طلبات قيد المراجعة بقيمة', 'Pending requests worth')} {money(due.pending)}</p>}
           {due.accounts.length === 0 && <div className="alert warn">{t('لم يضبط النشاط طرق دفع بعد. تواصل معه مباشرة.', 'The business has not set up payment methods yet. Please contact them directly.')}</div>}
           {due.payable > 0 && due.accounts.length > 0 && (
@@ -65,6 +65,12 @@ export function PayPanel({ productSlug, locale, currency, site }: { productSlug:
           {due.requests.length > 0 && <div className="stack"><b>{t('طلباتك', 'Your requests')}</b>{due.requests.map((r) => <div key={r.code} className="row between"><span><b className="mono">{r.code}</b> · {METHOD[r.method as 'instapay']?.[locale] ?? r.method} · {money(r.amount)}</span><span className={`badge ${r.status === 'approved' ? 'ok' : r.status === 'rejected' ? 'bad' : 'warn'}`}>{STATUS[r.status as 'pending']?.[locale] ?? r.status}</span>{r.reviewNote && <span className="small muted">{r.reviewNote}</span>}</div>)}</div>}
         </div>
       )}
+  </>);
+  if (known) return <div className="stack" id="pay">{body}</div>;
+  return (
+    <section id="pay" className="block"><div className="container stack" style={{ maxWidth: 720 }}>
+      <h2>{t('ادفع عبر إنستا باي أو فودافون كاش', 'Pay with InstaPay or Vodafone Cash')}</h2>
+      {body}
     </div></section>
   );
 }

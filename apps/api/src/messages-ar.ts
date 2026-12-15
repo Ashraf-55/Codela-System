@@ -6,6 +6,7 @@ import { ENUM_LABELS, FIELD_LABELS } from './products/labels';
 import { PRODUCTS } from './products/registry';
 
 export const MESSAGE_AR: Record<string, string> = {
+  "Record or approve the payment first; the order becomes paid by itself": "سجّل الدفعة أو اقبل إيصال الدفع أولًا؛ الطلب يصبح «مدفوع» تلقائيًا",
   "This item is not waiting for your decision": "هذا العنصر لا ينتظر قرارك",
   "Tell us what to change": "اكتب لنا التعديلات المطلوبة",
   "This contract is not waiting for your signature": "هذا العقد لا ينتظر توقيعك",

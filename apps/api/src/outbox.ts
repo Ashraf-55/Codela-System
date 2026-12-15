@@ -8,6 +8,7 @@ import { renderTemplate } from './templates';
 import { queueAppointmentReminders, queueRenewalNotices } from './reminders';
 import { queueBusinessAlerts } from './business-alerts';
 import { runFleetIncidents } from './fleet-incidents';
+import { runStoreHolds } from './store-holds';
 import { queueLearningNotices, scrubOldLearningNotices } from './learning-notices';
 
 export type Channel = 'email' | 'sms' | 'whatsapp';
@@ -56,7 +57,7 @@ export function startOutboxWorker(db: Db, providers: Providers, everyMs = 60_000
   let lastReminders = 0;
   const t = setInterval(() => {
     const now = Date.now();
-    if (now - lastReminders >= 3_600_000) { lastReminders = now; try { queueAppointmentReminders(db); queueRenewalNotices(db); queueBusinessAlerts(db); runFleetIncidents(db); queueLearningNotices(db); scrubOldLearningNotices(db); } catch (e) { console.error('[outbox] reminders failed', String((e as Error)?.message ?? e)); } }
+    if (now - lastReminders >= 3_600_000) { lastReminders = now; try { queueAppointmentReminders(db); queueRenewalNotices(db); queueBusinessAlerts(db); runFleetIncidents(db); runStoreHolds(db); queueLearningNotices(db); scrubOldLearningNotices(db); } catch (e) { console.error('[outbox] reminders failed', String((e as Error)?.message ?? e)); } }
     retryDue(db, providers).catch((e) => console.error('[outbox] retry failed', String(e?.message ?? e)));
   }, everyMs); t.unref(); return () => clearInterval(t);
 }

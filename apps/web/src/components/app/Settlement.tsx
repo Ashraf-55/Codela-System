@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import { useApp } from '@/components/app/AppShell';
+import { Steps } from '@/components/Steps';
 
 type D = Record<string, unknown>;
 const STEPS = [['preparedBy', 'أعدّها', 'Prepared'], ['reviewedBy', 'راجعها المحاسب', 'Reviewed'], ['approvedBy', 'اعتمدتها الإدارة', 'Approved'], ['paidBy', 'اتصرفت', 'Paid']] as const;
@@ -26,9 +27,7 @@ export function Settlement({ id, data }: { id: string; data: D }) {
         {terms.map(([k, a, e, op]) => <div key={k} className="sum-term">{op && <b className="sum-op" aria-hidden>{op}</b>}<span><small className="muted">{ar ? a : e}</small><b className="mono">{app.money(Math.abs(n(k)))}</b></span></div>)}
         <div className="sum-term total"><b className="sum-op" aria-hidden>=</b><span><small>{reversal ? (ar ? 'يُسترد من التاجر' : 'Back from the merchant') : (ar ? 'صافي المستحق للتاجر' : 'Net due to the merchant')}</small><b className="mono">{app.money(Math.abs(n('payable')))}</b></span></div>
       </div>
-      <ol className="route" aria-label={ar ? 'خطوات الاعتماد' : 'Approval steps'}>
-        {STEPS.map(([k, a, e], i) => <li key={k} className={`route-stop ${data[k] ? 'done' : i === done && !['rejected', 'cancelled'].includes(String(data.status)) ? 'now' : ''}`}><span className="route-dot">{data[k] ? '✓' : i + 1}</span><span><b>{ar ? a : e}</b><small className="muted">{String(data[k] ?? '—')}</small></span></li>)}
-      </ol>
+      <Steps label={ar ? 'خطوات الاعتماد' : 'Approval steps'} steps={STEPS.map(([k, a, e], i) => ({ key: k, label: ar ? a : e, sub: String(data[k] ?? '—'), state: data[k] ? 'done' : i === done && !['rejected', 'cancelled'].includes(String(data.status)) ? 'now' : 'todo' }))} />
       {data.status === 'paid' && !reversal && app.entity('merchantSettlement')?.canCreate && <div className="row between"><span className="muted small">{ar ? 'التسوية المصروفة لا تُعدّل. التصحيح يكون بتسوية عكسية فقط.' : 'A paid settlement is never edited: it is corrected by a reversing settlement only.'}</span><button className="btn" disabled={busy} onClick={() => void reverse()}>↩️ {ar ? 'قيد عكسي' : 'Reverse'}</button></div>}
       {err && <p className="error small" role="alert">{err}</p>}
     </div>

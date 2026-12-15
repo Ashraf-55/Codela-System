@@ -22,7 +22,7 @@ describe('website builder: every product starts with real "who we are / what we 
       expect(by('about')?.content.items?.length, `${product} highlights`).toBe(4);
       expect(by('services')?.content.items?.length, `${product} services`).toBe(4);
       expect(by('services')?.content.items?.every((x) => x.title && x.text)).toBe(true);
-      expect(by('hours')?.enabled).toBe(true); expect(draft.hours.weekly).toHaveLength(7);
+      expect(by('hours')?.enabled).toBe(product !== 'ecommerce'); expect(draft.hours.weekly).toHaveLength(7); // an online store has no opening hours unless the owner turns them on (plan 6.2)
       // nothing is public until the owner publishes
       expect((await publicSite(app, slug)).status).toBe(404);
       expect((await t.post('/api/v1/tenant/site/publish')).status).toBe(200);

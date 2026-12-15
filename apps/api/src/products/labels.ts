@@ -4,6 +4,7 @@
 export type Bi = readonly [ar: string, en: string];
 
 export const FIELD_LABELS: Record<string, Bi> = {
+  onSale: ['عليه عرض', 'On offer'], openingStock: ['الكمية المتاحة الآن (منتج بدون مقاسات أو ألوان)', 'Quantity in stock now (product without sizes or colours)'], manualPay: ['دفع بتحويل وإيصال', 'Paid by transfer with a receipt'], reserved: ['محجوز لطلبات لم تُدفع', 'Held for unpaid orders'], stockState: ['حالة المخزون للطلب', 'Order stock'], reservedUntil: ['المخزون محجوز حتى', 'Stock held until'],
   // fleet network (phase 8 step 3)
   hubId: ['مركز الفرز التابع له', 'Sorting hub'], dailyCapacity: ['السعة اليومية (شحنة)', 'Daily capacity (parcels)'], fromHubId: ['من مركز', 'From hub'], toHubId: ['إلى مركز', 'To hub'], departureTime: ['ميعاد المغادرة', 'Departure time'],
   costPerTrip: ['تكلفة الرحلة', 'Cost per trip'], lineId: ['خط النقل', 'Transport line'], delayMinutes: ['التأخير (دقيقة)', 'Delay (minutes)'], shipmentCount: ['عدد الشحنات', 'Shipments'], loadGrams: ['الحمولة (جرام)', 'Load (grams)'],
@@ -251,6 +252,7 @@ export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
 };
 
 export const ENUM_LABELS: Record<string, Bi> = {
+  awaiting_payment: ['بانتظار الدفع', 'Awaiting payment'], deducted: ['خرج من المخزن', 'Taken out of stock'],
   branch: ['فرع', 'Branch'], hub: ['مركز فرز', 'Sorting hub'], departed: ['غادرت', 'Departed'],
   delay: ['تأخير', 'Delay'], cod_mismatch: ['فرق تحصيل', 'Cash difference'], complaint: ['شكوى', 'Complaint'], operations: ['العمليات', 'Operations'], finance: ['الحسابات', 'Finance'], customer_service: ['خدمة العملاء', 'Customer service'],
   matched: ['مطابق', 'Matched'], mismatch: ['فيه فرق', 'Difference'], settlement: ['خصم من تسوية', 'Settlement deduction'], reversed: ['اتعكست', 'Reversed'], fees: ['رسوم شحن', 'Shipping fees'],

@@ -157,7 +157,7 @@ export function defaultSections(productSlug: string, locale: SiteLocale, name: s
     { type: 'hero', enabled: true, content: { title: sub(c.heroTitle), text: sub(c.hero), ...(v ? { tagline: v.tagline[l], features: v.features.map((f) => ({ icon: f.icon, title: f.title[l] })) } : {}) } },
     { type: 'about', enabled: true, content: { title: sub(c.aboutTitle), text: sub(c.about), items: c.why.map((w, n) => ({ title: sub(w), ...(v?.whyIcons[n] ? { icon: v.whyIcons[n] } : {}) })) } },
     { type: 'services', enabled: true, content: { title: sub(c.servicesTitle), text: sub(c.servicesIntro), items: c.services.map((x, n) => ({ title: sub(x.title), text: sub(x.text), ...(v?.serviceIcons[n] ? { icon: v.serviceIcons[n] } : {}) })) } },
-    { type: 'hours', enabled: true, content: {} },
+    { type: 'hours', enabled: productSlug !== 'ecommerce', content: {} }, // an online store has no opening hours unless the owner turns them on
     { type: 'contact', enabled: true, content: {} },
   ];
 }

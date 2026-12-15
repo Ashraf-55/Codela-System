@@ -191,6 +191,21 @@ async function main() {
       if (pr.status === 201) await portal.post('/api/v1/public/portal/business/messages').set('Host', ph).set('x-csrf-token', pr.body.data.csrfToken).send({ body: 'ممتاز، متى نتوقع النسخة النهائية؟', projectId: pj });
       rows.push(`business: demo project + employee logins emp@demo.local, sara@demo.local, manager mona@demo.local + client portal client@demo.local (${pr.status === 201 ? 'created' : 'not created: ' + pr.status})`);
     }
+    if (p === 'ecommerce' && made.variant?.length) { // stock comes only from stock movements; InstaPay / Vodafone Cash for the order page; two sample orders
+      const mk = async (entity: string, body: object) => (await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body)).body.data?.id as string;
+      for (const [i, qty] of [25, 12, 8, 5].entries()) if (made.variant[i]) await mk('stockMovement', { variantId: made.variant[i], type: 'in', qty, reason: 'رصيد افتتاحي' });
+      await agent.patch(`/api/v1/tenant/p/shippingMethod/${made.shippingMethod[0]}`).set('x-csrf-token', csrf).send({ zones: [{ city: 'أسوان', fee: 9000 }, { city: 'الإسكندرية', fee: 6000 }] });
+      const wallet = await mk('paymentMethod', { name: 'إنستا باي / فودافون كاش', type: 'wallet', active: true });
+      await mk('paymentAccount', { method: 'instapay', handle: 'zohor@instapay', accountName: 'متجر الزهور' }); await mk('paymentAccount', { method: 'vodafone_cash', handle: '01012345678', accountName: 'متجر الزهور' });
+      await mk('product', { name: 'كوب سيراميك', categoryId: made.category[1], basePrice: 15000, status: 'active', description: 'منتج بدون مقاسات: كميته تُكتب مع إضافته', openingStock: 30 });
+      const ph = `${slug}.${process.env.ROOT_DOMAIN ?? 'localhost'}`; const buy = (body: object) => request(app).post('/api/v1/public/actions/checkout').set('Host', ph).send(body);
+      const who = { customer: { name: 'نورهان أحمد', phone: '01033344455' }, address: { name: 'نورهان أحمد', phone: '01033344455', address: '12 شارع النيل', city: 'الإسكندرية' } };
+      const a1 = await buy({ ...who, lines: [{ variantId: made.variant[0], qty: 2 }], shippingMethodId: made.shippingMethod[0], paymentMethodId: wallet }); // waits for her transfer + receipt
+      const a2 = await buy({ ...who, lines: [{ variantId: made.variant[3], qty: 1 }], shippingMethodId: made.shippingMethod[1], paymentMethodId: made.paymentMethod[0] }); // cash on delivery
+      const cod = (await agent.get('/api/v1/tenant/p/order?q=' + encodeURIComponent('نورهان') + '&pageSize=5')).body.data?.find((o: { code: string }) => o.code === a2.body.data?.orderCode);
+      if (cod) await agent.patch(`/api/v1/tenant/p/order/${cod.id}`).set('x-csrf-token', csrf).send({ status: 'confirmed' });
+      rows.push(`ecommerce: orders ${a1.body.data?.orderCode} (awaiting payment) and ${a2.body.data?.orderCode} (cash on delivery, confirmed); track with phone 01033344455`);
+    }
     if (p === 'fleet' && made.driver?.[0]) { // the driver portal (/driver) for the first demo driver
       // the demo fleet shows six logins (owner, driver, four job roles): like the demo company it trials the Professional plan instead of Starter (3 users)
       db.$client.prepare("update subscriptions set plan_id = (select id from plans where product_slug = 'fleet' and tier = 'professional') where tenant_id = ?").run(r.body.data.tenant.id);

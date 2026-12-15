@@ -11,11 +11,13 @@ import { EmployeeRecord } from '@/components/app/EmployeeRecord';
 import { RouteStrip, type RouteRow } from '@/components/app/RouteStrip';
 import { ConvertRequest } from '@/components/app/ConvertRequest';
 import { Settlement } from '@/components/app/Settlement';
+import { Steps, orderSteps } from '@/components/Steps';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
 
 /** Business records with a printable page (invoice, payment receipt, contract). */
 const ROUTE_SHOWS = ['currentHubId', 'nextLineId', 'destBranchId'];
+const STORE_ORDER_HIDES = ['status', 'manualPay', 'placedDay']; // the status is on top with the steps; placedDay repeats placedAt
 const SETTLEMENT_SHOWS = ['codTotal', 'feesTotal', 'returnsTotal', 'payable', 'preparedBy', 'reviewedBy', 'approvedBy', 'paidBy']; // the settlement panel shows the sum and who did each step
 const PRINTABLE: Record<string, string> = { invoice: 'invoice', payment: 'receipt', contract: 'contract' };
 
@@ -49,10 +51,11 @@ export default function RecordPage() {
         <div className="card flat"><div className="row"><b>{fieldLabel(stateKey, locale, stateField)}:</b><Cell field={stateField} value={rec.data[stateKey]} /><span className="grow" />{locked && <span className="muted small">🔒 {locale === 'ar' ? 'مُقفل — لا يمكن تعديله بعد الآن' : 'Locked — it can no longer be changed'}</span>}
           {!locked && (def.flow ? def.flow[String(rec.data[stateKey])] ?? [] : stateField.values!).filter((v) => v !== rec.data[stateKey] && (def.canApprove || !def.approvalValues?.includes(v))).map((v) => <button key={v} className="btn sm" onClick={() => move(v)}>{enumLabel(v, locale, stateField)}</button>)}</div></div>)}
       {entity === 'merchantSettlement' && !editing && <Settlement id={String(id)} data={rec.data} />}
+      {app.me.tenant.productSlug === 'ecommerce' && entity === 'order' && !editing && !['cancelled', 'returned'].includes(String(rec.data.status)) && <div className="card"><Steps label={locale === 'ar' ? 'مراحل الطلب' : 'Order stages'} steps={orderSteps(String(rec.data.status), !!rec.data.manualPay, locale === 'ar')} /></div>}
       {editing ? <div className="card"><EntityForm def={def} record={rec} onSaved={() => { setEditing(false); setMsg({ ok: true, text: t('saved') }); res.reload(); }} /></div> : (
         <div className="card"><dl className="dl">
           {rec.code && <><dt>{t('code')}</dt><dd className="mono">{rec.code}</dd></>}
-          {Object.entries(def.fields).filter(([k, f]) => !f.hidden || (!!rec.data[k] && !rec.data[`${k}Id`])).filter(([k, f]) => !(f.type === 'string' && typeof rec.data[k] === 'string' && refShown.has(rec.data[k] as string))).filter(([k]) => !(inRoute && ROUTE_SHOWS.includes(k)) && !(entity === 'merchantSettlement' && SETTLEMENT_SHOWS.includes(k))).filter(([k, f]) => !(priced && f.type === 'lines' && k !== priced)).map(([k, f]) => /* an older field still shows while its replacement is empty */ <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd>{entity === 'shipment' && k === 'route' ? <RouteStrip rows={(rec.data.route as RouteRow[] | undefined) ?? []} currentHubId={rec.data.currentHubId as string | undefined} destBranchId={rec.data.destBranchId as string | undefined} moving={rec.data.status === 'in_transit'} /> : <Cell field={f} value={rec.data[k]} name={k} />}</dd></div>)}
+          {Object.entries(def.fields).filter(([k, f]) => !f.hidden || (!!rec.data[k] && !rec.data[`${k}Id`])).filter(([k, f]) => !(f.type === 'string' && typeof rec.data[k] === 'string' && refShown.has(rec.data[k] as string))).filter(([k]) => !(inRoute && ROUTE_SHOWS.includes(k)) && !(entity === 'merchantSettlement' && SETTLEMENT_SHOWS.includes(k)) && !(entity === 'order' && app.me.tenant.productSlug === 'ecommerce' && (STORE_ORDER_HIDES.includes(k) || (k === 'reservedUntil' && !rec.data[k])))).filter(([k, f]) => !(priced && f.type === 'lines' && k !== priced)).map(([k, f]) => /* an older field still shows while its replacement is empty */ <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd>{entity === 'shipment' && k === 'route' ? <RouteStrip rows={(rec.data.route as RouteRow[] | undefined) ?? []} currentHubId={rec.data.currentHubId as string | undefined} destBranchId={rec.data.destBranchId as string | undefined} moving={rec.data.status === 'in_transit'} /> : <Cell field={f} value={rec.data[k]} name={k} />}</dd></div>)}
           <dt>{t('createdAt')}</dt><dd className="mono">{new Date(rec.createdAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</dd></dl>
           {readOnlyKeys.length > 0 && <p className="muted small">{locale === 'ar' ? 'الحقول المحسوبة تُدار بواسطة النظام.' : 'Computed fields are managed by the system.'}</p>}</div>)}
       {app.me.tenant.productSlug === 'business' && entity === 'employee' && !editing && <EmployeeRecord id={String(id)} />}

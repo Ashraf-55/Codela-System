@@ -20,7 +20,8 @@ async function seed(s: TC, stock = 10) {
 }
 const order = (x: Awaited<ReturnType<typeof seed>>, over: object = {}) => ({ customerId: x.cust.id, shippingMethodId: x.ship.id, paymentMethodId: x.pay.id,
   lines: [{ variantId: x.variant.id, qty: 2 }], shipName: 'Sara', shipPhone: '01001234567', shipAddress: '1 Nile St', shipCity: 'Cairo', ...over });
-const stockOf = async (s: TC, id: string) => (await s.get('variant', id)).body.data.data.stock as number;
+// what can be sold: physical stock minus what unpaid orders hold (plan 14.1); an order holds its stock at once and takes it out when paid or confirmed
+const stockOf = async (s: TC, id: string) => (await s.get('variant', id)).body.data.data.available as number;
 
 describe('catalog & inventory', () => {
   it('variants: unique SKU, readonly stock, ledger-driven stock', async () => {
@@ -231,5 +232,88 @@ describe('payment records and exchanges', () => {
     expect((await s.get('returnRequest', r.id)).body.data.data).toMatchObject({ status: 'exchanged', replacementOrderId: rep.id }); expect((await s.patch('returnRequest', r.id, { reason: 'x' })).status).not.toBe(200);
     const plain = (await s.create('returnRequest', { orderId: o.id, reason: 'broken', lines: [{ variantId: x.variant.id, qty: 1 }] })).body.data; for (const st of ['approved', 'received']) await s.patch('returnRequest', plain.id, { status: st });
     expect((await s.patch('returnRequest', plain.id, { status: 'exchanged', replacementOrderId: rep.id })).body.error.code).toBe('INVALID_TRANSITION');
+  });
+});
+
+describe('store phase 9 (plan 14.1): payment steps, stock holds, shipping zones, offers', () => {
+  const pub = (path: string, slug = 'alpha') => ({ get: () => request(ctx.app).get(`/api/v1/public/${path}`).set('Host', host(slug)), post: (b: object) => request(ctx.app).post(`/api/v1/public/${path}`).set('Host', host(slug)).send(b) });
+  const physical = async (s: TC, id: string) => (await s.get('variant', id)).body.data.data.stock as number;
+  async function manualOrder(s: TC, x: Awaited<ReturnType<typeof seed>>, qty = 2) {
+    const wallet = (await s.create('paymentMethod', { name: 'Vodafone Cash', type: 'wallet' })).body.data;
+    await s.create('paymentAccount', { method: 'vodafone_cash', handle: '01012345678', accountName: 'Shop' });
+    const c = await pub('actions/checkout').post({ customer: { name: 'Mona', phone: '01022223333' }, address: { name: 'Mona', phone: '01022223333', address: '9 Nile', city: 'Giza' },
+      lines: [{ variantId: x.variant.id, qty }], shippingMethodId: x.ship.id, paymentMethodId: wallet.id });
+    expect(c.status).toBe(201); return (await s.list('order', `?q=Mona`)).body.data[0] as { id: string; code: string; data: Record<string, unknown> };
+  }
+
+  it('a manual payment order waits for payment, holds its stock, and becomes paid (stock out, invoice) only when the receipt is approved', async () => {
+    const s = await shop(); const x = await seed(s); const o = await manualOrder(s, x);
+    expect(o.data.status).toBe('awaiting_payment'); expect(o.data.stockState).toBe('reserved'); expect(o.data.reservedUntil).toBeTruthy();
+    expect(await physical(s, x.variant.id)).toBe(10); expect(await stockOf(s, x.variant.id)).toBe(8); // held, not taken out
+    expect((await s.patch('order', o.id, { status: 'paid' })).body.error.code).toBe('PAYMENT_REQUIRED'); // "paid" is never set by hand
+    const due = await pub(`actions/paymentDue?code=${o.code}&phone=01022223333`).get(); expect(due.body.data.payable).toBe(Number(o.data.total)); expect(due.body.data.accounts[0].handle).toBe('01012345678');
+    expect((await pub('actions/submitPayment').post({ code: o.code, phone: '01022223333', method: 'vodafone_cash', amount: o.data.total, reference: 'VF-778899' })).status).toBe(201);
+    const req = (await s.list('paymentRequest')).body.data[0]; expect((await s.patch('paymentRequest', req.id, { status: 'approved' })).status).toBe(200);
+    const after = (await s.get('order', o.id)).body.data.data;
+    expect(after).toMatchObject({ status: 'paid', paymentStatus: 'paid', stockState: 'deducted' });
+    expect(await physical(s, x.variant.id)).toBe(8); expect(await stockOf(s, x.variant.id)).toBe(8);
+    expect((await s.list('invoice', `?orderId=${o.id}`)).body.meta.total).toBe(1);
+    for (const st of ['processing', 'shipped', 'delivered']) expect((await s.patch('order', o.id, { status: st })).status).toBe(200);
+  });
+
+  it('cash on delivery: new -> confirmed takes the stock out; cancelling a held order frees it; nobody can buy what is held', async () => {
+    const s = await shop(); const x = await seed(s, 3);
+    const a = (await s.create('order', order(x, { lines: [{ variantId: x.variant.id, qty: 2 }] }))).body.data;
+    expect(a.data.status).toBe('pending'); expect(await stockOf(s, x.variant.id)).toBe(1);
+    const tooMuch = await s.create('order', order(x, { lines: [{ variantId: x.variant.id, qty: 2 }] }));
+    expect(tooMuch.status).toBe(409); expect(tooMuch.body.error.code).toBe('INSUFFICIENT_STOCK');
+    expect((await s.create('stockMovement', { variantId: x.variant.id, type: 'damaged', qty: 2 })).status).toBe(409); // cannot write off held stock
+    expect((await s.patch('order', a.id, { status: 'confirmed' })).status).toBe(200);
+    expect(await physical(s, x.variant.id)).toBe(1); expect((await s.get('order', a.id)).body.data.data.stockState).toBe('deducted');
+    const b = (await s.create('order', order(x, { lines: [{ variantId: x.variant.id, qty: 1 }] }))).body.data; expect(await stockOf(s, x.variant.id)).toBe(0);
+    expect((await s.patch('order', b.id, { status: 'cancelled' })).status).toBe(200);
+    expect(await stockOf(s, x.variant.id)).toBe(1); expect(await physical(s, x.variant.id)).toBe(1); expect((await s.get('order', b.id)).body.data.data.stockState).toBe('released');
+  });
+
+  it('an unpaid order past its hold time is cancelled by the hourly job and frees the stock, unless a receipt waits for review', async () => {
+    const { runStoreHolds } = await import('../src/store-holds');
+    const s = await shop(); const x = await seed(s); const o1 = await manualOrder(s, x, 1);
+    const c2 = await pub('actions/checkout').post({ customer: { name: 'Hoda', phone: '01033334444' }, address: { name: 'Hoda', phone: '01033334444', address: '1 St', city: 'Cairo' },
+      lines: [{ variantId: x.v2.id, qty: 3 }], shippingMethodId: x.ship.id, paymentMethodId: o1.data.paymentMethodId });
+    const o2 = (await s.list('order', '?q=Hoda')).body.data[0];
+    expect((await pub('actions/submitPayment').post({ code: o2.code, phone: '01033334444', method: 'vodafone_cash', amount: o2.data.total, reference: 'VF-123456' })).status).toBe(201);
+    expect(c2.status).toBe(201);
+    expect(runStoreHolds(ctx.db, new Date(Date.now() + 47 * 3_600_000)).cancelled).toBe(0); // the default hold is 48 hours
+    expect(runStoreHolds(ctx.db, new Date(Date.now() + 49 * 3_600_000)).cancelled).toBe(1);
+    expect((await s.get('order', o1.id)).body.data.data).toMatchObject({ status: 'cancelled', stockState: 'released' }); expect(await stockOf(s, x.variant.id)).toBe(10);
+    expect((await s.get('order', o2.id)).body.data.data.status).toBe('awaiting_payment'); // a receipt is waiting: never cancelled by the job
+    expect(runStoreHolds(ctx.db, new Date(Date.now() + 49 * 3_600_000)).cancelled).toBe(0);
+  });
+
+  it('shipping by zone, offers flag, category image, low-stock notice', async () => {
+    const s = await shop(); const x = await seed(s);
+    expect((await s.patch('shippingMethod', x.ship.id, { zones: [{ city: 'Aswan', fee: 9000 }] })).status).toBe(200);
+    const q = (city: string) => pub('actions/quote').post({ lines: [{ variantId: x.variant.id, qty: 1 }], shippingMethodId: x.ship.id, city });
+    expect((await q('aswan ')).body.data.shippingFee).toBe(9000); expect((await q('Cairo')).body.data.shippingFee).toBe(5000);
+    const sale = (await s.create('product', { name: 'Sale Bag', basePrice: 10000, compareAtPrice: 15000, status: 'active' })).body.data; expect(sale.data.onSale).toBe(true);
+    expect((await pub('catalog/product?onSale=true').get()).body.data.map((p: { name: string }) => p.name)).toEqual(['Sale Bag']);
+    expect((await s.patch('category', x.cat.id, { image: 'https://img.test/shirts.jpg' })).status).toBe(200);
+    expect((await pub('catalog/category').get()).body.data[0].image).toBe('https://img.test/shirts.jpg');
+    await s.patch('variant', x.variant.id, { reorderLevel: 8 });
+    await s.create('order', order(x, { lines: [{ variantId: x.variant.id, qty: 3 }] }));
+    expect((await s.get('variant', x.variant.id)).body.data.data.lowStock).toBe(true);
+    const notes = await s.agent.get('/api/v1/tenant/notifications'); expect(JSON.stringify(notes.body)).toMatch(/SH-RED-M/);
+  });
+});
+
+describe('store phase 9: a simple product is ready to sell in one step', () => {
+  it('opening stock creates the single variant and its stock; later edits do not touch stock', async () => {
+    const s = await shop();
+    const p = (await s.create('product', { name: 'Mug', basePrice: 15000, status: 'active', openingStock: 7 })).body.data;
+    const vs = (await s.list('variant', `?productId=${p.id}`)).body.data; expect(vs.length).toBe(1); expect(vs[0].data).toMatchObject({ sku: p.code, stock: 7, available: 7 });
+    expect((await s.get('product', p.id)).body.data.data.openingStock ?? null).toBeNull(); // used once, not kept as a misleading number
+    await s.patch('product', p.id, { openingStock: 99, basePrice: 16000 });
+    expect((await s.list('variant', `?productId=${p.id}`)).body.data[0].data.stock).toBe(7);
+    const none = (await s.create('product', { name: 'Shirt', basePrice: 1, status: 'active' })).body.data; expect((await s.list('variant', `?productId=${none.id}`)).body.meta.total).toBe(0);
   });
 });
