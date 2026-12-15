@@ -93,6 +93,13 @@ const SAMPLES: Record<string, [string, object][]> = {
     ['shipment', { senderId: '@customer#0', branchId: '@branch#2', recipientName: 'هالة محمود', recipientPhone: '01033344455', recipientAddress: '22 شارع عباس العقاد', areaId: '@area#0', serviceType: 'express', priority: 'high', weightGrams: 900, codAmount: 45000 }],
     ['shipment', { senderId: '@customer#0', branchId: '@branch#2', recipientName: 'عمر سعيد', recipientPhone: '01044455566', recipientAddress: '7 شارع فؤاد', areaId: '@area#1', serviceType: 'standard', weightGrams: 3000 }],
     ['assignment', { shipmentId: '@shipment#0', driverId: '@driver#0' }], ['incident', { shipmentId: '@shipment#0', type: 'damaged', description: 'العميل بلّغ إن الكرتونة وصلت مفتوحة من جنب' }], ['shipment@1', { status: 'picked_up' }], ['shipment@1', { status: 'at_hub' }], ['lineTrip', { lineId: '@transportLine#0', date: '@d+0' }],
+    // step 6 finance cycle: two cash deliveries by سامي already handed over (matched), one by حسن still with him (the settlement is prepared below by the cashier)
+    ['shipment', { senderId: '@customer#0', branchId: '@branch#2', recipientName: 'ياسمين فاروق', recipientPhone: '01055566677', recipientAddress: '9 شارع مصدق', areaId: '@area#0', serviceType: 'standard', weightGrams: 1000, codAmount: 120000 }],
+    ['shipment', { senderId: '@customer#0', branchId: '@branch#2', recipientName: 'محمود عادل', recipientPhone: '01066677788', recipientAddress: '40 شارع جامعة الدول', areaId: '@area#0', serviceType: 'standard', weightGrams: 2000, codAmount: 60000 }],
+    ['shipment', { senderId: '@customer#0', branchId: '@branch#2', recipientName: 'نادين سامح', recipientPhone: '01077788899', recipientAddress: '5 شارع الثورة', areaId: '@area#0', serviceType: 'express', weightGrams: 1200, codAmount: 35000 }],
+    ['assignment', { shipmentId: '@shipment#4', driverId: '@driver#1' }], ['assignment', { shipmentId: '@shipment#5', driverId: '@driver#1' }], ['assignment', { shipmentId: '@shipment#6', driverId: '@driver#0', vehicleId: '@fleetVehicle#0' }],
+    ...[4, 5, 6].flatMap((i) => ['picked_up', 'out_for_delivery', 'delivered'].map((status) => [`shipment@${i}`, { status }] as [string, Record<string, unknown>])),
+    ['cashHandover', { driverId: '@driver#1', countedAmount: 180000, receiptNo: '101' }],
     ['shippingRequest', { name: 'متجر بيتي أونلاين', phone: '01155566677', pickupAddress: 'قنا، شارع الجمهورية', dropAddress: 'القاهرة، مدينة نصر، 12 شارع مكرم عبيد', weightGrams: 2000, serviceType: 'express', description: 'ملابس' }]],
 };
 // a sample value '@entity#n' is the id of the n-th sample row of that entity made above it; '@d+n' is the date n days from today;
@@ -185,8 +192,20 @@ async function main() {
       rows.push(`business: demo project + employee logins emp@demo.local, sara@demo.local, manager mona@demo.local + client portal client@demo.local (${pr.status === 201 ? 'created' : 'not created: ' + pr.status})`);
     }
     if (p === 'fleet' && made.driver?.[0]) { // the driver portal (/driver) for the first demo driver
+      // the demo fleet shows six logins (owner, driver, four job roles): like the demo company it trials the Professional plan instead of Starter (3 users)
+      db.$client.prepare("update subscriptions set plan_id = (select id from plans where product_slug = 'fleet' and tier = 'professional') where tenant_id = ?").run(r.body.data.tenant.id);
       const x = await agent.post('/api/v1/tenant/fleet/driver-accounts').set('x-csrf-token', csrf).send({ driverId: made.driver[0], email: 'driver@demo.local', password: PASSWORD });
       rows.push(`fleet: driver portal login driver@demo.local (${x.status === 201 ? 'created' : 'not created: ' + x.status})`);
+      // the job roles: the accountant reviews the settlement the owner prepared; the owner cannot review his own
+      for (const [name, email, role] of [['هبة (محاسبة)', 'fleet-acc@demo.local', 'accountant'], ['طارق (مسؤول التوزيع)', 'dispatch@demo.local', 'dispatcher'], ['رامي (مشرف مركز الفرز)', 'hub@demo.local', 'hub_supervisor'], ['دينا (خدمة العملاء)', 'cs@demo.local', 'customer_service']]) {
+        const r = await agent.post('/api/v1/tenant/employees').set('x-csrf-token', csrf).send({ name, email, password: PASSWORD, role }); if (r.status !== 201) console.error(`[seed:demo] login ${email} failed: ${r.status}`);
+      }
+      // the cashier prepares this week's settlement for the merchant: the accountant (fleet-acc) reviews it, the owner approves it, the accountant pays it
+      if ((await agent.post('/api/v1/tenant/employees').set('x-csrf-token', csrf).send({ name: 'مروان (أمين الخزينة)', email: 'cashier@demo.local', password: PASSWORD, role: 'accountant' })).status === 201) {
+        const cashier = request.agent(app); const c = (await cashier.post('/api/v1/auth/login').send({ email: 'cashier@demo.local', password: PASSWORD })).body.data?.csrfToken as string;
+        const ms = await cashier.post('/api/v1/tenant/p/merchantSettlement').set('x-csrf-token', c).send({ customerId: made.customer[0], note: 'تسوية الأسبوع' }); if (ms.status !== 201) console.error(`[seed:demo] settlement failed: ${ms.status}`);
+      }
+      rows.push('fleet: staff logins fleet-acc@demo.local (accountant), cashier@demo.local (prepares settlements), dispatch@demo.local, hub@demo.local, cs@demo.local');
     }
     rows.push(`${p}: created ${slug} (${ok} sample records${bad ? `, ${bad} failed` : ''})`);
   }

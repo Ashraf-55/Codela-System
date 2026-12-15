@@ -1,6 +1,4 @@
-import { tenants } from '@codela/db';
-import { eq } from 'drizzle-orm';
-import { productSetting, tenantLocalNow, type HookCtx, type ProductSetting, type RecordRow } from '../framework';
+import { productSetting, tenantArabic, tenantLocalNow, type HookCtx, type ProductSetting, type RecordRow } from '../framework';
 
 /*
  * Smart dispatch (plan 7.8 / 8.3 "assignment with weighted scores"): every eligible driver gets a score out of 100 for a shipment
@@ -35,7 +33,7 @@ export function currentPool(ctx: HookCtx): Pool {
 interface Env { w: { zone: number; load: number; cap: number; shift: number }; maxTasks: number; ar: boolean; minutes: number; today: string }
 export function dispatchEnv(ctx: HookCtx): Env {
   const s = (k: string) => productSetting(ctx, DISPATCH_SETTINGS, k); const n = tenantLocalNow(ctx);
-  const ar = ctx.db.select({ l: tenants.locale }).from(tenants).where(eq(tenants.id, ctx.tenantId)).get()?.l !== 'en';
+  const ar = tenantArabic(ctx);
   return { w: { zone: s('dispatchZoneWeight'), load: s('dispatchLoadWeight'), cap: s('dispatchCapacityWeight'), shift: s('dispatchShiftWeight') }, maxTasks: s('dispatchMaxTasks'), ar, minutes: n.minutes, today: n.date };
 }
 

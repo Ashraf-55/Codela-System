@@ -66,7 +66,9 @@ describe('delivery lifecycle & cash', () => {
     const col = (await f.list('cashCollection')).body.data; expect(col).toHaveLength(1); expect(col[0].data).toMatchObject({ amount: 10000, status: 'collected', shipmentId: s.id, driverId: x.driver.id });
     expect((await f.get('shipment', s.id)).body.data.data.deliveredAt).toBeTruthy(); expect((await f.patch('shipment', s.id, { recipientName: 'x' })).body.error.code).toBe('IMMUTABLE');
     expect((await f.kpis()).unsettledCash).toBe(10000); expect((await f.report('unsettledByDriver'))[0]).toEqual({ key: x.driver.id, value: 10000 });
-    const st = await f.patch('cashCollection', col[0].id, { status: 'settled' }); expect(st.status).toBe(200); expect(st.body.data.data.settledAt).toBeTruthy();
+    expect((await f.patch('cashCollection', col[0].id, { status: 'settled' })).body.error.code).toBe('HANDOVER_ONLY'); // custody is closed by a handover only
+    expect((await f.create('cashHandover', { driverId: x.driver.id, countedAmount: 10000 })).body.data.data).toMatchObject({ expectedAmount: 10000, difference: 0, status: 'matched', collections: 1 });
+    expect((await f.get('cashCollection', col[0].id)).body.data.data.settledAt).toBeTruthy();
     expect((await f.patch('cashCollection', col[0].id, { status: 'collected' })).body.error.code).toBe('IMMUTABLE'); expect((await f.create('cashCollection', { shipmentId: s.id, amount: 1 })).status).toBe(405);
     expect((await f.kpis()).unsettledCash).toBe(0);
     await assign(f, s0.id, x, { vehicleId: undefined }); await walk(f, s0.id, 'picked_up', 'out_for_delivery', 'delivered'); expect((await f.list('cashCollection')).body.meta.total).toBe(1);
@@ -277,5 +279,64 @@ describe('phase 8 step 5: incidents with deadlines and escalation', () => {
     const inc = (await f.list('incident', `?shipmentId=${s.id}`)).body.data[0].data; expect(inc).toMatchObject({ type: 'damaged', source: 'driver', driverId: x.driver.id, department: 'operations' });
     const other = (await f.create('shipment', ship(x))).body.data;
     expect((await d.post(`/api/v1/tenant/driver/shipments/${other.id}/incident`).set('x-csrf-token', csrf).send({ type: 'lost', note: 'not mine' })).status).toBe(404);
+  });
+});
+
+describe('phase 8 step 6: one finance cycle', () => {
+  async function staff(f: TC, role: string, email: string) {
+    expect((await f.post('/api/v1/tenant/employees', { name: email, email, password: 'Staff-Pass-1234!', role })).status).toBe(201);
+    const agent = request.agent(ctx.app); const csrf = (await agent.post('/api/v1/auth/login').send({ email, password: 'Staff-Pass-1234!' })).body.data.csrfToken as string;
+    const w = (m: 'post' | 'patch', e: string, b: object, id = '') => agent[m](`/api/v1/tenant/p/${e}${id ? `/${id}` : ''}`).set('x-csrf-token', csrf).send(b);
+    return { create: (e: string, b: object) => w('post', e, b), patch: (e: string, id: string, b: object) => w('patch', e, b, id) };
+  }
+  it('bills each finished shipment, reconciles the driver custody, settles the merchant with four eyes and corrects only by a reversing settlement', async () => {
+    const f = await fleet(); const x = await seed(f);
+    const go = async (over: object, ...st: string[]) => { const s = (await f.create('shipment', ship(x, over))).body.data; await assign(f, s.id, x, { vehicleId: undefined }); await walk(f, s.id, 'picked_up', ...st); return s.id as string; };
+    const s1 = await go({ codAmount: 50000 }, 'out_for_delivery', 'delivered'); const s2 = await go({ codAmount: 0 }, 'out_for_delivery', 'delivered');
+    const s3 = await go({ codAmount: 20000 }, 'at_hub', 'returned'); const s4 = await go({ codAmount: 30000 }, 'out_for_delivery', 'delivered');
+    // 1. one issued invoice per finished shipment: the fee, plus the cash-on-delivery fee only when cash was collected
+    const inv = async (sid: string) => (await f.list('invoice', `?shipmentId=${sid}`)).body.data as { id: string; data: Record<string, unknown> }[];
+    expect((await inv(s1))[0].data).toMatchObject({ status: 'issued', total: 9000, customerId: x.sender.id }); expect((await inv(s2))[0].data.total).toBe(8000);
+    expect((await inv(s3))[0].data.total).toBe(8000); expect((await inv(s4))[0].data.total).toBe(8600);
+    // 2. custody: the counted cash against the expected; a difference opens a finance incident by itself
+    const cc = (await f.list('cashCollection', `?shipmentId=${s4}`)).body.data[0]; expect(cc.data.senderId).toBe(x.sender.id);
+    expect((await f.patch('cashCollection', cc.id, { status: 'settled' })).body.error.code).toBe('HANDOVER_ONLY');
+    const ho = (await f.create('cashHandover', { driverId: x.driver.id, countedAmount: 79500, receiptNo: 'R-1' })).body.data;
+    expect(ho.data).toMatchObject({ expectedAmount: 80000, difference: -500, status: 'mismatch', collections: 2 });
+    const incd = (await f.get('incident', ho.data.incidentId)).body.data.data; expect(incd).toMatchObject({ type: 'cod_mismatch', department: 'finance', source: 'auto', amount: 500, driverId: x.driver.id });
+    expect((await f.create('cashHandover', { driverId: x.driver.id, countedAmount: 1 })).body.error.code).toBe('NOTHING_TO_HAND_OVER');
+    expect((await f.patch('cashHandover', ho.id, { countedAmount: 80000 })).status).toBe(405);
+    // 3. the settlement: matched cash − shipping fees − return fees; prepared, reviewed and approved by three different people
+    const a = await staff(f, 'accountant', 'acc1@alpha.test'); const b = await staff(f, 'accountant', 'acc2@alpha.test');
+    const ms = (await a.create('merchantSettlement', { customerId: x.sender.id })).body.data;
+    expect(ms.data).toMatchObject({ status: 'draft', codTotal: 80000, feesTotal: 25600, returnsTotal: 8000, payable: 46400, preparedBy: 'acc1@alpha.test' });
+    expect((await f.create('merchantSettlement', { customerId: x.sender.id })).body.error.code).toBe('SETTLEMENT_OPEN');
+    expect((await a.patch('merchantSettlement', ms.id, { status: 'approved' })).status).toBe(403); // approving needs settlements.approve
+    expect((await a.patch('merchantSettlement', ms.id, { status: 'reviewed' })).body.error.code).toBe('SAME_PERSON');
+    expect((await b.patch('merchantSettlement', ms.id, { status: 'paid' })).body.error.code).toBe('INVALID_TRANSITION');
+    expect((await b.patch('merchantSettlement', ms.id, { status: 'reviewed' })).body.data.data.reviewedBy).toBe('acc2@alpha.test');
+    expect((await b.patch('merchantSettlement', ms.id, { status: 'approved' })).status).toBe(403); // an accountant reviews; approving is management's
+    expect((await f.patch('merchantSettlement', ms.id, { status: 'approved' })).body.data.data.approvedBy).toBe('Owner');
+    expect((await a.patch('merchantSettlement', ms.id, { status: 'paid', reference: 'TRX-77' })).body.data.data.status).toBe('paid');
+    for (const sid of [s1, s2, s3, s4]) expect((await inv(sid))[0].data.status).toBe('paid'); // the fees were taken out of the cash
+    expect((await f.list('payment', '?method=settlement')).body.meta.total).toBe(4);
+    expect((await f.create('payment', { invoiceId: (await inv(s1))[0].id, amount: 1, method: 'settlement' })).body.error.code).toBe('SETTLEMENT_ONLY');
+    expect((await f.patch('merchantSettlement', ms.id, { note: 'edit' })).body.error.code).toBe('IMMUTABLE');
+    expect((await f.create('merchantSettlement', { customerId: x.sender.id })).body.error.code).toBe('NOTHING_TO_SETTLE'); // its cash is taken
+    // 4. a correction is a reversing settlement with its own review and approval; it reopens the fees and frees the cash
+    const rv = (await a.create('merchantSettlement', { customerId: x.sender.id, reversalOf: ms.id })).body.data; expect(rv.data).toMatchObject({ payable: -46400, codTotal: -80000 });
+    expect((await a.create('merchantSettlement', { customerId: x.sender.id, reversalOf: ms.id })).body.error.code).toBe('SETTLEMENT_OPEN');
+    await b.patch('merchantSettlement', rv.id, { status: 'reviewed' }); await f.patch('merchantSettlement', rv.id, { status: 'approved' }); expect((await a.patch('merchantSettlement', rv.id, { status: 'paid' })).status).toBe(200);
+    expect((await f.get('merchantSettlement', ms.id)).body.data.data).toMatchObject({ status: 'reversed', reversedBy: rv.id });
+    for (const sid of [s1, s2, s3, s4]) expect((await inv(sid))[0].data).toMatchObject({ status: 'issued', paidAmount: 0 });
+    expect((await f.list('payment', '?method=settlement')).body.meta.total).toBe(8); // nothing deleted: four reversing entries
+    expect((await f.create('merchantSettlement', { customerId: x.sender.id, reversalOf: ms.id })).body.error.code).toBe('NOT_REVERSIBLE');
+    // a rejected settlement frees its cash at once
+    const again = (await a.create('merchantSettlement', { customerId: x.sender.id })).body.data; expect(again.data.payable).toBe(46400);
+    expect((await b.patch('merchantSettlement', again.id, { status: 'rejected' })).status).toBe(200);
+    const own = (await f.create('merchantSettlement', { customerId: x.sender.id })).body.data; await a.patch('merchantSettlement', own.id, { status: 'reviewed' });
+    expect((await f.patch('merchantSettlement', own.id, { status: 'approved' })).body.error.code).toBe('SAME_PERSON'); // whoever prepares it never approves it
+    await f.patch('merchantSettlement', own.id, { status: 'rejected' });
+    expect((await a.create('merchantSettlement', { customerId: x.sender.id })).status).toBe(201);
   });
 });

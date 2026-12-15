@@ -2,6 +2,7 @@ import { applyBasisPoints } from '@codela/shared';
 import { latinDigits, type EntityDef, type HookCtx, type ProductDef } from '../framework';
 import { INCIDENT_SETTINGS, incident } from './fleet-incidents';
 import { DISPATCH_SETTINGS, currentPool, dispatchEnv, evaluate } from './fleet-dispatch';
+import { cashCollection, cashHandover, invoice, invoiceShipment, merchantSettlement, payment } from './fleet-finance';
 import { boardNextTrip, event, hubOf, lineTrip, planRoute, transportLine, type RouteRow } from './fleet-network';
 
 const normPhone = (p: unknown) => latinDigits(String(p ?? '')).replace(/[\s\-().]/g, '');
@@ -66,7 +67,7 @@ const EDITABLE = ['status', 'branchId', 'recipientName', 'recipientPhone', 'reci
 const routed = (ctx: HookCtx, d: Record<string, unknown>, base: string) => { const { expectedDate: eta, ...p } = planRoute(ctx, d); return { ...d, ...p, expectedDate: eta ?? base }; };
 const shipment: EntityDef = { key: 'shipment', module: 'shipments', labelEn: 'Shipment', labelAr: 'شحنة', titleField: '$code', subtitleField: 'status', autoCode: 'SH-', noDelete: true,
   searchFields: ['recipientName', 'recipientPhone', 'recipientCity', 'description'], filterable: ['status', 'serviceType', 'priority', 'areaId', 'senderId', 'branchId', 'destBranchId', 'currentHubId', 'nextLineId', 'tripId', 'driverId', 'createdDate', 'expectedDate'],
-  immutableWhen: { field: 'status', values: ['delivered', 'returned', 'cancelled'] },
+  immutableWhen: { field: 'status', values: ['delivered', 'returned', 'cancelled'] }, flow: S_NEXT,
   fields: { senderId: { type: 'ref', entity: 'customer', required: true }, branchId: { type: 'ref', entity: 'branch' }, recipientName: { type: 'string', required: true }, recipientPhone: { type: 'phone', required: true }, recipientAddress: { type: 'string', required: true },
     recipientCity: { type: 'string' }, areaId: { type: 'ref', entity: 'area', essential: true }, priority: { type: 'enum', values: ['normal', 'high', 'urgent'], default: 'normal' }, requestId: { type: 'ref', entity: 'shippingRequest', hidden: true }, serviceType: { type: 'enum', values: ['standard', 'express', 'same_day'], required: true }, weightGrams: { type: 'int', min: 1, max: 2_000_000, required: true },
     description: { type: 'string' }, codAmount: { type: 'money', default: 0 }, notes: { type: 'text' }, failureReason: { type: 'string', max: 300 },
@@ -109,15 +110,16 @@ const shipment: EntityDef = { key: 'shipment', module: 'shipments', labelEn: 'Sh
     const closeAssignments = (to: string) => activeAssignments(ctx, record.id).forEach((a) => ctx.patch(a.id, { status: to }));
     if (d.status === 'delivered') {
       closeAssignments('completed');
-      if (Number(d.codAmount) > 0) ctx.create('cashCollection', { shipmentId: record.id, driverId: d.driverId, amount: d.codAmount, status: 'collected', collectedAt: ctx.now.toISOString() });
-    } else if (d.status === 'returned') closeAssignments('completed');
+      if (Number(d.codAmount) > 0) ctx.create('cashCollection', { shipmentId: record.id, driverId: d.driverId, senderId: d.senderId, amount: d.codAmount, status: 'collected', collectedAt: ctx.now.toISOString() });
+      invoiceShipment(ctx, ctx.get(record.id)!);
+    } else if (d.status === 'returned') { closeAssignments('completed'); invoiceShipment(ctx, ctx.get(record.id)!); }
     else if (d.status === 'cancelled') closeAssignments('cancelled');
-    else if (d.status === 'failed_attempt' && Number(d.attempts) >= 3) { ctx.patch(record.id, { status: 'returned' }); event(ctx, record.id, 'returned', 'Maximum delivery attempts reached'); closeAssignments('completed'); }
+    else if (d.status === 'failed_attempt' && Number(d.attempts) >= 3) { ctx.patch(record.id, { status: 'returned' }); event(ctx, record.id, 'returned', 'Maximum delivery attempts reached'); closeAssignments('completed'); invoiceShipment(ctx, ctx.get(record.id)!); }
   } };
 
 const A_NEXT: Record<string, string[]> = { assigned: ['accepted', 'cancelled'], accepted: ['cancelled'] };
 const assignment: EntityDef = { key: 'assignment', module: 'dispatch', labelEn: 'Dispatch assignment', labelAr: 'تكليف توصيل', titleField: '$code', subtitleField: 'status', autoCode: 'AS-', noDelete: true, filterable: ['shipmentId', 'driverId', 'vehicleId', 'status'],
-  immutableWhen: { field: 'status', values: ['completed', 'cancelled'] },
+  immutableWhen: { field: 'status', values: ['completed', 'cancelled'] }, flow: A_NEXT,
   fields: { shipmentId: { type: 'ref', entity: 'shipment', required: true }, driverId: { type: 'ref', entity: 'driver', required: true }, vehicleId: { type: 'ref', entity: 'fleetVehicle' },
     status: { type: 'enum', values: ['assigned', 'accepted', 'completed', 'cancelled'], default: 'assigned' },
     score: { type: 'int', readonly: true }, reason: { type: 'string', readonly: true } }, // how well the chosen driver fits (0-100) and why, written when assigned
@@ -149,11 +151,6 @@ const assignment: EntityDef = { key: 'assignment', module: 'dispatch', labelEn: 
     if (record.data.status === 'cancelled' && previous!.data.status !== 'cancelled') { ctx.patch(String(record.data.shipmentId), { driverId: null, vehicleId: null }); event(ctx, String(record.data.shipmentId), 'unassigned'); }
   } };
 
-const cashCollection: EntityDef = { key: 'cashCollection', module: 'collections', labelEn: 'Cash collection', labelAr: 'تحصيل نقدي', titleField: '$code', subtitleField: 'status', autoCode: 'CC-', noCreate: true, noDelete: true, filterable: ['status', 'driverId'],
-  immutableWhen: { field: 'status', values: ['settled'] },
-  fields: { shipmentId: { type: 'ref', entity: 'shipment', readonly: true, unique: true }, driverId: { type: 'ref', entity: 'driver', readonly: true }, amount: { type: 'money', readonly: true },
-    status: { type: 'enum', values: ['collected', 'settled'], default: 'collected' }, collectedAt: { type: 'datetime', readonly: true }, settledAt: { type: 'datetime', readonly: true } },
-  beforeSave: (ctx, { data, existing }) => (data.status === 'settled' ? { ...existing!.data, status: 'settled', settledAt: ctx.now.toISOString() } : existing!.data) };
 const fleetExpense: EntityDef = { key: 'fleetExpense', module: 'fleetExpenses', labelEn: 'Fleet expense', labelAr: 'مصروف أسطول', titleField: '$code', subtitleField: 'type', autoCode: 'FX-', noUpdate: true, noDelete: true, filterable: ['vehicleId', 'driverId', 'type', 'date'],
   fields: { vehicleId: { type: 'ref', entity: 'fleetVehicle', required: true }, driverId: { type: 'ref', entity: 'driver' }, type: { type: 'enum', values: ['fuel', 'maintenance', 'toll', 'fine', 'other'], required: true }, amount: { type: 'money', min: 1, required: true }, date: { type: 'date', required: true }, note: { type: 'string' } } };
 const shippingRequest: EntityDef = { key: 'shippingRequest', module: 'shippingRequests', labelEn: 'Shipping request', labelAr: 'طلب شحن', titleField: 'name', searchFields: ['name', 'phone'], filterable: ['status'],
@@ -168,41 +165,9 @@ const inquiry: EntityDef = { key: 'inquiry', module: 'inquiries', labelEn: 'Inqu
 const area: EntityDef = { key: 'area', module: 'areas', labelEn: 'Delivery area', labelAr: 'منطقة توصيل', titleField: 'name', subtitleField: 'governorate', searchFields: ['name', 'governorate'], filterable: ['active', 'governorate', 'branchId'],
   fields: { name: { type: 'string', required: true, unique: true, max: 120 }, governorate: { type: 'string', max: 80 }, branchId: { type: 'ref', entity: 'branch' }, estimatedDays: { type: 'int', min: 0, max: 60 }, notes: { type: 'text' }, active: { type: 'bool', default: true } },
   public: { fields: ['name', 'governorate', 'estimatedDays'], filter: { active: true } } };
-function invoiceTotals(ctx: HookCtx, data: Record<string, unknown>) {
-  const lines = (data.lines as { qty?: number; unitPrice: number }[]) ?? []; const subtotal = lines.reduce((a, l) => a + (l.qty ?? 1) * l.unitPrice, 0);
-  const discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal');
-  const tax = applyBasisPoints(subtotal - discount, Number(data.taxBp ?? 0));
-  return { ...data, subtotal, tax, total: subtotal - discount + tax };
-}
-/** Customer invoices (shipping charges). Totals are server-side; issued invoices only accept payments or an unpaid cancellation. */
-const invoice: EntityDef = { key: 'invoice', module: 'invoices', labelEn: 'Invoice', labelAr: 'فاتورة', titleField: '$code', subtitleField: 'status', autoCode: 'INV-', noDelete: true, filterable: ['status', 'customerId', 'shipmentId'],
-  immutableWhen: { field: 'status', values: ['paid', 'cancelled'] },
-  fields: { customerId: { type: 'ref', entity: 'customer', required: true }, shipmentId: { type: 'ref', entity: 'shipment' }, notes: { type: 'text' },
-    lines: { type: 'lines', required: true, max: 100, fields: { desc: { type: 'string', required: true }, qty: { type: 'int', min: 1, default: 1 }, unitPrice: { type: 'money', required: true } } },
-    discount: { type: 'money', default: 0 }, taxBp: { type: 'int', min: 0, max: 10000, default: 0 }, status: { type: 'enum', values: ['draft', 'issued', 'partially_paid', 'paid', 'cancelled'], default: 'draft' },
-    subtotal: { type: 'money', readonly: true }, tax: { type: 'money', readonly: true }, total: { type: 'money', readonly: true }, paidAmount: { type: 'money', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
-    if (action === 'create') return { ...invoiceTotals(ctx, data), status: 'draft', paidAmount: 0 };
-    const prev = String(existing!.data.status), next = String(data.status);
-    if (prev !== 'draft') {
-      const changed = Object.keys(data).filter((k) => JSON.stringify(data[k]) !== JSON.stringify(existing!.data[k]));
-      if (changed.some((k) => k !== 'status') || (next !== prev && !(next === 'cancelled' && Number(existing!.data.paidAmount) === 0))) ctx.fail(409, 'IMMUTABLE', 'Issued invoices can only be cancelled (when unpaid)');
-    } else if (!['draft', 'issued', 'cancelled'].includes(next)) ctx.fail(409, 'INVALID_TRANSITION', 'A draft invoice can only be issued or cancelled');
-    return { ...invoiceTotals(ctx, data), paidAmount: existing!.data.paidAmount };
-  } };
-const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payment', labelAr: 'دفعة', titleField: '$code', subtitleField: 'method', autoCode: 'PAY-', noUpdate: true, noDelete: true, filterable: ['invoiceId', 'method'],
-  fields: { invoiceId: { type: 'ref', entity: 'invoice', required: true }, amount: { type: 'money', min: 1, required: true }, method: { type: 'enum', values: ['cash', 'card', 'transfer', 'instapay', 'vodafone_cash'], required: true }, reference: { type: 'string', max: 80 }, paidAt: { type: 'datetime' } },
-  beforeSave: (ctx, { data }) => {
-    const inv = ctx.get(String(data.invoiceId))!;
-    if (!['issued', 'partially_paid'].includes(String(inv.data.status))) ctx.fail(409, 'INVOICE_NOT_PAYABLE', 'Payments can only be recorded on issued invoices');
-    if (Number(data.amount) > Number(inv.data.total) - Number(inv.data.paidAmount)) ctx.fail(409, 'OVERPAYMENT', 'Payment exceeds the outstanding balance');
-    return { ...data, paidAt: data.paidAt ?? ctx.now.toISOString() };
-  },
-  afterSave: (ctx, { record }) => { const inv = ctx.get(String(record.data.invoiceId))!; const paid = Number(inv.data.paidAmount) + Number(record.data.amount); ctx.patch(inv.id, { paidAmount: paid, status: paid >= Number(inv.data.total) ? 'paid' : 'partially_paid' }); } };
-
 export const fleet: ProductDef = {
   slug: 'fleet',
-  entities: [branch, customer, driver, fleetVehicle, shippingFeeRule, area, transportLine, lineTrip, shipment, incident, trackingEvent, assignment, cashCollection, fleetExpense, invoice, payment, shippingRequest, inquiry],
+  entities: [branch, customer, driver, fleetVehicle, shippingFeeRule, area, transportLine, lineTrip, shipment, incident, trackingEvent, assignment, cashCollection, cashHandover, fleetExpense, invoice, payment, merchantSettlement, shippingRequest, inquiry],
   kpis: [
     { key: 'shipmentsToday', labelEn: 'Shipments today', labelAr: 'شحنات اليوم', entity: 'shipment', agg: 'count', period: 'today', dateField: 'createdDate' },
     { key: 'inTransit', labelEn: 'In transit', labelAr: 'قيد النقل', entity: 'shipment', agg: 'count', where: { status: ['picked_up', 'at_hub', 'out_for_delivery'] } },
@@ -230,6 +195,13 @@ export const fleet: ProductDef = {
     } },
   ],
   settings: { ...DISPATCH_SETTINGS, ...INCIDENT_SETTINGS },
+  // job roles (plan 14.3 / step 7), enforced by the API like any role; approving a settlement stays with the owner (or a role given settlements.approve)
+  roles: {
+    dispatcher: { labelEn: 'Dispatcher', labelAr: 'مسؤول التوزيع', modules: { shipments: ['read', 'create', 'update'], dispatch: ['read', 'create', 'update'], drivers: ['read'], fleetVehicles: ['read'], tracking: ['read'], areas: ['read'], branches: ['read'], network: ['read'], lineTrips: ['read', 'update'], incidents: ['read', 'create', 'update'], fleetCustomers: ['read'], shippingRequests: ['read', 'update'], collections: ['read'] } },
+    hub_supervisor: { labelEn: 'Hub supervisor', labelAr: 'مشرف مركز فرز', modules: { shipments: ['read', 'update'], lineTrips: ['read', 'create', 'update'], network: ['read'], branches: ['read'], areas: ['read'], tracking: ['read'], dispatch: ['read'], drivers: ['read'], fleetVehicles: ['read'], incidents: ['read', 'create', 'update'] } },
+    accountant: { labelEn: 'Accountant', labelAr: 'محاسب', modules: { invoices: ['read', 'create', 'update', 'export'], payments: ['read', 'create', 'export'], collections: ['read', 'create'], settlements: ['read', 'create', 'update', 'export'], incidents: ['read', 'update'], fleetExpenses: ['read', 'create', 'export'], shipments: ['read'], fleetCustomers: ['read'], drivers: ['read'], fleetVehicles: ['read'], rates: ['read'] } },
+    customer_service: { labelEn: 'Customer service', labelAr: 'خدمة العملاء', modules: { shipments: ['read', 'create'], fleetCustomers: ['read', 'create', 'update'], shippingRequests: ['read', 'update'], inquiries: ['read', 'update'], incidents: ['read', 'create', 'update'], tracking: ['read'], invoices: ['read'], rates: ['read'], areas: ['read'], branches: ['read'] } },
+  },
   employeeModules: { shipments: ['read', 'create', 'update'], fleetCustomers: ['read', 'create', 'update'], drivers: ['read'], fleetVehicles: ['read'], dispatch: ['read', 'create', 'update'], tracking: ['read'], collections: ['read'],
     shippingRequests: ['read', 'update'], inquiries: ['read', 'update'], branches: ['read'], network: ['read'], incidents: ['read', 'create', 'update'], lineTrips: ['read', 'create', 'update'], rates: ['read'], areas: ['read'], invoices: ['read'] },
 };

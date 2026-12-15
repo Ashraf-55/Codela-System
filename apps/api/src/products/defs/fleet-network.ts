@@ -122,7 +122,7 @@ export const transportLine: EntityDef = { key: 'transportLine', module: 'network
 const T_NEXT: Record<string, string[]> = { planned: ['departed', 'cancelled'], departed: ['arrived'] };
 /** One run of a line on a day: it loads the shipments waiting for it, departs, and arrives; a delay re-plans their arrival. */
 export const lineTrip: EntityDef = { key: 'lineTrip', module: 'lineTrips', labelEn: 'Line trip', labelAr: 'رحلة نقل', titleField: '$code', subtitleField: 'status', autoCode: 'TR-', noDelete: true, filterable: ['lineId', 'status', 'date'],
-  immutableWhen: { field: 'status', values: ['arrived', 'cancelled'] },
+  immutableWhen: { field: 'status', values: ['arrived', 'cancelled'] }, flow: T_NEXT,
   fields: { lineId: { type: 'ref', entity: 'transportLine', required: true }, date: { type: 'date', required: true }, status: { type: 'enum', values: ['planned', 'departed', 'arrived', 'cancelled'], default: 'planned' },
     delayMinutes: { type: 'int', min: 0, max: 2880, default: 0 }, vehicleId: { type: 'ref', entity: 'fleetVehicle' }, driverId: { type: 'ref', entity: 'driver' },
     shipmentCount: { type: 'int', readonly: true }, loadGrams: { type: 'int', readonly: true }, departedAt: { type: 'datetime', readonly: true }, arrivedAt: { type: 'datetime', readonly: true } },

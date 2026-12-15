@@ -169,6 +169,13 @@
       "when": 1795600000000,
       "tag": "0023_product_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1795700000000,
+      "tag": "0024_cash_sender",
+      "breakpoints": true
     }
   ]
 }

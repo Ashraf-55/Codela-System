@@ -1,0 +1,2 @@
+-- Fleet finance cycle: every cash collection names the merchant (the shipment's sender) so a merchant settlement finds his cash directly. Existing rows get it from their shipment (nothing is deleted).
+UPDATE `records` SET `data` = json_set(`data`, '$.senderId', (SELECT json_extract(s.`data`, '$.senderId') FROM `records` s WHERE s.`id` = json_extract(`records`.`data`, '$.shipmentId'))) WHERE `entity_type` = 'cashCollection' AND json_extract(`data`, '$.senderId') IS NULL;

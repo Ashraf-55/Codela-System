@@ -209,3 +209,8 @@ details.more-details { border: 1px dashed var(--border); border-radius: calc(var
 .score { --s: 0%; inline-size: 40px; block-size: 40px; border-radius: 50%; flex: none; display: grid; place-items: center; background: conic-gradient(var(--color-primary) var(--s), color-mix(in srgb, var(--color-primary) 14%, transparent) 0); }
 .score > span { inline-size: 30px; block-size: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface, #fff); font-size: .78rem; font-weight: 800; }
 @media (max-width: 760px) { .dispatch-row { grid-template-columns: 1fr; } }
+/* fleet merchant settlement (phase 8 step 6): the sum in one line; the steps reuse the route strip */
+.sum-eq { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.sum-term { display: flex; align-items: center; gap: 8px; } .sum-term > span { display: grid; gap: 2px; padding: 10px 14px; border-radius: 12px; background: var(--surface-2, color-mix(in srgb, var(--fg, #111) 4%, transparent)); min-inline-size: 120px; }
+.sum-term b.mono { font-size: 1.1rem; } .sum-op { font-size: 1.3rem; color: var(--muted, #888); }
+.sum-term.total > span { background: color-mix(in srgb, var(--color-primary) 14%, transparent); box-shadow: inset 0 0 0 1.5px var(--color-primary); } .sum-term.total b.mono { font-size: 1.35rem; color: var(--color-primary); }

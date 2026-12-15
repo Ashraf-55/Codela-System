@@ -34,7 +34,7 @@ const BY_KEY: Record<string, GroupKey> = {
   purchaseOrder: 'inventory', partMovement: 'inventory', materialMovement: 'inventory', warehouseStockLedger: 'inventory', materialTransfer: 'inventory', warehouse: 'inventory', transfer: 'inventory', supplier: 'inventory',
   // finance
   invoice: 'finance', payment: 'finance', paymentRequest: 'finance', refund: 'finance', returnRequest: 'finance', paymentAccount: 'finance', paymentMethod: 'finance', expense: 'finance', budgetLine: 'finance', ledgerEntry: 'finance',
-  fleetExpense: 'finance', cashCollection: 'finance', supplierPayment: 'finance', orderPayment: 'finance',
+  fleetExpense: 'finance', cashCollection: 'finance', cashHandover: 'finance', merchantSettlement: 'finance', supplierPayment: 'finance', orderPayment: 'finance',
   // team & staff
   doctor: 'people', doctorSchedule: 'people', technician: 'people', instructor: 'people', staff: 'people', schedule: 'people', worker: 'people', driver: 'people', employee: 'people', teamMember: 'people', broker: 'people',
   studentGroup: 'people', groupMember: 'people',

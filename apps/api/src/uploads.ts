@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, writeFileSync, createReadStream, existsSync } from '
 import path from 'node:path';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { files, auditLogs, records, type Db } from '@codela/db';
-import { HttpError, badRequest, notFound } from './errors';
+import { HttpError, badRequest, forbidden, notFound } from './errors';
 import { assertWritable, getEntitlements } from './entitlements';
 import { requirePermission } from './auth';
 import { MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES, PURPOSES, RULES, detectVideoHead, validateUpload, sanitizeName, type Purpose } from './file-validation';
@@ -114,7 +114,10 @@ export function filesRouters(db: Db, opts: { uploadDir: string }) {
     } catch (e) { next(e); }
   });
 
-  authed.get('/tenant/files', requirePermission('customers.read'), (req, res) => {
+  // reads are checked per file against the record it belongs to (a fleet accountant sees a settlement's files without any customers permission);
+  // a login with no dashboard access at all (a driver, a teacher) has no file surface
+  const staffOnly = (req: express.Request, _res: express.Response, next: express.NextFunction) => next(req.auth!.permissions.some((p) => p === '*' || p.endsWith('.read') || p.endsWith('.*')) ? undefined : forbidden());
+  authed.get('/tenant/files', staffOnly, (req, res) => {
     const purpose = typeof req.query.purpose === 'string' ? req.query.purpose : null; const entityId = typeof req.query.entityId === 'string' ? req.query.entityId : null;
     const where = and(eq(files.tenantId, req.auth!.tenantId), sql`${files.purpose} not in ('receipt', 'proof')`, purpose ? eq(files.purpose, purpose) : undefined, entityId ? eq(files.entityId, entityId) : undefined);
     const rows = db.select().from(files).where(where).orderBy(desc(files.createdAt)).limit(200).all();
@@ -123,7 +126,7 @@ export function filesRouters(db: Db, opts: { uploadDir: string }) {
   });
 
   // Private download: tenant-scoped lookup, so another tenant's id is indistinguishable from a missing one (404).
-  authed.get('/tenant/files/:id', requirePermission('customers.read'), (req, res, next) => {
+  authed.get('/tenant/files/:id', staffOnly, (req, res, next) => {
     try {
       const f = db.select().from(files).where(and(eq(files.id, String(req.params.id)), eq(files.tenantId, req.auth!.tenantId))).get(); if (!f || ['receipt', 'proof'].includes(f.purpose)) throw notFound('File not found'); // payment receipts / delivery proofs are served only by their own routes
       if (!entityAllows(db, req.auth!.permissions, f.tenantId, f.entityType, 'read')) throw notFound('File not found');

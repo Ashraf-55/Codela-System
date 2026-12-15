@@ -13,7 +13,7 @@ import { Tour } from './Tour';
 
 export interface FieldMeta { type: string; required: boolean; readonly: boolean; hidden?: boolean; auto?: boolean; essential?: boolean; values?: string[]; entity?: string; default?: unknown; fields?: Record<string, FieldMeta>; labelAr?: string; labelEn?: string; valueLabels?: Record<string, [string, string]> }
 export interface GroupMeta { order: number; icon: string; ar: string; en: string }
-export interface EntityMeta { key: string; module: string; group?: string; partyRole?: string; noCreate?: boolean; labelEn: string; labelAr: string; titleField: string; filterable: string[]; noDelete: boolean; noUpdate: boolean; autoCode: boolean; canExport?: boolean; canApprove?: boolean; approvalValues?: string[]; lockedWhen?: { field: string; values: string[] } | null; canCreate: boolean; canUpdate: boolean; canDelete: boolean; fields: Record<string, FieldMeta> }
+export interface EntityMeta { key: string; module: string; group?: string; partyRole?: string; noCreate?: boolean; labelEn: string; labelAr: string; titleField: string; filterable: string[]; noDelete: boolean; noUpdate: boolean; autoCode: boolean; canExport?: boolean; canApprove?: boolean; approvalValues?: string[]; flow?: Record<string, string[]> | null; lockedWhen?: { field: string; values: string[] } | null; canCreate: boolean; canUpdate: boolean; canDelete: boolean; fields: Record<string, FieldMeta> }
 export interface Me { user: { id: string; email: string; name: string }; tenant: { id: string; slug: string; name: string; productSlug: string; currency: string }; role: string; permissions: string[] }
 export interface Rec { id: string; code: string | null; entityType: string; data: Record<string, any>; createdAt: string; updatedAt: string }
 interface Ctx {

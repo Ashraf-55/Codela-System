@@ -42,6 +42,8 @@ export interface EntityDef {
   sensitive?: boolean;                  // reads of single records are audit-logged
   /** Moving `field` to one of `values` is an approval decision: it needs the module's `approve` permission, not just `update`. */
   approvals?: { field: string; values: string[] };
+  /** The moves allowed from each state of the status field (the same map the hook enforces): the detail page offers only these buttons. */
+  flow?: Record<string, string[]>;
   public?: { fields: string[]; filter?: Record<string, unknown>; filterable?: string[] }; // exposed on the public website catalog
   beforeSave?: (ctx: HookCtx, op: { action: 'create' | 'update'; data: Record<string, unknown>; existing?: RecordRow }) => Record<string, unknown> | void;
   afterSave?: (ctx: HookCtx, op: { action: 'create' | 'update'; record: RecordRow; previous?: RecordRow }) => void;
@@ -67,6 +69,9 @@ export function productSetting(ctx: Pick<HookCtx, 'db' | 'tenantId'>, defs: Reco
   const own = ctx.db.select({ s: tenantsTable.productSettings }).from(tenantsTable).where(eqOp(tenantsTable.id, ctx.tenantId)).get()?.s?.[key];
   return typeof own === 'number' ? own : defs[key].default;
 }
+
+/** Whether the tenant works in Arabic (texts the system writes itself: reasons, invoice lines, incident notes). */
+export const tenantArabic = (ctx: Pick<HookCtx, 'db' | 'tenantId'>) => ctx.db.select({ l: tenantsTable.locale }).from(tenantsTable).where(eqOp(tenantsTable.id, ctx.tenantId)).get()?.l !== 'en';
 
 const ARABIC = '٠١٢٣٤٥٦٧٨٩', PERSIAN = '۰۱۲۳۴۵۶۷۸۹';
 export const latinDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(ARABIC.indexOf(d))).replace(/[۰-۹]/g, (d) => String(PERSIAN.indexOf(d)));

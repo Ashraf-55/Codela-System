@@ -22,7 +22,7 @@ export const teamNotice = (ctx: HookCtx, type: string, title: string, body = '')
 
 export const incident: EntityDef = { key: 'incident', module: 'incidents', labelEn: 'Incident', labelAr: 'حادثة', titleField: '$code', subtitleField: 'type', autoCode: 'IN-', noDelete: true,
   searchFields: ['description'], filterable: ['status', 'type', 'department', 'escalated', 'source', 'shipmentId', 'driverId'],
-  immutableWhen: { field: 'status', values: ['resolved'] },
+  immutableWhen: { field: 'status', values: ['resolved'] }, flow: I_NEXT,
   fields: { shipmentId: { type: 'ref', entity: 'shipment', essential: true }, type: { type: 'enum', values: ['delay', 'lost', 'damaged', 'cod_mismatch', 'complaint', 'other'], required: true },
     department: { type: 'enum', values: ['operations', 'finance', 'customer_service'] }, status: { type: 'enum', values: ['open', 'in_progress', 'resolved'], default: 'open' },
     escalated: { type: 'bool', readonly: true }, // listed with the status: what a supervisor scans for
