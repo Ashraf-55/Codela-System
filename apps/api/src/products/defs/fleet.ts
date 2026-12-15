@@ -1,11 +1,21 @@
 import { applyBasisPoints } from '@codela/shared';
 import { latinDigits, type EntityDef, type HookCtx, type ProductDef } from '../framework';
+import { boardNextTrip, event, hubOf, lineTrip, planRoute, transportLine, type RouteRow } from './fleet-network';
 
 const normPhone = (p: unknown) => latinDigits(String(p ?? '')).replace(/[\s\-().]/g, '');
 const today = (ctx: HookCtx) => ctx.now.toISOString().slice(0, 10);
 
-const branch: EntityDef = { key: 'branch', module: 'branches', labelEn: 'Branch', labelAr: 'فرع', titleField: 'name', searchFields: ['name', 'address'], filterable: ['active'],
-  fields: { name: { type: 'string', required: true }, address: { type: 'string' }, phone: { type: 'phone' }, active: { type: 'bool', default: true } }, public: { fields: ['name', 'address', 'phone'], filter: { active: true } } };
+/** Branches and sorting hubs are one list: a hub is a branch of kind "hub", and every branch names the hub that sorts its parcels. */
+const branch: EntityDef = { key: 'branch', module: 'branches', labelEn: 'Branch', labelAr: 'فرع', titleField: 'name', subtitleField: 'kind', searchFields: ['name', 'address'], filterable: ['active', 'kind', 'hubId'],
+  fields: { name: { type: 'string', required: true }, kind: { type: 'enum', values: ['branch', 'hub'], default: 'branch' }, hubId: { type: 'ref', entity: 'branch' }, dailyCapacity: { type: 'int', min: 1, max: 1_000_000 },
+    address: { type: 'string' }, phone: { type: 'phone' }, active: { type: 'bool', default: true } },
+  beforeSave: (ctx, { data, existing }) => {
+    const d = { ...(existing?.data ?? {}), ...data };
+    if (d.kind === 'hub') return { ...data, hubId: null }; // a hub sorts its own parcels
+    if (d.hubId) { const h = ctx.get(String(d.hubId)); if (!h || h.entityType !== 'branch' || h.data.kind !== 'hub' || h.id === existing?.id) ctx.fail(400, 'NOT_A_HUB', 'Lines run between sorting hubs: choose a branch whose type is sorting hub'); }
+    return data;
+  },
+  public: { fields: ['name', 'address', 'phone'], filter: { active: true } } };
 const customer: EntityDef = { key: 'customer', module: 'fleetCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email', 'company'],
   fields: { name: { type: 'string', required: true }, company: { type: 'string' }, phone: { type: 'phone', required: true, unique: true }, email: { type: 'email' }, address: { type: 'string' } } };
 const driver: EntityDef = { key: 'driver', module: 'drivers', labelEn: 'Driver', labelAr: 'سائق', titleField: 'name', searchFields: ['name', 'phone', 'licenseNo'], filterable: ['active', 'branchId'],
@@ -42,22 +52,26 @@ function computeFee(ctx: HookCtx, d: { serviceType: unknown; weightGrams: unknow
 
 const trackingEvent: EntityDef = { key: 'trackingEvent', module: 'tracking', labelEn: 'Tracking event', labelAr: 'حدث تتبع', titleField: 'status', noCreate: true, noUpdate: true, noDelete: true, filterable: ['shipmentId', 'status'],
   fields: { shipmentId: { type: 'ref', entity: 'shipment', readonly: true }, status: { type: 'string', readonly: true }, note: { type: 'string', readonly: true }, at: { type: 'datetime', readonly: true }, seq: { type: 'int', readonly: true } } };
-const event = (ctx: HookCtx, shipmentId: string, status: string, note?: string) =>
-  ctx.create('trackingEvent', { shipmentId, status, ...(note ? { note } : {}), at: ctx.now.toISOString(), seq: ctx.find('trackingEvent', { shipmentId }).length + 1 });
 const ACTIVE_A = ['assigned', 'accepted'];
 const activeAssignments = (ctx: HookCtx, shipmentId: string) => ctx.find('assignment', { shipmentId }).filter((a) => ACTIVE_A.includes(String(a.data.status)));
 
+// in_transit is set by the line trip only (departed -> in_transit, arrived -> at_hub at the next hub)
 const S_NEXT: Record<string, string[]> = { created: ['picked_up', 'cancelled'], picked_up: ['at_hub', 'out_for_delivery'], at_hub: ['out_for_delivery', 'returned'], out_for_delivery: ['delivered', 'failed_attempt'], failed_attempt: ['out_for_delivery', 'returned'] };
-const EDITABLE = ['status', 'recipientName', 'recipientPhone', 'recipientAddress', 'recipientCity', 'areaId', 'priority', 'notes', 'failureReason'];
+const EDITABLE = ['status', 'branchId', 'recipientName', 'recipientPhone', 'recipientAddress', 'recipientCity', 'areaId', 'priority', 'notes', 'failureReason'];
+/** Route, delivery branch and next line from the network; the date from the route when there is one, else the service target. */
+const routed = (ctx: HookCtx, d: Record<string, unknown>, base: string) => { const { expectedDate: eta, ...p } = planRoute(ctx, d); return { ...d, ...p, expectedDate: eta ?? base }; };
 const shipment: EntityDef = { key: 'shipment', module: 'shipments', labelEn: 'Shipment', labelAr: 'شحنة', titleField: '$code', subtitleField: 'status', autoCode: 'SH-', noDelete: true,
-  searchFields: ['recipientName', 'recipientPhone', 'recipientCity', 'description'], filterable: ['status', 'serviceType', 'priority', 'areaId', 'senderId', 'branchId', 'driverId', 'createdDate', 'expectedDate'],
+  searchFields: ['recipientName', 'recipientPhone', 'recipientCity', 'description'], filterable: ['status', 'serviceType', 'priority', 'areaId', 'senderId', 'branchId', 'destBranchId', 'currentHubId', 'nextLineId', 'tripId', 'driverId', 'createdDate', 'expectedDate'],
   immutableWhen: { field: 'status', values: ['delivered', 'returned', 'cancelled'] },
   fields: { senderId: { type: 'ref', entity: 'customer', required: true }, branchId: { type: 'ref', entity: 'branch' }, recipientName: { type: 'string', required: true }, recipientPhone: { type: 'phone', required: true }, recipientAddress: { type: 'string', required: true },
     recipientCity: { type: 'string' }, areaId: { type: 'ref', entity: 'area', essential: true }, priority: { type: 'enum', values: ['normal', 'high', 'urgent'], default: 'normal' }, requestId: { type: 'ref', entity: 'shippingRequest', hidden: true }, serviceType: { type: 'enum', values: ['standard', 'express', 'same_day'], required: true }, weightGrams: { type: 'int', min: 1, max: 2_000_000, required: true },
     description: { type: 'string' }, codAmount: { type: 'money', default: 0 }, notes: { type: 'text' }, failureReason: { type: 'string', max: 300 },
-    status: { type: 'enum', values: ['created', 'picked_up', 'at_hub', 'out_for_delivery', 'delivered', 'failed_attempt', 'returned', 'cancelled'], default: 'created' },
+    status: { type: 'enum', values: ['created', 'picked_up', 'at_hub', 'in_transit', 'out_for_delivery', 'delivered', 'failed_attempt', 'returned', 'cancelled'], default: 'created' },
     fee: { type: 'money', readonly: true }, codFee: { type: 'money', readonly: true }, attempts: { type: 'int', readonly: true }, driverId: { type: 'ref', entity: 'driver', readonly: true }, vehicleId: { type: 'ref', entity: 'fleetVehicle', readonly: true },
-    createdDate: { type: 'date', readonly: true }, expectedDate: { type: 'date', readonly: true }, deliveredAt: { type: 'datetime', readonly: true }, deliveredDate: { type: 'date', readonly: true },
+    createdDate: { type: 'date', readonly: true }, expectedDate: { type: 'date', readonly: true },
+    // the route the network chose (each row: a hub, the line leaving it, and when the shipment is there)
+    destBranchId: { type: 'ref', entity: 'branch', readonly: true }, currentHubId: { type: 'ref', entity: 'branch', readonly: true }, nextLineId: { type: 'ref', entity: 'transportLine', readonly: true }, tripId: { type: 'ref', entity: 'lineTrip', readonly: true },
+    route: { type: 'lines', readonly: true, fields: { hubId: { type: 'ref', entity: 'branch' }, lineId: { type: 'ref', entity: 'transportLine' }, eta: { type: 'date' }, etaTime: { type: 'time' } } }, deliveredAt: { type: 'datetime', readonly: true }, deliveredDate: { type: 'date', readonly: true },
     // proof of delivery, written by the driver portal only
     proofName: { type: 'string', readonly: true }, proofNote: { type: 'text', readonly: true }, proofFileId: { type: 'string', readonly: true }, collectedAmount: { type: 'money', readonly: true }, lastLocation: { type: 'string', readonly: true, max: 40 }, lastLocationAt: { type: 'datetime', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
@@ -66,15 +80,18 @@ const shipment: EntityDef = { key: 'shipment', module: 'shipments', labelEn: 'Sh
     if (action === 'create') {
       if (data.requestId) { const rq = ctx.get(String(data.requestId)); if (!rq || rq.entityType !== 'shippingRequest' || rq.data.status !== 'new') ctx.fail(409, 'REQUEST_HANDLED', 'This shipping request was already converted or rejected'); }
       const f = computeFee(ctx, data as { serviceType: unknown; weightGrams: unknown; codAmount?: unknown });
-      return city({ ...data, status: 'created', fee: f.fee, codFee: f.codFee, attempts: 0, createdDate: today(ctx), expectedDate: expectedDate(ctx, today(ctx), data.serviceType, data.areaId) });
+      return city(routed(ctx, { ...data, status: 'created', fee: f.fee, codFee: f.codFee, attempts: 0, createdDate: today(ctx) }, expectedDate(ctx, today(ctx), data.serviceType, data.areaId)));
     }
     const out: Record<string, unknown> = { ...existing!.data }; for (const k of EDITABLE) if (k in data) out[k] = data[k];
     if (out.areaId !== existing!.data.areaId) { const was = existing!.data.areaId ? ctx.get(String(existing!.data.areaId))?.data.name : undefined; if (out.areaId && (!out.recipientCity || out.recipientCity === was)) out.recipientCity = null; out.expectedDate = expectedDate(ctx, String(existing!.data.createdDate), out.serviceType, out.areaId); }
+    if (existing!.data.status === 'created' && (out.areaId !== existing!.data.areaId || out.branchId !== existing!.data.branchId)) Object.assign(out, routed(ctx, out, String(out.expectedDate))); // not moved yet: plan again
     city(out);
     const prev = String(existing!.data.status), next = String(out.status);
     if (next !== prev) {
       if (!S_NEXT[prev]?.includes(next)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change shipment from ${prev} to ${next}`);
       if (next === 'out_for_delivery' && !existing!.data.driverId) ctx.fail(409, 'NOT_DISPATCHED', 'Assign a driver before sending the shipment out for delivery');
+      if (next === 'out_for_delivery' && out.nextLineId) ctx.fail(409, 'ROUTE_PENDING', 'The shipment has not reached its delivery hub yet');
+      if (next === 'at_hub' && !out.currentHubId) out.currentHubId = (out.route as RouteRow[] | undefined)?.[0]?.hubId ?? hubOf(ctx, out.branchId) ?? null; // received at the first hub
       if (next === 'failed_attempt') out.attempts = Number(existing!.data.attempts ?? 0) + 1;
       if (next === 'delivered') { out.deliveredAt = ctx.now.toISOString(); out.deliveredDate = today(ctx); }
     }
@@ -84,6 +101,7 @@ const shipment: EntityDef = { key: 'shipment', module: 'shipments', labelEn: 'Sh
     if (action === 'create') { if (record.data.requestId) ctx.patch(String(record.data.requestId), { status: 'converted', shipmentId: record.id, customerId: record.data.senderId }); return void event(ctx, record.id, 'created'); } // the web request becomes this shipment
     const d = record.data; if (d.status === previous!.data.status) return;
     event(ctx, record.id, String(d.status), d.status === 'failed_attempt' && d.failureReason ? String(d.failureReason) : undefined);
+    if (d.status === 'at_hub') boardNextTrip(ctx, record); // sorted: it waits for the next trip of its line
     const closeAssignments = (to: string) => activeAssignments(ctx, record.id).forEach((a) => ctx.patch(a.id, { status: to }));
     if (d.status === 'delivered') {
       closeAssignments('completed');
@@ -141,8 +159,8 @@ const inquiry: EntityDef = { key: 'inquiry', module: 'inquiries', labelEn: 'Inqu
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone', required: true }, email: { type: 'email' }, message: { type: 'text', required: true }, status: { type: 'enum', values: ['new', 'handled'], default: 'new' } } };
 
 /** Delivery areas: managed in the dashboard and shown on the public site as the coverage areas. */
-const area: EntityDef = { key: 'area', module: 'areas', labelEn: 'Delivery area', labelAr: 'منطقة توصيل', titleField: 'name', subtitleField: 'governorate', searchFields: ['name', 'governorate'], filterable: ['active', 'governorate'],
-  fields: { name: { type: 'string', required: true, unique: true, max: 120 }, governorate: { type: 'string', max: 80 }, estimatedDays: { type: 'int', min: 0, max: 60 }, notes: { type: 'text' }, active: { type: 'bool', default: true } },
+const area: EntityDef = { key: 'area', module: 'areas', labelEn: 'Delivery area', labelAr: 'منطقة توصيل', titleField: 'name', subtitleField: 'governorate', searchFields: ['name', 'governorate'], filterable: ['active', 'governorate', 'branchId'],
+  fields: { name: { type: 'string', required: true, unique: true, max: 120 }, governorate: { type: 'string', max: 80 }, branchId: { type: 'ref', entity: 'branch' }, estimatedDays: { type: 'int', min: 0, max: 60 }, notes: { type: 'text' }, active: { type: 'bool', default: true } },
   public: { fields: ['name', 'governorate', 'estimatedDays'], filter: { active: true } } };
 function invoiceTotals(ctx: HookCtx, data: Record<string, unknown>) {
   const lines = (data.lines as { qty?: number; unitPrice: number }[]) ?? []; const subtotal = lines.reduce((a, l) => a + (l.qty ?? 1) * l.unitPrice, 0);
@@ -178,7 +196,7 @@ const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payme
 
 export const fleet: ProductDef = {
   slug: 'fleet',
-  entities: [branch, customer, driver, fleetVehicle, shippingFeeRule, area, shipment, trackingEvent, assignment, cashCollection, fleetExpense, invoice, payment, shippingRequest, inquiry],
+  entities: [branch, customer, driver, fleetVehicle, shippingFeeRule, area, transportLine, lineTrip, shipment, trackingEvent, assignment, cashCollection, fleetExpense, invoice, payment, shippingRequest, inquiry],
   kpis: [
     { key: 'shipmentsToday', labelEn: 'Shipments today', labelAr: 'شحنات اليوم', entity: 'shipment', agg: 'count', period: 'today', dateField: 'createdDate' },
     { key: 'inTransit', labelEn: 'In transit', labelAr: 'قيد النقل', entity: 'shipment', agg: 'count', where: { status: ['picked_up', 'at_hub', 'out_for_delivery'] } },
@@ -204,5 +222,5 @@ export const fleet: ProductDef = {
     } },
   ],
   employeeModules: { shipments: ['read', 'create', 'update'], fleetCustomers: ['read', 'create', 'update'], drivers: ['read'], fleetVehicles: ['read'], dispatch: ['read', 'create', 'update'], tracking: ['read'], collections: ['read'],
-    shippingRequests: ['read', 'update'], inquiries: ['read', 'update'], branches: ['read'], rates: ['read'], areas: ['read'], invoices: ['read'] },
+    shippingRequests: ['read', 'update'], inquiries: ['read', 'update'], branches: ['read'], network: ['read'], lineTrips: ['read', 'create', 'update'], rates: ['read'], areas: ['read'], invoices: ['read'] },
 };

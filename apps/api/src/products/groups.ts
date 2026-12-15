@@ -24,7 +24,7 @@ const BY_KEY: Record<string, GroupKey> = {
   contract: 'customers', insuranceClaim: 'customers', treatmentCase: 'customers', vehicle: 'customers', student: 'customers', jobApplication: 'customers', review: 'customers',
   // daily operations
   appointment: 'operations', medicalRecord: 'operations', medicalHistory: 'operations', prescription: 'operations', labRequest: 'operations', imagingRequest: 'operations', dispense: 'operations', reservation: 'operations',
-  toothRecord: 'operations', dentalPlan: 'operations', dentalProcedure: 'operations', dentalSession: 'operations', dentalLabOrder: 'operations', workOrder: 'operations', warranty: 'operations', enrollment: 'operations', lessonProgress: 'operations', attempt: 'operations', submission: 'operations', certificate: 'operations', shipment: 'operations', trackingEvent: 'operations',
+  toothRecord: 'operations', dentalPlan: 'operations', dentalProcedure: 'operations', dentalSession: 'operations', dentalLabOrder: 'operations', workOrder: 'operations', warranty: 'operations', enrollment: 'operations', lessonProgress: 'operations', attempt: 'operations', submission: 'operations', certificate: 'operations', shipment: 'operations', trackingEvent: 'operations', lineTrip: 'operations',
   assignment: 'operations', project: 'operations', milestone: 'operations', task: 'operations', workLog: 'operations', progressClaim: 'operations', boqEstimate: 'operations', shift: 'operations', liveSession: 'operations', timeOff: 'operations',
   // services & products
   service: 'catalog', appointmentType: 'catalog', noteTemplate: 'catalog', serviceCategory: 'catalog', specialty: 'catalog', category: 'catalog', menuCategory: 'catalog', menuItem: 'catalog', recipe: 'catalog', course: 'catalog', lesson: 'catalog', exam: 'catalog', question: 'catalog',
@@ -39,7 +39,7 @@ const BY_KEY: Record<string, GroupKey> = {
   doctor: 'people', doctorSchedule: 'people', technician: 'people', instructor: 'people', staff: 'people', schedule: 'people', worker: 'people', driver: 'people', employee: 'people', teamMember: 'people', broker: 'people',
   studentGroup: 'people', groupMember: 'people',
   // setup & content
-  branch: 'setup', insuranceCompany: 'setup', location: 'setup', area: 'setup', restaurantTable: 'setup', fleetVehicle: 'setup', policy: 'setup', faq: 'setup', article: 'setup', document: 'setup', industry: 'setup', portfolioItem: 'setup', job: 'setup',
+  branch: 'setup', insuranceCompany: 'setup', location: 'setup', area: 'setup', transportLine: 'setup', restaurantTable: 'setup', fleetVehicle: 'setup', policy: 'setup', faq: 'setup', article: 'setup', document: 'setup', industry: 'setup', portfolioItem: 'setup', job: 'setup',
 };
 // the same key can mean something different in one product
 const BY_PRODUCT: Record<string, Record<string, GroupKey>> = {

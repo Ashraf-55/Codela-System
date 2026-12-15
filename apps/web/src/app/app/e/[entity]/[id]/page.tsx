@@ -8,11 +8,13 @@ import { Cell } from '@/components/app/Cells';
 import { EntityForm } from '@/components/app/EntityForm';
 import { Attachments } from '@/components/app/Attachments';
 import { EmployeeRecord } from '@/components/app/EmployeeRecord';
+import { RouteStrip, type RouteRow } from '@/components/app/RouteStrip';
 import { ConvertRequest } from '@/components/app/ConvertRequest';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
 
 /** Business records with a printable page (invoice, payment receipt, contract). */
+const ROUTE_SHOWS = ['currentHubId', 'nextLineId', 'destBranchId'];
 const PRINTABLE: Record<string, string> = { invoice: 'invoice', payment: 'receipt', contract: 'contract' };
 
 export default function RecordPage() {
@@ -32,6 +34,7 @@ export default function RecordPage() {
   // the priced lines the server works out (names, line totals) replace the lines as typed, instead of showing the same items twice
   // a finished record (a paid invoice, a final payroll) is locked by the server: no edit or status buttons that could only fail
   const locked = !!def.lockedWhen && def.lockedWhen.values.includes(String(rec.data[def.lockedWhen.field]));
+  const inRoute = entity === 'shipment' && Array.isArray(rec.data.route) && (rec.data.route as unknown[]).length > 0; // the route strip already shows the hub, next line and delivery branch
   const refShown = new Set(Object.entries(def.fields).filter(([k, f]) => f.type === 'ref' && rec.data[k]).map(([k, f]) => app.refTitle(f.entity, rec.data[k]))); // a text copy of a linked record's name (a city filled from its area) is not shown twice
   const priced = Object.entries(def.fields).find(([k, f]) => f.type === 'lines' && f.readonly && Array.isArray(rec.data[k]) && (rec.data[k] as unknown[]).length)?.[0];
   return (
@@ -46,7 +49,7 @@ export default function RecordPage() {
       {editing ? <div className="card"><EntityForm def={def} record={rec} onSaved={() => { setEditing(false); setMsg({ ok: true, text: t('saved') }); res.reload(); }} /></div> : (
         <div className="card"><dl className="dl">
           {rec.code && <><dt>{t('code')}</dt><dd className="mono">{rec.code}</dd></>}
-          {Object.entries(def.fields).filter(([k, f]) => !f.hidden || (!!rec.data[k] && !rec.data[`${k}Id`])).filter(([k, f]) => !(f.type === 'string' && typeof rec.data[k] === 'string' && refShown.has(rec.data[k] as string))).filter(([k, f]) => !(priced && f.type === 'lines' && k !== priced)).map(([k, f]) => /* an older field still shows while its replacement is empty */ <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd><Cell field={f} value={rec.data[k]} name={k} /></dd></div>)}
+          {Object.entries(def.fields).filter(([k, f]) => !f.hidden || (!!rec.data[k] && !rec.data[`${k}Id`])).filter(([k, f]) => !(f.type === 'string' && typeof rec.data[k] === 'string' && refShown.has(rec.data[k] as string))).filter(([k]) => !(inRoute && ROUTE_SHOWS.includes(k))).filter(([k, f]) => !(priced && f.type === 'lines' && k !== priced)).map(([k, f]) => /* an older field still shows while its replacement is empty */ <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd>{entity === 'shipment' && k === 'route' ? <RouteStrip rows={(rec.data.route as RouteRow[] | undefined) ?? []} currentHubId={rec.data.currentHubId as string | undefined} destBranchId={rec.data.destBranchId as string | undefined} moving={rec.data.status === 'in_transit'} /> : <Cell field={f} value={rec.data[k]} name={k} />}</dd></div>)}
           <dt>{t('createdAt')}</dt><dd className="mono">{new Date(rec.createdAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</dd></dl>
           {readOnlyKeys.length > 0 && <p className="muted small">{locale === 'ar' ? 'الحقول المحسوبة تُدار بواسطة النظام.' : 'Computed fields are managed by the system.'}</p>}</div>)}
       {app.me.tenant.productSlug === 'business' && entity === 'employee' && !editing && <EmployeeRecord id={String(id)} />}

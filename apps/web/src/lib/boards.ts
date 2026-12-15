@@ -23,8 +23,9 @@ export const BOARDS: Record<string, BoardCfg> = {
     // returns are handled through return requests (API rule), so a shipped order can only move to delivered here
     columns: [{ status: 'pending', next: ['confirmed', 'cancelled'] }, { status: 'confirmed', next: ['processing', 'cancelled'] }, { status: 'processing', next: ['cancelled'] }, { status: 'shipped', next: ['delivered'] },
       { status: 'delivered', next: [], only: { field: 'paymentStatus', value: 'unpaid' }, hint: { ar: 'تم التسليم ولم يُحصَّل — سجّل الدفع', en: 'Delivered but unpaid — record the payment' } }] },
-  fleet: { entity: 'shipment', title: { ar: 'لوحة الشحنات', en: 'Shipment board' }, refs: [], extra: ['cod'],
-    columns: [{ status: 'created', next: ['picked_up', 'cancelled'] }, { status: 'picked_up', next: ['at_hub'] }, { status: 'at_hub', next: ['out_for_delivery'] }, { status: 'out_for_delivery', next: ['delivered', 'failed_attempt'] }] },
+  fleet: { entity: 'shipment', title: { ar: 'لوحة الشحنات', en: 'Shipment board' }, refs: [['areaId', 'area'], ['nextLineId', 'transportLine']], extra: ['cod'],
+    // in transit between hubs: moved by the line trip (departed / arrived), not by hand
+    columns: [{ status: 'created', next: ['picked_up', 'cancelled'] }, { status: 'picked_up', next: ['at_hub'] }, { status: 'at_hub', next: ['out_for_delivery'] }, { status: 'in_transit', next: [] }, { status: 'out_for_delivery', next: ['delivered', 'failed_attempt'] }] },
   automotive: { entity: 'workOrder', title: { ar: 'لوحة الورشة', en: 'Workshop board' }, refs: [['vehicleId', 'vehicle']], extra: ['total'],
     columns: [{ status: 'open', next: ['diagnosing', 'cancelled'] }, { status: 'diagnosing', next: ['awaiting_parts', 'in_progress'] }, { status: 'awaiting_parts', next: ['in_progress'] }, { status: 'in_progress', next: ['ready'] }, { status: 'ready', next: ['delivered'] }] },
   'automotive:requests': { entity: 'bookingRequest', title: { ar: 'طلبات الحجز وعروض الأسعار', en: 'Booking & quote requests' }, refs: [['serviceId', 'service'], ['partId', 'sparePart']], extra: ['kind', 'plate', 'phone', 'preferredDate'],

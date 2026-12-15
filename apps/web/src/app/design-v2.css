@@ -192,3 +192,13 @@ details.more-details { border: 1px dashed var(--border); border-radius: calc(var
 .ins, .ins .grid > *, .ins .ins-kpis > * { min-width: 0; } /* wide tables scroll inside their card instead of widening the page on phones */
 .pos-wide { grid-column: span 2; } @media (max-width: 760px) { .pos-wide { grid-column: auto; } } /* the menu takes two columns only where two fit */
 .mytask { flex-wrap: wrap; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); } .mytask:last-child { border-bottom: 0; } .mytask > .row { flex-wrap: wrap; }
+/* fleet route strip (phase 8 step 3) */
+.route { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; }
+.route-stop { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--surface-2, color-mix(in srgb, var(--fg, #111) 4%, transparent)); }
+.route-stop > span:nth-child(2) { display: grid; line-height: 1.25; } .route-stop small { font-size: .75rem; }
+.route-dot { inline-size: 24px; block-size: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .75rem; font-weight: 800; background: color-mix(in srgb, var(--fg, #111) 10%, transparent); }
+.route-stop.done .route-dot { background: var(--ok); color: #fff; } .route-stop.now { background: color-mix(in srgb, var(--color-primary) 12%, transparent); box-shadow: inset 0 0 0 1.5px var(--color-primary); }
+.route-stop.now .route-dot { background: var(--color-primary); color: #fff; }
+.route-leg { font-size: .78rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--color-primary) 10%, transparent); white-space: nowrap; }
+.route-leg.live { background: var(--color-primary); color: #fff; animation: route-pulse 1.6s ease-in-out infinite; }
+@keyframes route-pulse { 50% { opacity: .65; } } @media (prefers-reduced-motion: reduce) { .route-leg.live { animation: none; } }

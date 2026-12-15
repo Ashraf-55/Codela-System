@@ -19,7 +19,9 @@ export default function EntityList() {
   const qs = new URLSearchParams({ page: String(page), pageSize: String(PAGE) }); if (page > 1 && cursors[page - 2]) qs.set('cursor', cursors[page - 2]); if (dq) qs.set('q', dq); if (sort) { qs.set('sort', sort.f); qs.set('dir', sort.d); } for (const [k, v] of Object.entries(filters)) if (v) qs.set(k, v);
   const res = useAsync(() => api<Rec[]>(`/tenant/p/${entity}?${qs}`), [entity, qs.toString()]);
   if (!def) return <div className="alert error">404</div>;
-  const shown = Object.entries(def.fields).filter(([k, f]) => f.type !== 'lines' && f.type !== 'text' && !f.hidden && k !== def.titleField && !/Search$/.test(k));
+  const shown = Object.entries(def.fields).filter(([k, f]) => f.type !== 'lines' && f.type !== 'text' && !f.hidden && k !== def.titleField && !/Search$/.test(k))
+    // a link already named in every row's title (a line "Qena hub ← Cairo hub") is not repeated as its own column
+    .filter(([k, f]) => { const rows = res.data?.data ?? []; return f.type !== 'ref' || !rows.length || !rows.every((r) => !!r.data[k] && app.recTitle(def, r).includes(app.refTitle(f.entity, r.data[k]))); });
   const state = shown.find(([k, f]) => (k === 'status' || k === 'stage') && f.type === 'enum'); // the state always has a column: it is what people scan a list for
   const cols = state && !shown.slice(0, 5).includes(state) ? [...shown.slice(0, 4), state] : shown.slice(0, 5);
   const sortable = (k: string) => def.fields[k] && def.fields[k].type !== 'lines';

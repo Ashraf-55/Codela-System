@@ -158,3 +158,57 @@ describe('phase 8 step 2: one request, one contact; area, priority and expected 
     const t = await request(ctx.app).get(`/api/v1/public/actions/track?code=${a.code}&phone=01099998888`).set('Host', host()); expect(t.body.data.expectedDate).toBe(plus(3));
   });
 });
+
+describe('phase 8 step 3: hubs, transport lines and automatic routing', () => {
+  async function network(f: TC) {
+    const x = await seed(f);
+    const qenaHub = (await f.create('branch', { name: 'Qena Hub', kind: 'hub' })).body.data; const cairoHub = (await f.create('branch', { name: 'Cairo Hub 2', kind: 'hub' })).body.data;
+    const assiutHub = (await f.create('branch', { name: 'Assiut Hub', kind: 'hub' })).body.data;
+    const qena = (await f.create('branch', { name: 'Qena Branch', hubId: qenaHub.id })).body.data; const nasr = (await f.create('branch', { name: 'Nasr Branch', hubId: cairoHub.id })).body.data;
+    const area = (await f.create('area', { name: 'Nasr City', branchId: nasr.id, estimatedDays: 1 })).body.data;
+    const direct = (await f.create('transportLine', { fromHubId: qenaHub.id, toHubId: cairoHub.id, departureTime: '22:00', durationHours: 10, capacityKg: 5, costPerTrip: 150000 })).body.data;
+    await f.create('transportLine', { fromHubId: qenaHub.id, toHubId: assiutHub.id, departureTime: '22:00', durationHours: 4, capacityKg: 100 });
+    await f.create('transportLine', { fromHubId: assiutHub.id, toHubId: cairoHub.id, departureTime: '09:00', durationHours: 6, capacityKg: 100 }); // slower via Assiut: the direct line wins
+    return { x, qenaHub, cairoHub, qena, nasr, area, direct };
+  }
+  it('only hubs sort parcels and run lines; the line is named from its hubs', async () => {
+    const f = await fleet(); const n = await network(f);
+    expect((await f.create('branch', { name: 'Bad', hubId: n.qena.id })).body.error.code).toBe('NOT_A_HUB');
+    expect((await f.create('transportLine', { fromHubId: n.qena.id, toHubId: n.cairoHub.id, departureTime: '10:00', durationHours: 2, capacityKg: 10 })).body.error.code).toBe('NOT_A_HUB');
+    expect((await f.create('transportLine', { fromHubId: n.cairoHub.id, toHubId: n.cairoHub.id, departureTime: '10:00', durationHours: 2, capacityKg: 10 })).status).toBe(400);
+    expect(n.direct.data.name).toBe('Qena Hub ← Cairo Hub 2 22:00');
+    expect((await f.patch('branch', n.qenaHub.id, { hubId: n.cairoHub.id })).body.data.data.hubId).toBeFalsy(); // a hub sorts its own parcels
+  });
+  it('a shipment routes itself (branch -> hub -> line -> hub -> delivery branch), rides a trip by urgency and capacity, and a delay moves its date', async () => {
+    const f = await fleet(); const n = await network(f);
+    const mk = async (over: object) => (await f.create('shipment', ship(n.x, { branchId: n.qena.id, areaId: n.area.id, recipientCity: undefined, ...over }))).body.data;
+    const a = await mk({ weightGrams: 2500 }); const d = a.data;
+    expect(d).toMatchObject({ destBranchId: n.nasr.id, nextLineId: n.direct.id });
+    expect(d.route.map((r: { hubId: string; lineId?: string }) => [r.hubId, r.lineId ?? null])).toEqual([[n.qenaHub.id, n.direct.id], [n.cairoHub.id, null]]);
+    expect(d.route[1].etaTime).toBe('08:00'); expect(d.expectedDate).toBe(d.route[1].eta); // 22:00 + 10h, before the noon cut-off: delivered that day
+    const b = await mk({ weightGrams: 2500, priority: 'urgent' }); const c = await mk({ weightGrams: 2000 });
+    for (const s of [a, b, c]) await walk(f, s.id, 'picked_up', 'at_hub');
+    expect((await f.get('shipment', a.id)).body.data.data.currentHubId).toBe(n.qenaHub.id);
+    expect((await assign(f, a.id, n.x)).status).toBe(201);
+    expect((await f.patch('shipment', a.id, { status: 'out_for_delivery' })).body.error.code).toBe('ROUTE_PENDING'); // still in Qena
+    const day = d.route[0].eta; const trip = (await f.create('lineTrip', { lineId: n.direct.id, date: day })).body.data;
+    expect((await f.create('lineTrip', { lineId: n.direct.id, date: day })).body.error.code).toBe('TRIP_EXISTS');
+    const t1 = (await f.get('lineTrip', trip.id)).body.data.data; expect(t1).toMatchObject({ shipmentCount: 2, loadGrams: 4500 }); // 5 kg: urgent first, then the lighter one; the third waits
+    const on = async (id: string) => (await f.get('shipment', id)).body.data.data;
+    expect((await on(b.id)).tripId).toBe(trip.id); expect((await on(c.id)).tripId).toBe(trip.id); expect((await on(a.id)).tripId).toBeUndefined();
+    expect((await f.patch('lineTrip', trip.id, { delayMinutes: 300 })).status).toBe(200); // 03:00 departure, 13:00 arrival: after the cut-off
+    const late = await on(b.id); expect(late.route[1].etaTime).toBe('13:00'); expect(late.expectedDate > late.route[1].eta).toBe(true);
+    await f.patch('lineTrip', trip.id, { status: 'departed' }); expect((await on(b.id)).status).toBe('in_transit'); expect(await events(f, b.id)).toContain('in_transit');
+    expect((await f.patch('shipment', b.id, { status: 'out_for_delivery' })).status).toBe(409);
+    await f.patch('lineTrip', trip.id, { status: 'arrived' });
+    const there = await on(b.id); expect(there).toMatchObject({ status: 'at_hub', currentHubId: n.cairoHub.id, nextLineId: null }); expect(there.tripId).toBeNull();
+    expect((await f.patch('lineTrip', trip.id, { status: 'departed' })).status).toBe(409); // arrived trips are closed
+    const next = (await f.create('lineTrip', { lineId: n.direct.id, date: '2099-01-01' })).body.data; expect((await on(a.id)).tripId).toBe(next.id); // the one left behind takes the next trip
+    await f.patch('lineTrip', next.id, { status: 'cancelled' }); expect((await on(a.id)).tripId).toBeNull();
+  });
+  it('without a network the shipment keeps the service target date and can go straight out for delivery', async () => {
+    const f = await fleet(); const x = await seed(f);
+    const s = (await f.create('shipment', ship(x))).body.data; expect(s.data.route).toEqual([]); expect(s.data.nextLineId).toBeFalsy();
+    await assign(f, s.id, x); await walk(f, s.id, 'picked_up', 'at_hub', 'out_for_delivery');
+  });
+});
