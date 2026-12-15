@@ -222,3 +222,11 @@ details.more-details { border: 1px dashed var(--border); border-radius: calc(var
 .tsite .fav-btn { border: 0; background: none; cursor: pointer; font-size: 1.35rem; line-height: 1; color: var(--color-primary); padding: 4px 6px; border-radius: 999px; transition: transform .12s; }
 .tsite .fav-btn:hover { transform: scale(1.15); } .tsite .fav-btn[aria-pressed="true"] { color: #e11d48; }
 @media (prefers-reduced-motion: reduce) { .tsite .cart-count { animation: none; } .tsite .fav-btn { transition: none; } }
+
+/* record pages: a picture field shows as a small photo */
+.thumb { width: 84px; height: 60px; object-fit: cover; border-radius: 8px; display: block; border: 1px solid var(--border, #e5e7eb); }
+.thumb-link { display: inline-block; }
+/* Build site: services with their icon, cards that rise on hover */
+.svc-ico { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: var(--color-primary); }
+.lift { transition: transform .18s ease, box-shadow .18s ease; } .lift:hover { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(0,0,0,.08); }
+@media (prefers-reduced-motion: reduce) { .lift, .lift:hover { transition: none; transform: none; } }

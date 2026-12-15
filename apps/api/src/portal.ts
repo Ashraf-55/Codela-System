@@ -23,7 +23,7 @@ import { absPath, send } from './uploads';
 export const PORTAL_COOKIE = 'cust_sid', PORTAL_CSRF = 'cust_csrf';
 
 /** What an end customer / student may see about THEIR OWN records. Whitelists only: internal notes and staff-only fields are never returned. */
-export const PORTAL_MAP: Record<string, { person: string; children: { entity: string; ref: string; fields: string[]; /** result fields stay hidden until the record reaches one of these statuses (a draft report is never shown) */ hideUnless?: { field: string; values: string[]; fields: string[] } }[] }> = {
+export const PORTAL_MAP: Record<string, { person: string; children: { entity: string; ref: string; fields: string[]; /** result fields stay hidden until the record reaches one of these statuses (a draft report is never shown) */ hideUnless?: { field: string; values: string[]; fields: string[] }; /** only rows whose field holds one of these values (drafts and internal notes never reach the client) */ show?: { field: string; values: unknown[] } }[] }> = {
   medical: { person: 'patient', children: [{ entity: 'appointment', ref: 'patientId', fields: ['doctorId', 'serviceId', 'date', 'startTime', 'durationMin', 'status'] },
     { entity: 'labRequest', ref: 'patientId', fields: ['test', 'status', 'results', 'resultText', 'resultedAt'], hideUnless: { field: 'status', values: ['resulted'], fields: ['results', 'resultText', 'resultedAt'] } },
     { entity: 'imagingRequest', ref: 'patientId', fields: ['modality', 'bodyPart', 'status', 'scheduledAt', 'reportText', 'reportedAt'], hideUnless: { field: 'status', values: ['reported'], fields: ['reportText', 'reportedAt'] } }] },
@@ -32,6 +32,11 @@ export const PORTAL_MAP: Record<string, { person: string; children: { entity: st
   learning: { person: 'student', children: [
     { entity: 'enrollment', ref: 'studentId', fields: ['courseId', 'status', 'accessUntil', 'price', 'paidAmount', 'paymentStatus', 'progressPct', 'enrolledAt'] },
     { entity: 'certificate', ref: 'studentId', fields: ['enrollmentId', 'courseId', 'verifyCode', 'issuedAt'] } ] },
+  // Build (plan 14.2): the client follows progress, claims, site photos and payments
+  construction: { person: 'client', children: [
+    { entity: 'project', ref: 'clientId', fields: ['name', 'location', 'status', 'progressPct', 'startDate', 'endDate', 'contractValue', 'handoverDate'], show: { field: 'status', values: ['planning', 'active', 'on_hold', 'completed'] } },
+    { entity: 'progressClaim', ref: 'clientId', fields: ['projectId', 'no', 'periodTo', 'cumulativeValue', 'grossAmount', 'retentionAmount', 'deductions', 'netAmount', 'status', 'paidAt'], show: { field: 'status', values: ['submitted', 'approved', 'paid'] } },
+    { entity: 'siteReport', ref: 'clientId', fields: ['projectId', 'date', 'notes', 'progressPct', 'photos'], show: { field: 'visibleToClient', values: [true] } } ] },
   business: { person: 'customer', children: [] }, // projects, approvals, contracts and messages come from /portal/business (portal-business.ts)
 };
 
@@ -43,6 +48,7 @@ const PAYMENT_MAP: Record<string, { entity: string; ref: string; total: string; 
   booking: { entity: 'appointment', ref: 'customerId', total: 'price', paid: 'paidAmount', status: 'status', skip: { field: 'status', values: ['cancelled'] } },
   ecommerce: { entity: 'order', ref: 'customerId', total: 'total', status: 'paymentStatus', skip: { field: 'status', values: ['cancelled'] } },
   learning: { entity: 'enrollment', ref: 'studentId', total: 'price', paid: 'paidAmount', status: 'paymentStatus' },
+  construction: { entity: 'invoice', ref: 'clientId', total: 'total', paid: 'paidAmount', status: 'status', skip: { field: 'status', values: ['draft', 'cancelled'] } },
   business: { entity: 'invoice', ref: 'customerId', total: 'total', paid: 'paidAmount', status: 'status', skip: { field: 'status', values: ['draft', 'cancelled'] } },
 };
 
@@ -175,7 +181,8 @@ export function portalRouter(db: Db, o: PortalOpts) {
       const items: Record<string, unknown[]> = {};
       for (const c of map.children) {
         const def = product.entities.find((e) => e.key === c.entity)!;
-        items[c.entity] = listRecords(db, tenantId, def, { forced: { [c.ref]: person.id }, page: 1, pageSize: 100, params: {} }).rows
+        items[c.entity] = listRecords(db, tenantId, def, { forced: { [c.ref]: person.id }, page: 1, pageSize: 100, params: {}, sort: 'createdAt', dir: 'desc' }).rows
+          .filter((row) => !c.show || c.show.values.includes(row.data[c.show.field] ?? null))
           .map((row) => ({ id: row.id, code: row.code, createdAt: row.createdAt, ...Object.fromEntries(c.fields.filter((f) => f in row.data && !(c.hideUnless?.fields.includes(f) && !c.hideUnless.values.includes(String(row.data[c.hideUnless.field])))).map((f) => [f, row.data[f]])) }));
       }
       // the customer's own payment requests (InstaPay / Vodafone Cash): matched by the phone on their record; internal fields stay hidden

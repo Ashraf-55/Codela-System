@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { deflateSync } from 'node:zlib';
 import request from 'supertest';
 import { createDb, seedPlatform } from '@codela/db';
 import { createApp } from './app';
@@ -191,6 +192,53 @@ async function main() {
       if (pr.status === 201) await portal.post('/api/v1/public/portal/business/messages').set('Host', ph).set('x-csrf-token', pr.body.data.csrfToken).send({ body: 'ممتاز، متى نتوقع النسخة النهائية؟', projectId: pj });
       rows.push(`business: demo project + employee logins emp@demo.local, sara@demo.local, manager mona@demo.local + client portal client@demo.local (${pr.status === 201 ? 'created' : 'not created: ' + pr.status})`);
     }
+    if (p === 'construction' && made.project?.length > 1) { // a running tower project with its whole cycle, photos for the portfolio and the portal, and the client's portal login
+      const mk = async (entity: string, body: object) => (await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body)).body.data?.id as string;
+      const put = (entity: string, id: string, body: object) => agent.patch(`/api/v1/tenant/p/${entity}/${id}`).set('x-csrf-token', csrf).send(body);
+      const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+      const up = async (name: string, kind: Scene) => (await agent.post('/api/v1/tenant/files?purpose=product').set('x-csrf-token', csrf).set('content-type', 'application/octet-stream').set('x-file-name', name).send(scenePng(kind))).body.data?.url as string;
+      const [before, after, p1, p2, p3] = [await up('before.png', 'before'), await up('after.png', 'after'), await up('site-1.png', 'frame'), await up('site-2.png', 'walls'), await up('site-3.png', 'facade')];
+      const [tower, villa] = made.project; const client = made.client[0];
+      await put('project', villa, { images: [{ url: before, caption: 'الموقع قبل التنفيذ', kind: 'before' }, { url: after, caption: 'بعد التسليم', kind: 'after' }] });
+      await put('client', client, { email: 'client@demo.local' });
+      await put('project', tower, { status: 'active', startDate: day(-75), endDate: day(290) });
+      for (const [svc, icon] of [[0, 'ruler'], [1, 'helmet'], [2, 'chart']] as const) if (made.service?.[svc]) await put('service', made.service[svc], { icon });
+      // contract and two progress claims: the first is paid, the second waits for the client (portal / InstaPay)
+      const ct = await mk('contract', { projectId: tower, title: 'عقد تنفيذ البرج السكني', value: 1_200_000_000, retentionBp: 500, signedDate: day(-80), startDate: day(-75), endDate: day(290) }); await put('contract', ct, { status: 'active' });
+      for (const [cum, payIt] of [[180_000_000, true], [420_000_000, false]] as const) {
+        const k = await mk('progressClaim', { projectId: tower, contractId: ct, periodTo: day(payIt ? -40 : -5), cumulativeValue: cum }); for (const st of ['submitted', 'approved']) await put('progressClaim', k, { status: st });
+        const inv = (await agent.get(`/api/v1/tenant/p/progressClaim/${k}`)).body.data?.data?.invoiceId as string | undefined; if (payIt && inv) await mk('payment', { invoiceId: inv, amount: 171_000_000, method: 'transfer' });
+      }
+      for (const [category, amount] of [['labor', 150_000_000], ['material', 400_000_000], ['subcontract', 200_000_000], ['equipment', 50_000_000]] as const) await mk('budgetLine', { projectId: tower, category, amount });
+      // one stock ledger: receipts, a transfer to the site store, issues to the project
+      const main = await mk('warehouse', { name: 'المخزن الرئيسي', location: 'العبور' }), site = await mk('warehouse', { name: 'مخزن موقع التجمع', location: 'القاهرة الجديدة' });
+      const cement = await mk('material', { sku: 'CEM-42', name: 'أسمنت بورتلاندي', unit: 'bag', cost: 15000, reorderLevel: 100 }), steel = await mk('material', { sku: 'STL-16', name: 'حديد تسليح 16 مم', unit: 'ton', cost: 4_500_000, reorderLevel: 5 });
+      for (const b of [{ materialId: cement, type: 'in', qty: 500, warehouseId: main, reason: 'توريد' }, { materialId: steel, type: 'in', qty: 40, warehouseId: main, reason: 'توريد' }, { materialId: cement, type: 'transfer', qty: 200, warehouseId: main, toWarehouseId: site },
+        { materialId: cement, type: 'out', qty: 120, warehouseId: site, projectId: tower, reason: 'صب سقف الدور الرابع' }, { materialId: steel, type: 'out', qty: 12, warehouseId: main, projectId: tower, reason: 'تسليح الأعمدة' }]) await mk('materialMovement', b);
+      const plaster = await mk('supplier', { name: 'فريق النيل للمحارة', kind: 'subcontractor', phone: '01055566677' }); await mk('supplier', { name: 'مصنع السويس للأسمنت', kind: 'materials' });
+      const sc = await mk('subcontract', { projectId: tower, supplierId: plaster, scope: 'أعمال المحارة للأدوار من 1 إلى 6', value: 60_000_000, startDate: day(-20), endDate: day(40) }); await put('subcontract', sc, { status: 'active' });
+      await mk('expense', { projectId: tower, category: 'subcontract', amount: 25_000_000, date: day(-3), description: 'دفعة أولى للمحارة', subcontractId: sc });
+      const crane = await mk('equipment', { name: 'ونش برجي', type: 'رفع', ownership: 'rented', dailyCost: 350_000 }); await mk('equipment', { name: 'خلاطة خرسانة', type: 'خرسانة', ownership: 'owned', dailyCost: 80_000 });
+      await mk('equipmentLog', { equipmentId: crane, projectId: tower, date: day(-6), days: 6, note: 'رفع حديد الدور الخامس' });
+      // the crew: assigned to the tower, today's attendance saved from the attendance screen
+      const crew = [made.worker[0], await mk('worker', { name: 'حسن (نجار مسلح)', trade: 'نجارة', dailyRate: 45000, phone: '01066677788' }), await mk('worker', { name: 'علي (حداد)', trade: 'حدادة', dailyRate: 42000 }), await mk('worker', { name: 'م. سامح (مشرف موقع)', trade: 'إشراف', dailyRate: 90000 })];
+      for (const w of crew) await mk('assignment', { workerId: w, projectId: tower, startDate: day(-30), endDate: day(60), role: 'فريق الموقع' });
+      await agent.post('/api/v1/tenant/build/attendance').set('x-csrf-token', csrf).send({ projectId: tower, date: day(-1), entries: crew.map((workerId) => ({ workerId, hours: 8 })) });
+      // stages, tasks (progress comes from done tasks) and the site diary with photos
+      const st2 = await mk('milestone', { projectId: tower, title: 'الهيكل الخرساني', dueDate: day(60), status: 'in_progress' }); await mk('milestone', { projectId: tower, title: 'التشطيبات', dueDate: day(220) });
+      if (made.milestone?.[0]) await put('milestone', made.milestone[0], { status: 'done' });
+      for (const [title, status] of [['حفر وإحلال التربة', 'done'], ['صب القواعد', 'done'], ['أعمدة الدور الأرضي', 'done'], ['سقف الدور الرابع', 'doing'], ['أعمدة الدور الخامس', 'todo'], ['المباني والعزل', 'todo'], ['المحارة', 'todo'], ['التشطيبات والتسليم', 'todo']] as const) await mk('task', { projectId: tower, milestoneId: st2, title, status });
+      if (made.task?.[0]) await put('task', made.task[0], { status: 'done' });
+      await mk('siteReport', { projectId: tower, date: day(-14), notes: 'انتهاء صب أعمدة الدور الثالث واستلام حديد الدور الرابع.', progressPct: 28, photos: [{ url: p1, caption: 'الهيكل الخرساني' }] });
+      await mk('siteReport', { projectId: tower, date: day(-2), notes: 'صب سقف الدور الرابع، وبدء أعمال المباني في الأدوار السفلية.', progressPct: 34, photos: [{ url: p2, caption: 'أعمال المباني' }, { url: p3, caption: 'الواجهة الأمامية' }] });
+      await mk('siteReport', { projectId: tower, date: day(-1), notes: 'ملاحظة داخلية: تأخر توريد الرمل يومًا واحدًا.', visibleToClient: false });
+      // website requests in the one inbox, and the client's portal account
+      const ph = `${slug}.${process.env.ROOT_DOMAIN ?? 'localhost'}`; const form = (key: string, body: object) => request(app).post(`/api/v1/public/forms/${key}`).set('Host', ph).send(body);
+      await form('inspection', { name: 'أحمد سمير', phone: '01077788899', projectType: 'تشطيب شقة 180 م', location: 'مدينة نصر', preferredDate: day(4), message: 'شقة جديدة نصف تشطيب' });
+      await form('inquiry', { name: 'ريم خالد', phone: '01088899900', message: 'هل تنفذون تشطيبات المحلات التجارية؟' });
+      const pr = await request.agent(app).post('/api/v1/public/portal/register').set('Host', ph).send({ name: 'شركة الأمل للاستثمار', email: 'client@demo.local', password: PASSWORD, locale: 'ar' });
+      rows.push(`construction: tower project with claims, stock, subcontract, equipment and crew; client portal client@demo.local (${pr.status === 201 ? 'created' : 'not created: ' + pr.status})`);
+    }
     if (p === 'ecommerce' && made.variant?.length) { // stock comes only from stock movements; InstaPay / Vodafone Cash for the order page; two sample orders
       const mk = async (entity: string, body: object) => (await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body)).body.data?.id as string;
       for (const [i, qty] of [25, 12, 8, 5].entries()) if (made.variant[i]) await mk('stockMovement', { variantId: made.variant[i], type: 'in', qty, reason: 'رصيد افتتاحي' });
@@ -242,3 +290,26 @@ async function main() {
   console.log(rows.join('\n')); console.log(`\nLocal logins: demo-<product>@demo.local / ${process.env.DEMO_PASSWORD ? '(your DEMO_PASSWORD)' : PASSWORD}`);
 }
 main().catch((e) => { console.error('[seed:demo] failed:', (e as Error).message); process.exit(1); });
+
+/** Demo photos without downloading anything: small PNGs drawn here (sky, ground and a building at a stage of work). */
+type Scene = 'before' | 'after' | 'frame' | 'walls' | 'facade';
+function scenePng(kind: Scene, w = 480, h = 320): Buffer {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  const px = (x: number, y: number): [number, number, number] => {
+    const sky: [number, number, number] = [150 + Math.round((y / h) * 70), 195 + Math.round((y / h) * 40), 240];
+    if (y > h * 0.78) return kind === 'before' ? [176, 150, 112] : [120, 150, 90];                         // ground: sand before, garden after
+    const bx0 = w * 0.25, bx1 = w * 0.75, top = { before: h, frame: h * 0.3, walls: h * 0.3, facade: h * 0.22, after: h * 0.22 }[kind];
+    if (x < bx0 || x > bx1 || y < top) return kind === 'before' && y > h * 0.7 && (x + y) % 23 < 3 ? [140, 120, 90] : sky;
+    const fy = (y - top) % 34, fx = (x - bx0) % 48;
+    if (kind === 'frame') return fy < 6 || fx < 7 ? [150, 150, 150] : sky;                                   // concrete frame: slabs and columns only
+    if (kind === 'walls') return fy < 6 || fx < 7 ? [150, 150, 150] : [181, 101, 69];                        // red-brick infill
+    const win = fx > 14 && fx < 36 && fy > 10 && fy < 26;
+    return win ? (kind === 'after' ? [70, 110, 150] : [60, 60, 70]) : kind === 'after' ? [232, 214, 180] : [205, 200, 190];
+  };
+  for (let y = 0; y < h; y++) { raw[y * (w * 3 + 1)] = 0; for (let x = 0; x < w; x++) { const [r, g, b] = px(x, y); const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = r; raw[o + 1] = g; raw[o + 2] = b; } }
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b: Buffer) => { let c = 0xffffffff; for (const v of b) c = crcTable[(c ^ v) & 0xff]! ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type: string, d: Buffer) => { const len = Buffer.alloc(4); len.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(type), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}

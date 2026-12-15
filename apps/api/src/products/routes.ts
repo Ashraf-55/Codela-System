@@ -24,6 +24,18 @@ import { XLSX_TYPE, xlsx } from '../xlsx';
 import { computeInsights, insightSheets, periodOf } from './business-insights';
 import { dateIn } from '../reminders';
 
+/** Plural headings for public website sections (an entity's own `public.title` wins). */
+const SECTION_TITLES: Record<string, [string, string]> = {
+  specialty: ['التخصصات', 'Specialties'], branch: ['فروعنا', 'Our branches'], doctor: ['أطباؤنا', 'Our doctors'], doctorSchedule: ['مواعيد الأطباء', 'Doctor schedules'],
+  service: ['خدماتنا', 'Our services'], faq: ['الأسئلة الشائعة', 'FAQ'], article: ['مقالات', 'Articles'], insuranceCompany: ['شركات التأمين', 'Insurance companies'],
+  propertyType: ['أنواع العقارات', 'Property types'], location: ['المناطق', 'Areas'], project: ['المشروعات', 'Projects'], property: ['العقارات', 'Properties'], unit: ['الوحدات', 'Units'], broker: ['الوسطاء', 'Brokers'],
+  category: ['التصنيفات', 'Categories'], shippingMethod: ['طرق الشحن', 'Shipping methods'], paymentMethod: ['طرق الدفع', 'Payment methods'], product: ['المنتجات', 'Products'], variant: ['أنواع المنتجات', 'Variants'], policy: ['سياسات المتجر', 'Store policies'],
+  menuCategory: ['أقسام المنيو', 'Menu sections'], menuItem: ['المنيو', 'Menu'], promotion: ['العروض', 'Offers'], modifierGroup: ['الإضافات', 'Add-ons'],
+  supportedMake: ['الماركات التي نخدمها', 'Makes we service'], sparePart: ['قطع الغيار', 'Spare parts'], carModel: ['موديلات السيارات', 'Car models'],
+  instructor: ['المدربون', 'Instructors'], course: ['الدورات', 'Courses'], review: ['آراء المتدربين', 'Reviews'], teamMember: ['فريق العمل', 'Our team'],
+  serviceCategory: ['أقسام الخدمات', 'Service categories'], staff: ['فريقنا', 'Our team'], servicePackage: ['الباقات', 'Packages'], industry: ['القطاعات التي نخدمها', 'Industries'], portfolioItem: ['أعمالنا', 'Our work'], job: ['الوظائف', 'Careers'],
+};
+
 /** Escapes text for the printable HTML pages (invoice, receipt, contract). */
 const escHtml = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -54,7 +66,7 @@ export function productTenantRouter(db: Db) {
       // `auto`: the server fills this field for this user, so forms do not ask for it (an employee's own name on their leave request; the approval status for someone who cannot approve)
       const autoOf = (e: EntityDef) => { const own = e.ownRows ? ownScope(req, p, e) : null; const set = new Set<string>(); if (own && !own.team) set.add(own.field); if (e.approvals && !hasPermission(req.auth!.permissions, `${e.module}.approve`)) set.add(e.approvals.field); return set; };
       const entities = p.entities.filter((e) => hasPermission(req.auth!.permissions, `${e.module}.read`)).map((e) => ({ auto: autoOf(e), e })).map(({ auto, e }) => ({
-        key: e.key, module: e.module, group: groupOf(p.slug, e.key) ?? 'setup', noCreate: !!e.noCreate, partyRole: PARTY_ROLE_BY_ENTITY[e.key], labelEn: e.labelEn, labelAr: e.labelAr, titleField: e.titleField, filterable: e.filterable ?? [], noDelete: !!e.noDelete, noUpdate: !!e.noUpdate,
+        key: e.key, module: e.module, group: groupOf(p.slug, e.key) ?? 'setup', inMenu: (groupOf(p.slug, e.key) ?? 'setup') in groupsFor(p.slug), noCreate: !!e.noCreate, partyRole: PARTY_ROLE_BY_ENTITY[e.key], labelEn: e.labelEn, labelAr: e.labelAr, titleField: e.titleField, filterable: e.filterable ?? [], noDelete: !!e.noDelete, noUpdate: !!e.noUpdate,
         autoCode: !!e.autoCode, canCreate: hasPermission(req.auth!.permissions, `${e.module}.create`), canUpdate: hasPermission(req.auth!.permissions, `${e.module}.update`), canDelete: hasPermission(req.auth!.permissions, `${e.module}.delete`), canApprove: hasPermission(req.auth!.permissions, `${e.module}.approve`), approvalValues: e.approvals?.values ?? [], flow: e.flow ?? null, lockedWhen: e.immutableWhen ?? null, canExport: hasPermission(req.auth!.permissions, `${e.module}.export`),
         fields: Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, { type: f.type, required: !!f.required, readonly: !!f.readonly, hidden: !!f.hidden, essential: !!f.essential, auto: auto.has(k), values: f.values, entity: f.entity, default: f.default, fields: f.fields, labelAr: f.labelAr, labelEn: f.labelEn, valueLabels: f.valueLabels }])) }));
       res.json({ data: { product: p.slug, entities, groups: groupsFor(p.slug) } });
@@ -516,7 +528,7 @@ export function productPublicRouter(db: Db, resolveTenant: (host: string) => { i
       const tenantId = tenantOf(req); const p = productOf(db, tenantId);
       const spec = (def: EntityDef, keys: string[]) => Object.fromEntries(keys.filter((k) => def.fields[k]).map((k) => [k, { type: def.fields[k].type, required: !!def.fields[k].required, values: def.fields[k].values, entity: def.fields[k].entity, labelAr: def.fields[k].labelAr, labelEn: def.fields[k].labelEn, valueLabels: def.fields[k].valueLabels }]));
       res.json({ data: { productSlug: p.slug,
-        catalogs: p.entities.filter((e) => e.public).map((e) => ({ entity: e.key, labelEn: e.public!.title?.[1] ?? e.labelEn, labelAr: e.public!.title?.[0] ?? e.labelAr, titleField: e.titleField, filterable: e.public!.filterable ?? [], fields: e.public!.fields.filter((f) => e.fields[f]).map((f) => ({ key: f, type: e.fields[f].type, labelAr: e.fields[f].labelAr, labelEn: e.fields[f].labelEn, valueLabels: e.fields[f].valueLabels })) })),
+        catalogs: p.entities.filter((e) => e.public).map((e) => ({ entity: e.key, labelEn: e.public!.title?.[1] ?? SECTION_TITLES[e.key]?.[1] ?? e.labelEn, labelAr: e.public!.title?.[0] ?? (p.slug === 'medical' && e.key === 'service' ? 'خدماتنا الطبية' : SECTION_TITLES[e.key]?.[0]) ?? e.labelAr, titleField: e.titleField, filterable: e.public!.filterable ?? [], fields: e.public!.fields.filter((f) => e.fields[f]).map((f) => ({ key: f, type: e.fields[f].type, labelAr: e.fields[f].labelAr, labelEn: e.fields[f].labelEn, valueLabels: e.fields[f].valueLabels })) })),
         forms: p.publicForms.map((f) => { const def = entityOf(p, f.entity); return { key: f.key, labelEn: def.labelEn, labelAr: def.labelAr, fields: spec(def, f.fields) }; }),
         actions: (p.publicActions ?? []).map((a) => ({ key: a.key, method: a.method })) } });
     } catch (e) { next(e); }

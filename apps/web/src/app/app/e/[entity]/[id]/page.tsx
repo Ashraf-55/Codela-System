@@ -31,7 +31,7 @@ export default function RecordPage() {
   if (res.error) return <ErrorBox error={res.error} retry={res.reload} />;
   if (!res.data) return <Loading />;
   const rec = res.data.data; const stateKey = ['status', 'stage'].find((k) => def.fields[k]?.type === 'enum'); const stateField = stateKey ? def.fields[stateKey] : undefined;
-  const related = app.entities.filter((o) => o.key !== entity && Object.values(o.fields).some((f) => f.type === 'ref' && f.entity === entity));
+  const related = app.entities.filter((o) => o.key !== entity && o.inMenu !== false && Object.values(o.fields).some((f) => f.type === 'ref' && f.entity === entity)); // screens kept only for older records are not offered
   async function move(value: string) { setMsg(null); try { await api(`/tenant/p/${entity}/${id}`, { method: 'PATCH', body: { [stateKey!]: value } }); setMsg({ ok: true, text: t('saved') }); res.reload(); } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } }
   async function remove() { if (!window.confirm(t('confirmDelete'))) return; try { await api(`/tenant/p/${entity}/${id}`, { method: 'DELETE' }); router.push(`/app/e/${entity}`); } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } }
   const readOnlyKeys = Object.entries(def.fields).filter(([, f]) => f.readonly);
@@ -60,6 +60,8 @@ export default function RecordPage() {
           {readOnlyKeys.length > 0 && <p className="muted small">{locale === 'ar' ? 'الحقول المحسوبة تُدار بواسطة النظام.' : 'Computed fields are managed by the system.'}</p>}</div>)}
       {app.me.tenant.productSlug === 'business' && entity === 'employee' && !editing && <EmployeeRecord id={String(id)} />}
       {entity === 'shippingRequest' && rec.data.status === 'new' && app.entity('shipment')?.canCreate && !editing && <ConvertRequest id={String(id)} />}
+      {entity === 'project' && app.me.tenant.productSlug === 'construction' && !editing && <div className="card flat row between"><span>{locale === 'ar' ? 'الإنجاز والميزانية والعقد والمستخلصات ومقاولو الباطن وصور الموقع في شاشة واحدة.' : 'Progress, budget, contract, claims, subcontractors and site photos on one screen.'}</span><Link className="btn primary" href={`/app/projects?id=${id}`}>🏗️ {locale === 'ar' ? 'لوحة المشروع' : 'Project cockpit'}</Link></div>}
+      {entity === 'quoteRequest' && !rec.data.quotationId && ['new', 'contacted'].includes(String(rec.data.status)) && app.entity('quotation')?.canCreate && !editing && <ConvertRequest id={String(id)} to="quotation" />}
       {related.length > 0 && <div className="card flat"><h3>{locale === 'ar' ? 'سجلات مرتبطة' : 'Related'}</h3><div className="row">{related.map((o) => { const k = Object.entries(o.fields).find(([, f]) => f.type === 'ref' && f.entity === entity)![0]; return (
         <span key={o.key} className="row" style={{ gap: 6 }}>{o.filterable.includes(k) && <Link className="btn sm" href={`/app/e/${o.key}?${k}=${id}`}>{app.label(o)}</Link>}{o.canCreate && !o.noCreate && <Link className="btn sm primary" href={`/app/e/${o.key}/new?${k}=${id}`}>+ {app.label(o)}</Link>}</span>); })}</div></div>}
       <Attachments entity={entity} id={id} />

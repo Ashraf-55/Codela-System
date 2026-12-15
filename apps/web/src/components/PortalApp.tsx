@@ -5,6 +5,7 @@ import { enumLabel, fieldLabel, fmtMoney, type Locale } from '@/lib/i18n';
 import { AvatarCard, LearningCard, NotificationsCard, PaymentsCard } from './PortalExtras';
 import { ReturnsCard } from './PortalReturns';
 import { PortalBusiness } from './PortalBusiness';
+import { PortalBuild } from './PortalBuild';
 
 interface Account { id: string; name: string; email: string; phone: string | null; locale: string; hasAvatar?: boolean }
 interface PayReq { code: string; targetCode: string; method: string; amount: number; status: string; reviewNote: string; createdAt: string }
@@ -69,7 +70,7 @@ export function PortalApp({ site, locale, currency, brandName }: { site?: string
       <div className="row between"><h2>{t('مرحبًا', 'Welcome')}، {acct.name}</h2>
         <button className="btn sm" onClick={() => run(async () => { await call('/logout', 'POST'); setAcct(null); setMy(null); setView('login'); })}>{t('تسجيل الخروج', 'Sign out')}</button></div>
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
-      {my?.product === 'business' ? <PortalBusiness site={site} locale={locale} currency={currency} /> : <section className="card stack" aria-labelledby="mine"><h3 id="mine">{t('سجلاتي', 'My records')}</h3>
+      {my?.product === 'business' ? <PortalBusiness site={site} locale={locale} currency={currency} /> : my?.product === 'construction' && my.person ? <PortalBuild items={my.items} locale={locale} currency={currency} /> : <section className="card stack" aria-labelledby="mine"><h3 id="mine">{t('سجلاتي', 'My records')}</h3>
         {!my && <div role="status" aria-busy="true">{t('جارٍ التحميل…', 'Loading…')}</div>}
         {my && !my.supported && <p className="muted">{t('لا توجد سجلات متاحة في هذه البوابة.', 'No records are available in this portal.')}</p>}
         {my && my.supported && !my.person && <p className="muted">{t('لا توجد سجلات مرتبطة ببريدك بعد. ستظهر هنا بعد أن ينشئها النشاط التجاري باستخدام نفس البريد.', 'Nothing is linked to your e-mail yet. Records appear here once the business creates them with this same e-mail.')}</p>}

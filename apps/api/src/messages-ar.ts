@@ -6,6 +6,15 @@ import { ENUM_LABELS, FIELD_LABELS } from './products/labels';
 import { PRODUCTS } from './products/registry';
 
 export const MESSAGE_AR: Record<string, string> = {
+  "This request already has a quotation": "هذا الطلب له عرض سعر بالفعل.",
+  "Choose the warehouse the material leaves and the one it goes to": "اختر المخزن الذي تخرج منه الخامة والمخزن الذي تذهب إليه.",
+  "A target warehouse is only for transfers": "المخزن المحوَّل إليه يُستخدم في التحويل فقط.",
+  "The subcontract belongs to another project": "عقد مقاول الباطن تابع لمشروع آخر.",
+  "The subcontract is not active": "عقد مقاول الباطن غير ساري.",
+  "Choose a supplier of the subcontractor kind": "اختر موردًا من نوع «مقاول باطن».",
+  "The value and project of an active subcontract cannot change": "لا يمكن تغيير قيمة أو مشروع عقد مقاول باطن ساري.",
+  "This equipment is under maintenance or retired": "هذه المعدة في الصيانة أو خارج الخدمة.",
+  "Record the payment on the claim invoice; the claim is marked paid by itself": "سجّل الدفعة على فاتورة المستخلص، وسيُعلَّم المستخلص مدفوعًا تلقائيًا.",
   "Record or approve the payment first; the order becomes paid by itself": "سجّل الدفعة أو اقبل إيصال الدفع أولًا؛ الطلب يصبح «مدفوع» تلقائيًا",
   "This item is not waiting for your decision": "هذا العنصر لا ينتظر قرارك",
   "Tell us what to change": "اكتب لنا التعديلات المطلوبة",
@@ -636,6 +645,7 @@ const RULES: Rule[] = [
   [/^Only (.+) (.+) questions are in the bank \((.+) needed\)$/, (m) => `بنك الأسئلة فيه ${m[1]} فقط من الأسئلة (${m[2]}) والمطلوب ${m[3]}`],
   [/^Only (.+) of this payment can still be refunded$/, (m) => `المتاح استرداده من هذه الدفعة ${m[1]} فقط`],
   [/^The class on (.+) clashes with another; nothing was changed$/, (m) => `الحصة بتاريخ ${m[1]} تتعارض مع حصة أخرى؛ لم يتغير شيء`],
+  [/^Only (.+) is left on this subcontract$/, (m) => `المتبقي من عقد مقاول الباطن ${m[1]} فقط`],
   [/^Only (.+) is owed to this supplier$/, (m) => `المستحق لهذا المورد ${m[1]} فقط`],
   [/^Only (.+) can still be returned$/, (m) => `يمكن إرجاع ${m[1]} فقط`],
   [/^A (.+) purchase order cannot receive goods$/, (m) => `أمر الشراء (${m[1]}) لا يمكن استلام بضاعة عليه`],

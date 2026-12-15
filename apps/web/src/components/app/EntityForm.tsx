@@ -1,4 +1,5 @@
 'use client';
+import { IconPicker } from '@/components/site2/IconPicker';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { fromMinor, toMinor } from '@codela/shared';
 import { ApiError, api, uploadFile } from '@/lib/api';
@@ -31,6 +32,8 @@ function fromRaw(f: FieldMeta, v: Raw, currency: string): unknown {
 }
 const inputType = (t: string) => ({ email: 'email', phone: 'tel', url: 'url', date: 'date', time: 'time', datetime: 'datetime-local', int: 'text', money: 'text' } as Record<string, string>)[t] ?? 'text';
 
+/** Fields that hold a picture get an upload button: a photo, an image, a logo, or the url of a row in a photos / images list. */
+const isImageField = (k: string, id: string) => /^(image|imageUrl|photoUrl|logoUrl|coverUrl)$/.test(k) || (k === 'url' && /^(images|photos|gallery)-/.test(id));
 export function EntityForm({ def, record, prefill, onSaved }: { def: EntityMeta; record?: Rec; prefill?: Record<string, string>; onSaved: (r: Rec) => void }) {
   const { t, locale } = useI18n(); const app = useApp(); const fields = useMemo(() => Object.entries(def.fields).filter(([k, f]) => !f.readonly && !f.hidden && !f.auto && !(def.flow && !record && k === 'status')), [def, record]); // a record with a fixed flow always starts at its first step: no status to pick when adding
   const init = useMemo(() => Object.fromEntries(fields.map(([k, f]) => [k, record ? toRaw(f, record.data[k], app.currency) : prefill?.[k] ?? (f.default !== undefined ? toRaw(f, f.default, app.currency) : f.type === 'bool' ? false : f.type === 'lines' ? [] : '')])), [fields, record, prefill, app.currency]);
@@ -71,7 +74,8 @@ export function EntityForm({ def, record, prefill, onSaved }: { def: EntityMeta;
     if (f.type === 'enum') return <select id={id} value={v ?? ''} onChange={(e) => on(e.target.value)}><option value="">{t('select')}</option>{f.values!.map((o) => <option key={o} value={o}>{enumLabel(o, locale, f)}</option>)}</select>;
     if (f.type === 'ref') return <select id={id} value={v ?? ''} onChange={(e) => on(e.target.value)}><option value="">{t('select')}</option>{app.refOptions(f.entity!).map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>;
     if (f.type === 'text') return <textarea id={id} value={v ?? ''} onChange={(e) => on(e.target.value)} />;
-    if (f.type === 'url' && k === 'image') return ( // image: paste an https URL or upload a file (stored as a public file path, so type=text rather than type=url)
+    if (k === 'icon' && f.type === 'string') return <IconPicker value={String(v ?? '') || undefined} onChange={(key) => on(key)} locale={locale === 'ar' ? 'ar' : 'en'} label={fieldLabel(k, locale, f)} />;
+    if (f.type === 'url' && isImageField(k, id)) return ( // image: paste an https URL or upload a file (stored as a public file path, so type=text rather than type=url)
       <span className="row"><input id={id} type="text" className="ltr" value={v ?? ''} onChange={(e) => on(e.target.value)} />
         <label className="btn sm">{locale === 'ar' ? 'رفع صورة' : 'Upload image'}<input type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif" onChange={async (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; try { const r = await uploadFile('product', file); on(r.url); } catch (x) { setMsg((x as ApiError).message); } }} /></label></span>
     );

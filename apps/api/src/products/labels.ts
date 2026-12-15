@@ -4,6 +4,9 @@
 export type Bi = readonly [ar: string, en: string];
 
 export const FIELD_LABELS: Record<string, Bi> = {
+  balances: ['الرصيد في كل مخزن', 'Balance per warehouse'], handoverDate: ['تاريخ التسليم للعميل', 'Handover date'], handoverNotes: ['ملاحظات التسليم', 'Handover notes'], costBreakdown: ['الميزانية مقابل الفعلي', 'Budget vs actual'],
+  actual: ['الفعلي', 'Actual'], photos: ['صور التقدم', 'Progress photos'], visibleToClient: ['يظهر للعميل في بوابته', 'Shown to the client'], subcontractId: ['عقد مقاول الباطن', 'Subcontract'], scope: ['نطاق الأعمال', 'Scope of work'],
+  ownership: ['الملكية', 'Ownership'], dailyCost: ['التكلفة اليومية', 'Daily cost'], equipmentId: ['المعدة', 'Equipment'], claimId: ['المستخلص', 'Progress claim'], icon: ['الأيقونة', 'Icon'],
   onSale: ['عليه عرض', 'On offer'], openingStock: ['الكمية المتاحة الآن (منتج بدون مقاسات أو ألوان)', 'Quantity in stock now (product without sizes or colours)'], manualPay: ['دفع بتحويل وإيصال', 'Paid by transfer with a receipt'], reserved: ['محجوز لطلبات لم تُدفع', 'Held for unpaid orders'], stockState: ['حالة المخزون للطلب', 'Order stock'], reservedUntil: ['المخزون محجوز حتى', 'Stock held until'],
   // fleet network (phase 8 step 3)
   hubId: ['مركز الفرز التابع له', 'Sorting hub'], dailyCapacity: ['السعة اليومية (شحنة)', 'Daily capacity (parcels)'], fromHubId: ['من مركز', 'From hub'], toHubId: ['إلى مركز', 'To hub'], departureTime: ['ميعاد المغادرة', 'Departure time'],
@@ -247,11 +250,14 @@ export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
   property: { title: ['عنوان الإعلان', 'Listing title'], address: ['العنوان التفصيلي', 'Street address'] },
   dentalProcedure: { position: ['الترتيب', 'Order'], name: ['اسم الإجراء', 'Procedure'] },
   toothRecord: { note: ['ملاحظة', 'Note'] },
+  materialMovement: { warehouseId: ['المخزن (أو المخزن المحوَّل منه)', 'Warehouse (or the one it leaves)'], toWarehouseId: ['إلى مخزن (للتحويل فقط)', 'To warehouse (transfers only)'] },
+  siteReport: { notes: ['ما تم في الموقع', 'What happened on site'], progressPct: ['نسبة الإنجاز التقديرية', 'Estimated progress'] },
   insuranceClaim: { status: ['حالة المطالبة', 'Claim status'] },
   contentItem: { planId: ['خطة المحتوى', 'Content plan'] }, performanceReview: { quality: ['جودة العمل', 'Quality of work'], delivery: ['الالتزام بالمواعيد', 'On-time delivery'], period: ['فترة التقييم', 'Review period'] }, contract: { terms: ['بنود العقد', 'Terms'] },
 };
 
 export const ENUM_LABELS: Record<string, Bi> = {
+  materials: ['مواد وخامات', 'Materials'], subcontractor: ['مقاول باطن', 'Subcontractor'], services: ['خدمات', 'Services'], owned: ['ملك الشركة', 'Owned'], on_site: ['في الموقع', 'On site'], quoted: ['أُرسل له عرض سعر', 'Quoted'],
   awaiting_payment: ['بانتظار الدفع', 'Awaiting payment'], deducted: ['خرج من المخزن', 'Taken out of stock'],
   branch: ['فرع', 'Branch'], hub: ['مركز فرز', 'Sorting hub'], departed: ['غادرت', 'Departed'],
   delay: ['تأخير', 'Delay'], cod_mismatch: ['فرق تحصيل', 'Cash difference'], complaint: ['شكوى', 'Complaint'], operations: ['العمليات', 'Operations'], finance: ['الحسابات', 'Finance'], customer_service: ['خدمة العملاء', 'Customer service'],

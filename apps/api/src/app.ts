@@ -30,6 +30,7 @@ import { manualPaymentTenantRouter } from './manual-payments';
 import { portalRouter } from './portal';
 import { customerPaymentPublicRouter, customerPaymentTenantRouter } from './customer-payments';
 import { fleetDriverRoutes } from './fleet-driver';
+import { buildRoutes } from './build-routes';
 import { ensureProductRole, syncRolePermissions } from './role-sync';
 import { rolesRouter } from './roles';
 import { activeAnnouncements } from './platform-extra';
@@ -318,6 +319,7 @@ export function createApp(opts: AppOptions) {
   authed.use(manualPaymentTenantRouter(db, { uploadDir }));
   authed.use(customerPaymentTenantRouter(db, { uploadDir }));
   fleetDriverRoutes(authed, db, { uploadDir, hashPassword, assertWithinLimit, audit, isUnique });
+  buildRoutes(authed, db);
   authed.use(outboxRouter(db, providers));
   authed.use('/tenant', productTenantRouter(db));
   authed.use('/tenant/medical', medicalRouter(db));

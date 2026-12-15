@@ -24,7 +24,12 @@ describe('construction: contracts, progress claims, team/services and inspection
     const k3 = (await claim(400_000, { deductions: 1000 })).body.data; expect(k3.data.netAmount).toBe(200_000 - 10_000 - 1000);                  // drafted from the same position as k2
     for (const st of ['submitted', 'approved']) expect((await o.patch('progressClaim', k2.id, { status: st })).status).toBe(200);
     await o.patch('progressClaim', k3.id, { status: 'submitted' }); expect((await o.patch('progressClaim', k3.id, { status: 'approved' })).body.error.code).toBe('STALE_CLAIM');
-    expect((await o.patch('progressClaim', k1.id, { status: 'paid' })).status).toBe(200); expect((await o.get('progressClaim', k1.id)).body.data.data.paidAt).toBeTruthy();
+    // approval billed the claim: one issued invoice for the net amount; paying it settles the claim (marking it paid by hand is refused)
+    const inv1 = (await o.get('invoice', (await o.get('progressClaim', k1.id)).body.data.data.invoiceId)).body.data;
+    expect(inv1.data).toMatchObject({ status: 'issued', total: 190_000, clientId: cl.id, projectId: pj.id, claimId: k1.id });
+    expect((await o.patch('progressClaim', k1.id, { status: 'paid' })).body.error.code).toBe('PAY_THE_INVOICE');
+    await o.create('payment', { invoiceId: inv1.id, amount: 90_000, method: 'transfer' }); expect((await o.get('progressClaim', k1.id)).body.data.data.status).toBe('approved');
+    await o.create('payment', { invoiceId: inv1.id, amount: 100_000, method: 'cash' }); expect((await o.get('progressClaim', k1.id)).body.data.data).toMatchObject({ status: 'paid' }); expect((await o.get('progressClaim', k1.id)).body.data.data.paidAt).toBeTruthy();
     expect((await o.patch('progressClaim', k1.id, { notes: 'x' })).status).toBe(409);                                                           // paid is final
     expect((await o.kpis()).claimsDue).toBe(285_000);
   });

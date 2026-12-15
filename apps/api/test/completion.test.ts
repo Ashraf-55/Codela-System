@@ -65,10 +65,10 @@ describe('build: warehouses, transfers and BOQ estimates', () => {
     expect((await b.create('materialMovement', { materialId: m.id, type: 'in', qty: 100, warehouseId: w1.id })).status).toBe(201);
     expect((await b.create('materialMovement', { materialId: m.id, type: 'adjust_down', qty: 5, warehouseId: w2.id })).body.error.code).toBe('INSUFFICIENT_STOCK');
     const bal = async (id: string) => ((await b.list('warehouseStockLedger', `?materialId=${m.id}&warehouseId=${id}`)).body.data as { data: { delta: number } }[]).reduce((a, x) => a + x.data.delta, 0);
-    expect((await b.create('materialTransfer', { materialId: m.id, fromWarehouseId: w1.id, toWarehouseId: w2.id, qty: 30 })).status).toBe(201);
+    expect((await b.create('materialMovement', { materialId: m.id, type: 'transfer', warehouseId: w1.id, toWarehouseId: w2.id, qty: 30 })).status).toBe(201); // transfers are material movements now (one ledger, plan 14.2)
     expect(await bal(w1.id)).toBe(70); expect(await bal(w2.id)).toBe(30); expect((await b.get('material', m.id)).body.data.data.stock).toBe(100);
-    expect((await b.create('materialTransfer', { materialId: m.id, fromWarehouseId: w1.id, toWarehouseId: w2.id, qty: 71 })).body.error.code).toBe('INSUFFICIENT_STOCK');
-    expect((await b.create('materialTransfer', { materialId: m.id, fromWarehouseId: w1.id, toWarehouseId: w1.id, qty: 1 })).status).toBe(400);
+    expect((await b.create('materialMovement', { materialId: m.id, type: 'transfer', warehouseId: w1.id, toWarehouseId: w2.id, qty: 71 })).body.error.code).toBe('INSUFFICIENT_STOCK');
+    expect((await b.create('materialMovement', { materialId: m.id, type: 'transfer', warehouseId: w1.id, toWarehouseId: w1.id, qty: 1 })).status).toBe(400);
 
     const client = (await b.create('client', { name: 'Mr. Owner', phone: '01001234567' })).body.data;
     const est = (await b.create('boqEstimate', { clientId: client.id, title: 'Flat finishing', markupBp: 1000, lines: [{ kind: 'material', desc: 'Tiles', unit: 'm2', qty: 100, unitCost: 20000 }, { kind: 'labour', desc: 'Tiling', qty: 100, unitCost: 5000 }] })).body.data;

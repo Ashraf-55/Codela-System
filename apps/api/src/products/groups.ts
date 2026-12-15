@@ -58,6 +58,25 @@ export const PRODUCT_GROUPS: Record<string, Record<string, { order: number; icon
     people: { order: 6, icon: '👥', ar: 'الموارد البشرية', en: 'Human resources' },
     admin: { order: 7, icon: '🛠️', ar: 'الإعدادات ومحتوى الشركة', en: 'Settings & company content' },
   },
+  // Build (plan 7.10): request -> quotation -> contract; the site; every cost in one path; one stock ledger; the crew
+  construction: {
+    sales: { order: 1, icon: '🤝', ar: 'العملاء والعروض والعقود', en: 'Clients, quotes & contracts' },
+    projects: { order: 2, icon: '🏗️', ar: 'المشروعات والموقع', en: 'Projects & site' },
+    costs: { order: 3, icon: '💰', ar: 'التكاليف والمستخلصات والتحصيل', en: 'Costs, claims & collections' },
+    stock: { order: 4, icon: '📦', ar: 'المخزن والمشتريات والمعدات', en: 'Stock, purchasing & equipment' },
+    people: { order: 5, icon: '👷', ar: 'العمالة', en: 'Crew' },
+    admin: { order: 6, icon: '🛠️', ar: 'الموقع الإلكتروني والإعداد', en: 'Website & setup' },
+  },
+};
+/** Build: where each entity sits. Older screens replaced by a newer one (inquiries -> requests, transfers and the raw ledger -> material movements) are kept but left out of the menu. */
+const BUILD_GROUP_OF: Record<string, string> = {
+  client: 'sales', quoteRequest: 'sales', boqEstimate: 'sales', quotation: 'sales', contract: 'sales',
+  project: 'projects', milestone: 'projects', task: 'projects', siteReport: 'projects',
+  budgetLine: 'costs', expense: 'costs', subcontract: 'costs', progressClaim: 'costs', invoice: 'costs', payment: 'costs', paymentRequest: 'costs', paymentAccount: 'costs',
+  material: 'stock', materialMovement: 'stock', warehouse: 'stock', purchaseOrder: 'stock', supplier: 'stock', equipment: 'stock', equipmentLog: 'stock',
+  worker: 'people', workLog: 'people', assignment: 'people',
+  service: 'admin', teamMember: 'admin',
+  inquiry: 'kept', warehouseStockLedger: 'kept', materialTransfer: 'kept',
 };
 const BUSINESS_GROUP_OF: Record<string, string> = {
   customer: 'sales', lead: 'sales', deal: 'sales', quotation: 'sales', contract: 'sales', invoice: 'sales', payment: 'sales', inquiry: 'sales', clientMessage: 'sales',
@@ -71,5 +90,6 @@ const BUSINESS_GROUP_OF: Record<string, string> = {
 export const groupsFor = (product: string): Record<string, { order: number; icon: string; ar: string; en: string }> => PRODUCT_GROUPS[product] ?? GROUPS;
 export function groupOf(product: string, entity: string): string | undefined {
   if (product === 'business') { const g = BUSINESS_GROUP_OF[entity]; if (g) return g; const generic = BY_KEY[entity]; return generic ? ({ customers: 'sales', operations: 'projects', catalog: 'projects', inventory: 'stock', finance: 'finance', people: 'people', setup: 'admin' } as Record<string, string>)[generic] : undefined; } // platform-added entities (payment accounts and requests...) land in the matching section
+  if (product === 'construction') return BUILD_GROUP_OF[entity];
   return BY_PRODUCT[product]?.[entity] ?? BY_KEY[entity] ?? (entity === 'attendance' ? 'operations' : undefined);
 }
