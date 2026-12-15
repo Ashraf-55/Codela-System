@@ -8,6 +8,7 @@ import { Cell } from '@/components/app/Cells';
 import { EntityForm } from '@/components/app/EntityForm';
 import { Attachments } from '@/components/app/Attachments';
 import { EmployeeRecord } from '@/components/app/EmployeeRecord';
+import { ConvertRequest } from '@/components/app/ConvertRequest';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
 
@@ -31,6 +32,7 @@ export default function RecordPage() {
   // the priced lines the server works out (names, line totals) replace the lines as typed, instead of showing the same items twice
   // a finished record (a paid invoice, a final payroll) is locked by the server: no edit or status buttons that could only fail
   const locked = !!def.lockedWhen && def.lockedWhen.values.includes(String(rec.data[def.lockedWhen.field]));
+  const refShown = new Set(Object.entries(def.fields).filter(([k, f]) => f.type === 'ref' && rec.data[k]).map(([k, f]) => app.refTitle(f.entity, rec.data[k]))); // a text copy of a linked record's name (a city filled from its area) is not shown twice
   const priced = Object.entries(def.fields).find(([k, f]) => f.type === 'lines' && f.readonly && Array.isArray(rec.data[k]) && (rec.data[k] as unknown[]).length)?.[0];
   return (
     <>
@@ -44,10 +46,11 @@ export default function RecordPage() {
       {editing ? <div className="card"><EntityForm def={def} record={rec} onSaved={() => { setEditing(false); setMsg({ ok: true, text: t('saved') }); res.reload(); }} /></div> : (
         <div className="card"><dl className="dl">
           {rec.code && <><dt>{t('code')}</dt><dd className="mono">{rec.code}</dd></>}
-          {Object.entries(def.fields).filter(([k, f]) => !f.hidden || (!!rec.data[k] && !rec.data[`${k}Id`])).filter(([k, f]) => !(priced && f.type === 'lines' && k !== priced)).map(([k, f]) => /* an older field still shows while its replacement is empty */ <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd><Cell field={f} value={rec.data[k]} name={k} /></dd></div>)}
+          {Object.entries(def.fields).filter(([k, f]) => !f.hidden || (!!rec.data[k] && !rec.data[`${k}Id`])).filter(([k, f]) => !(f.type === 'string' && typeof rec.data[k] === 'string' && refShown.has(rec.data[k] as string))).filter(([k, f]) => !(priced && f.type === 'lines' && k !== priced)).map(([k, f]) => /* an older field still shows while its replacement is empty */ <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd><Cell field={f} value={rec.data[k]} name={k} /></dd></div>)}
           <dt>{t('createdAt')}</dt><dd className="mono">{new Date(rec.createdAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</dd></dl>
           {readOnlyKeys.length > 0 && <p className="muted small">{locale === 'ar' ? 'الحقول المحسوبة تُدار بواسطة النظام.' : 'Computed fields are managed by the system.'}</p>}</div>)}
       {app.me.tenant.productSlug === 'business' && entity === 'employee' && !editing && <EmployeeRecord id={String(id)} />}
+      {entity === 'shippingRequest' && rec.data.status === 'new' && app.entity('shipment')?.canCreate && !editing && <ConvertRequest id={String(id)} />}
       {related.length > 0 && <div className="card flat"><h3>{locale === 'ar' ? 'سجلات مرتبطة' : 'Related'}</h3><div className="row">{related.map((o) => { const k = Object.entries(o.fields).find(([, f]) => f.type === 'ref' && f.entity === entity)![0]; return (
         <span key={o.key} className="row" style={{ gap: 6 }}>{o.filterable.includes(k) && <Link className="btn sm" href={`/app/e/${o.key}?${k}=${id}`}>{app.label(o)}</Link>}{o.canCreate && <Link className="btn sm primary" href={`/app/e/${o.key}/new?${k}=${id}`}>+ {app.label(o)}</Link>}</span>); })}</div></div>}
       <Attachments entity={entity} id={id} />

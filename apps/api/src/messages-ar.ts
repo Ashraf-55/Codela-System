@@ -257,6 +257,8 @@ export const MESSAGE_AR: Record<string, string> = {
   "New properties are available or inactive": "العقارات الجديدة تكون متاحة أو غير نشطة",
   "New viewings are requested or scheduled": "المعاينات الجديدة تكون مطلوبة أو مجدولة",
   "No active rate for this service type": "لا يوجد سعر فعّال لهذا النوع من الخدمة",
+  "This shipping request was already converted or rejected": "تم تحويل طلب الشحن هذا أو رفضه من قبل",
+  "Choose the delivery area or type the city": "اختر منطقة التوصيل أو اكتب المدينة",
   "No attempts left for this exam": "لا توجد محاولات متبقية لهذا الاختبار",
   "No customer record for this account": "لا يوجد سجل عميل لهذا الحساب",
   "No editable fields provided": "لم يتم إدخال حقول قابلة للتعديل",

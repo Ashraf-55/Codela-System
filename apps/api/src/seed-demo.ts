@@ -82,7 +82,10 @@ const SAMPLES: Record<string, [string, object][]> = {
     ['area', { name: 'القاهرة', governorate: 'القاهرة', estimatedDays: 1, active: true }], ['area', { name: 'الإسكندرية', governorate: 'الإسكندرية', estimatedDays: 2, active: true }],
     ['shippingFeeRule', { name: 'عادي', serviceType: 'standard', baseFee: 4500, perKgFee: 500, includedKg: 2, active: true }], ['shippingFeeRule', { name: 'سريع', serviceType: 'express', baseFee: 7500, perKgFee: 800, includedKg: 2, active: true }],
     ['customer', { name: 'متجر لمسة', phone: '01088899900' }], ['driver', { name: 'حسن المندوب', phone: '01099988877' }], ['fleetVehicle', { plate: 'س ص ع 555', type: 'van', capacityKg: 800 }],
-    ['shipment', { senderId: '@customer#0', recipientName: 'منة الله', recipientPhone: '01011122233', recipientAddress: '15 شارع النصر', recipientCity: 'القاهرة', serviceType: 'standard', weightGrams: 1500 }]],
+    ['area', { name: 'أسوان', governorate: 'أسوان', estimatedDays: 4, active: true }],
+    ['shipment', { senderId: '@customer#0', recipientName: 'منة الله', recipientPhone: '01011122233', recipientAddress: '15 شارع النصر', areaId: '@area#0', serviceType: 'standard', weightGrams: 1500 }],
+    ['shipment', { senderId: '@customer#0', recipientName: 'كريم علي', recipientPhone: '01022233344', recipientAddress: '3 كورنيش النيل', areaId: '@area#2', serviceType: 'express', priority: 'urgent', weightGrams: 4000, codAmount: 250000 }],
+    ['shippingRequest', { name: 'متجر بيتي أونلاين', phone: '01155566677', pickupAddress: 'قنا، شارع الجمهورية', dropAddress: 'القاهرة، مدينة نصر، 12 شارع مكرم عبيد', weightGrams: 2000, serviceType: 'express', description: 'ملابس' }]],
 };
 // a sample value '@entity#n' is the id of the n-th sample row of that entity made above it; '@d+n' is the date n days from today;
 // an entry named 'entity@n' updates (PATCH) that row instead of creating one, e.g. publishing a course once it has a lesson

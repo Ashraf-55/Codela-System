@@ -11,7 +11,7 @@ import { requirePermission } from './auth';
 import { detectFile } from './file-validation';
 import { absPath, send } from './uploads';
 import { productOf } from './products/routes';
-import { getRecord, listRecords, makeHookCtx, updateRecord } from './products/store';
+import { createRecord, getRecord, listRecords, makeHookCtx, updateRecord } from './products/store';
 
 /**
  * Driver portal API (fleet). A driver is a normal login whose role has ONLY the `driver.use` permission, so no generic dashboard/API module is reachable;
@@ -86,6 +86,17 @@ export function fleetDriverRoutes(r: Router, db: Db, d: FleetDriverDeps) {
       const a = req.auth!; fleetOnly(a.tenantId); const s = getRecord(db, a.tenantId, String(req.params.id)); if (!s || s.entityType !== 'shipment' || !s.data.proofFileId) throw notFound('Proof not found');
       const f = db.select().from(files).where(and(eq(files.id, String(s.data.proofFileId)), eq(files.tenantId, a.tenantId), eq(files.purpose, 'proof'))).get(); if (!f) throw notFound('Proof not found');
       d.audit('shipment.proof_viewed', a.tenantId, a.userId, 'shipment', s.id); send(res, absPath(d.uploadDir, a.tenantId, f.storageKey), f, 'inline', 'private, no-store');
+    } catch (e) { next(e); }
+  });
+  /** A web shipping request becomes a shipment (plan 7.8: one contact, one request): the sender is found by phone or added as a customer, and the shipment form opens filled from the request. */
+  r.post('/tenant/fleet/shipping-requests/:id/convert', requirePermission('shipments.create'), (req, res, next) => {
+    try {
+      const a = req.auth!; const p = fleetOnly(a.tenantId); assertWritable(db, a.tenantId); const rq = getRecord(db, a.tenantId, String(req.params.id));
+      if (!rq || rq.entityType !== 'shippingRequest') throw notFound('Shipping request not found'); if (rq.data.status !== 'new') throw conflict('This shipping request was already converted or rejected');
+      const c = makeHookCtx({ db, tenantId: a.tenantId, userId: a.userId, product: p }, db); const phone = String(rq.data.phone);
+      const found = c.find('customer', { phone })[0]; const cust = p.entities.find((e) => e.key === 'customer')!;
+      const customerId = found?.id ?? createRecord({ db, tenantId: a.tenantId, userId: a.userId, product: p }, cust, { name: rq.data.name, phone, address: rq.data.pickupAddress }).id;
+      res.json({ data: { customerId, prefill: { requestId: rq.id, senderId: customerId, recipientAddress: rq.data.dropAddress, weightGrams: rq.data.weightGrams, serviceType: rq.data.serviceType, description: rq.data.description } } });
     } catch (e) { next(e); }
   });
   r.post('/tenant/fleet/driver-accounts', requirePermission('employees.manage'), async (req, res, next) => {

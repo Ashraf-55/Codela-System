@@ -4,6 +4,7 @@
 export type Bi = readonly [ar: string, en: string];
 
 export const FIELD_LABELS: Record<string, Bi> = {
+  areaId: ['منطقة التوصيل', 'Delivery area'], requestId: ['طلب الشحن', 'Shipping request'], expectedDate: ['التسليم المتوقع', 'Expected delivery'], targetDays: ['الزمن المستهدف (أيام)', 'Target time (days)'],
   // generic
   name: ['الاسم', 'Name'], phone: ['الهاتف', 'Phone'], email: ['البريد الإلكتروني', 'Email'], address: ['العنوان', 'Address'], notes: ['ملاحظات', 'Notes'], note: ['ملاحظة', 'Note'],
   code: ['الكود', 'Code'], title: ['العنوان', 'Title'], date: ['التاريخ', 'Date'], price: ['السعر', 'Price'], amount: ['المبلغ', 'Amount'], total: ['الإجمالي', 'Total'], subtotal: ['المجموع الفرعي', 'Subtotal'],
@@ -226,6 +227,7 @@ export const FIELD_LABELS: Record<string, Bi> = {
 
 // Per-entity overrides for keys that mean different things in different places (plan 4.1 last bullet / 3.2: title vs address).
 export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
+  shipment: { deliveredAt: ['وقت التسليم', 'Delivered at'], createdDate: ['يوم التسجيل', 'Booked on'] },
   property: { title: ['عنوان الإعلان', 'Listing title'], address: ['العنوان التفصيلي', 'Street address'] },
   dentalProcedure: { position: ['الترتيب', 'Order'], name: ['اسم الإجراء', 'Procedure'] },
   toothRecord: { note: ['ملاحظة', 'Note'] },

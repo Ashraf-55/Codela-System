@@ -6,6 +6,7 @@ export type FieldType = 'string' | 'text' | 'email' | 'phone' | 'url' | 'date' |
 export interface FieldDef {
   type: FieldType; required?: boolean; readonly?: boolean; default?: unknown;
   hidden?: boolean; // kept (data, search, filters by link, CSV) but not shown in forms or the record page: an older field that a newer one replaced
+  essential?: boolean; // optional, but asked with the basics instead of under "more details" (e.g. the delivery area, when either it or the city is needed)
   max?: number; min?: number; values?: readonly string[]; entity?: string; // enum values / ref target
   fields?: Record<string, FieldDef>; // for lines
   unique?: boolean; sensitive?: boolean;

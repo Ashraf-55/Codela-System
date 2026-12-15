@@ -131,3 +131,30 @@ describe('permissions & search', () => {
     expect(await t('SH-0001')).toContain('shipment'); expect(await t('karim')).toContain('driver'); expect(await t('del123')).toContain('fleetVehicle'); expect(await t('mona')).toContain('shipment'); expect(await t('0109999')).toContain('shipment');
   });
 });
+
+describe('phase 8 step 2: one request, one contact; area, priority and expected date', () => {
+  it('a web shipping request becomes a shipment: the sender is matched by phone or added, and the request is closed', async () => {
+    const f = await fleet(); const x = await seed(f);
+    const send = (phone: string) => request(ctx.app).post('/api/v1/public/forms/shippingRequest').set('Host', host()).send({ name: 'Web Shop', phone, pickupAddress: 'Qena st', dropAddress: '9 Tahrir', weightGrams: 3000, serviceType: 'express', description: 'Phones' });
+    expect((await send('01001234567')).status).toBe(201); expect((await send('01055556666')).status).toBe(201);
+    const reqs = (await f.list('shippingRequest', '?sort=createdAt&dir=asc')).body.data as { id: string }[];
+    const known = (await f.post(`/api/v1/tenant/fleet/shipping-requests/${reqs[0].id}/convert`)).body.data; expect(known.customerId).toBe(x.sender.id); // same phone: the existing customer
+    const fresh = (await f.post(`/api/v1/tenant/fleet/shipping-requests/${reqs[1].id}/convert`)).body.data; expect(fresh.customerId).not.toBe(x.sender.id);
+    expect((await f.list('customer')).body.meta.total).toBe(2);
+    expect(fresh.prefill).toMatchObject({ requestId: reqs[1].id, senderId: fresh.customerId, recipientAddress: '9 Tahrir', weightGrams: 3000, serviceType: 'express' });
+    const s = await f.create('shipment', { ...fresh.prefill, recipientName: 'R', recipientPhone: '01099998888', recipientCity: 'Cairo' }); expect(s.status).toBe(201);
+    const rq = (await f.get('shippingRequest', reqs[1].id)).body.data.data; expect(rq).toMatchObject({ status: 'converted', shipmentId: s.body.data.id, customerId: fresh.customerId });
+    expect((await f.create('shipment', { ...fresh.prefill, recipientName: 'R', recipientPhone: '01099998888', recipientCity: 'Cairo' })).body.error.code).toBe('REQUEST_HANDLED'); // only once
+    expect((await f.post(`/api/v1/tenant/fleet/shipping-requests/${reqs[1].id}/convert`)).status).toBe(409);
+  });
+  it('the delivery area names the city and sets the expected date with the service target; priority is kept; tracking shows the date', async () => {
+    const f = await fleet(); const x = await seed(f); const today = new Date().toISOString().slice(0, 10); const plus = (n: number) => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    const aswan = (await f.create('area', { name: 'Aswan', governorate: 'Aswan', estimatedDays: 5 })).body.data; const giza = (await f.create('area', { name: 'Giza', estimatedDays: 0 })).body.data;
+    const a = (await f.create('shipment', ship(x, { recipientCity: undefined, areaId: aswan.id, priority: 'urgent' }))).body.data;
+    expect(a.data).toMatchObject({ recipientCity: 'Aswan', expectedDate: plus(5), priority: 'urgent' }); // the area is slower than the 3-day standard target
+    const b = (await f.create('shipment', ship(x, { areaId: giza.id, serviceType: 'express' }))).body.data; expect(b.data.expectedDate).toBe(plus(1)); expect(b.data.recipientCity).toBe('Giza');
+    expect((await f.create('shipment', ship(x, { recipientCity: undefined }))).status).toBe(400); // neither area nor city
+    expect((await f.patch('shipment', a.id, { areaId: giza.id })).body.data.data).toMatchObject({ recipientCity: 'Giza', expectedDate: plus(3) });
+    const t = await request(ctx.app).get(`/api/v1/public/actions/track?code=${a.code}&phone=01099998888`).set('Host', host()); expect(t.body.data.expectedDate).toBe(plus(3));
+  });
+});

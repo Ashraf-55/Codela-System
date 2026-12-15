@@ -41,7 +41,7 @@ export function EntityForm({ def, record, prefill, onSaved }: { def: EntityMeta;
   const hasMap = !!def.fields.lat && !!def.fields.lng;
   const shown = fields.filter(([k]) => !(hasMap && MAP_KEYS.includes(k)));
   // plan 4.3: the essentials first (required fields, then the first few optional ones), everything else behind "more details"
-  const { basic, more } = useMemo(() => { const b = shown.filter(([, f]) => f.required); const rest: typeof shown = [];
+  const { basic, more } = useMemo(() => { const b = shown.filter(([, f]) => f.required || f.essential); const rest: typeof shown = [];
     for (const e of shown) { if (b.includes(e)) continue; if (b.length < BASIC_MAX && e[1].type !== 'text' && e[1].type !== 'lines') b.push(e); else rest.push(e); }
     const order = new Map(shown.map(([k], i) => [k, i] as const)); b.sort((x, y) => order.get(x[0])! - order.get(y[0])!); return { basic: b, more: rest }; }, [shown]);
   const moreHasValue = more.some(([k, f]) => { const v = vals[k]; return f.type === 'bool' ? false : Array.isArray(v) ? v.length > 0 : v !== '' && v !== undefined && v !== null; }) && !!record;
@@ -60,6 +60,8 @@ export function EntityForm({ def, record, prefill, onSaved }: { def: EntityMeta;
         let v: unknown; try { v = fromRaw(f, vals[k], app.currency); } catch { setErrs({ [k]: [fieldLabel(k, locale, f) + (locale === 'ar' ? ': قيمة غير صالحة' : ': invalid')] }); setBusy(false); return; }
         if (record) { const before = fromRaw(f, init[k], app.currency); if (JSON.stringify(v) === JSON.stringify(before)) continue; body[k] = v === undefined ? null : v; } else if (v !== undefined) body[k] = v;
       }
+      // a hidden link handed over in the address (e.g. the shipping request a shipment comes from) is sent as is: the form does not show it, but it is part of what was asked
+      if (!record) for (const [k, v] of Object.entries(prefill ?? {})) if (def.fields[k]?.hidden && v !== undefined && v !== '' && !(k in body)) body[k] = v;
       if (record && !Object.keys(body).length) { setMsg(t('saved')); setBusy(false); return; }
       const r = await api<Rec>(record ? `/tenant/p/${def.key}/${record.id}` : `/tenant/p/${def.key}?dupCheck=1${confirmDup ? '&force=1' : ''}`, { method: record ? 'PATCH' : 'POST', body }); onSaved(r.data);
     } catch (x) { const a = x as ApiError & { fieldMessages?: Record<string, { ar: string; en: string }> }; const fm = a.fieldMessages; if (a.code === 'DUPLICATE_CONTACT') { setConfirmDup(true); setMsg(a.message); setBusy(false); void checkDup(); return; } setErrs(fm ? Object.fromEntries(Object.entries(fm).map(([k, m]) => [k, [m[locale]]])) : a.fields ?? {}); setMsg(a.code === 'VALIDATION_ERROR' ? (locale === 'ar' ? 'تأكد من الحقول المميّزة ثم أعد المحاولة' : 'Please fix the highlighted fields') : a.message); setBusy(false); }
