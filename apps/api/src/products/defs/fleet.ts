@@ -18,7 +18,7 @@ const branch: EntityDef = { key: 'branch', module: 'branches', labelEn: 'Branch'
     if (d.hubId) { const h = ctx.get(String(d.hubId)); if (!h || h.entityType !== 'branch' || h.data.kind !== 'hub' || h.id === existing?.id) ctx.fail(400, 'NOT_A_HUB', 'Lines run between sorting hubs: choose a branch whose type is sorting hub'); }
     return data;
   },
-  public: { fields: ['name', 'address', 'phone'], filter: { active: true } } };
+  public: { fields: ['name', 'address', 'phone'], filter: { active: true }, title: ['فروعنا ومراكز الفرز', 'Our branches and hubs'] } };
 const customer: EntityDef = { key: 'customer', module: 'fleetCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email', 'company'],
   fields: { name: { type: 'string', required: true }, company: { type: 'string' }, phone: { type: 'phone', required: true, unique: true }, email: { type: 'email' }, address: { type: 'string' } } };
 const driver: EntityDef = { key: 'driver', module: 'drivers', labelEn: 'Driver', labelAr: 'سائق', titleField: 'name', searchFields: ['name', 'phone', 'licenseNo'], filterable: ['active', 'branchId'],
@@ -37,7 +37,7 @@ const shippingFeeRule: EntityDef = { key: 'shippingFeeRule', module: 'rates', la
   beforeSave: (ctx, { data, existing }) => {
     if (data.active !== false && ctx.find('shippingFeeRule', { serviceType: data.serviceType, active: true }).some((r) => r.id !== existing?.id)) ctx.fail(409, 'RATE_EXISTS', 'An active rate already exists for this service type');
   },
-  public: { fields: ['name', 'serviceType', 'baseFee', 'perKgFee', 'includedKg'], filter: { active: true } } };
+  public: { fields: ['name', 'serviceType', 'baseFee', 'perKgFee', 'includedKg'], filter: { active: true }, title: ['أسعار الشحن', 'Shipping rates'] } };
 /** Plan 8.2: each service has a target time. A rate without its own target uses these. */
 const TARGET_DAYS: Record<string, number> = { same_day: 0, express: 1, standard: 3 };
 const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -76,7 +76,7 @@ const shipment: EntityDef = { key: 'shipment', module: 'shipments', labelEn: 'Sh
     createdDate: { type: 'date', readonly: true }, expectedDate: { type: 'date', readonly: true },
     // the route the network chose (each row: a hub, the line leaving it, and when the shipment is there)
     destBranchId: { type: 'ref', entity: 'branch', readonly: true }, currentHubId: { type: 'ref', entity: 'branch', readonly: true }, nextLineId: { type: 'ref', entity: 'transportLine', readonly: true }, tripId: { type: 'ref', entity: 'lineTrip', readonly: true },
-    route: { type: 'lines', readonly: true, fields: { hubId: { type: 'ref', entity: 'branch' }, lineId: { type: 'ref', entity: 'transportLine' }, eta: { type: 'date' }, etaTime: { type: 'time' } } }, deliveredAt: { type: 'datetime', readonly: true }, deliveredDate: { type: 'date', readonly: true },
+    route: { type: 'lines', readonly: true, fields: { hubId: { type: 'ref', entity: 'branch' }, lineId: { type: 'ref', entity: 'transportLine' }, eta: { type: 'date' }, etaTime: { type: 'time' } } }, deliveredAt: { type: 'datetime', readonly: true }, deliveredDate: { type: 'date', readonly: true }, onTime: { type: 'bool', readonly: true },
     // proof of delivery, written by the driver portal only
     proofName: { type: 'string', readonly: true }, proofNote: { type: 'text', readonly: true }, proofFileId: { type: 'string', readonly: true }, collectedAmount: { type: 'money', readonly: true }, lastLocation: { type: 'string', readonly: true, max: 40 }, lastLocationAt: { type: 'datetime', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
@@ -98,7 +98,7 @@ const shipment: EntityDef = { key: 'shipment', module: 'shipments', labelEn: 'Sh
       if (next === 'out_for_delivery' && out.nextLineId) ctx.fail(409, 'ROUTE_PENDING', 'The shipment has not reached its delivery hub yet');
       if (next === 'at_hub' && !out.currentHubId) out.currentHubId = (out.route as RouteRow[] | undefined)?.[0]?.hubId ?? hubOf(ctx, out.branchId) ?? null; // received at the first hub
       if (next === 'failed_attempt') out.attempts = Number(existing!.data.attempts ?? 0) + 1;
-      if (next === 'delivered') { out.deliveredAt = ctx.now.toISOString(); out.deliveredDate = today(ctx); }
+      if (next === 'delivered') { out.deliveredAt = ctx.now.toISOString(); out.deliveredDate = today(ctx); out.onTime = !out.expectedDate || String(out.deliveredDate) <= String(out.expectedDate); }
     }
     return out;
   },
@@ -164,16 +164,30 @@ const inquiry: EntityDef = { key: 'inquiry', module: 'inquiries', labelEn: 'Inqu
 /** Delivery areas: managed in the dashboard and shown on the public site as the coverage areas. */
 const area: EntityDef = { key: 'area', module: 'areas', labelEn: 'Delivery area', labelAr: 'منطقة توصيل', titleField: 'name', subtitleField: 'governorate', searchFields: ['name', 'governorate'], filterable: ['active', 'governorate', 'branchId'],
   fields: { name: { type: 'string', required: true, unique: true, max: 120 }, governorate: { type: 'string', max: 80 }, branchId: { type: 'ref', entity: 'branch' }, estimatedDays: { type: 'int', min: 0, max: 60 }, notes: { type: 'text' }, active: { type: 'bool', default: true } },
-  public: { fields: ['name', 'governorate', 'estimatedDays'], filter: { active: true } } };
+  public: { fields: ['name', 'governorate', 'estimatedDays'], filter: { active: true }, title: ['مناطق التغطية', 'Where we deliver'] } };
 export const fleet: ProductDef = {
   slug: 'fleet',
   entities: [branch, customer, driver, fleetVehicle, shippingFeeRule, area, transportLine, lineTrip, shipment, incident, trackingEvent, assignment, cashCollection, cashHandover, fleetExpense, invoice, payment, merchantSettlement, shippingRequest, inquiry],
   kpis: [
     { key: 'shipmentsToday', labelEn: 'Shipments today', labelAr: 'شحنات اليوم', entity: 'shipment', agg: 'count', period: 'today', dateField: 'createdDate' },
-    { key: 'inTransit', labelEn: 'In transit', labelAr: 'قيد النقل', entity: 'shipment', agg: 'count', where: { status: ['picked_up', 'at_hub', 'out_for_delivery'] } },
+    { key: 'inTransit', labelEn: 'In transit', labelAr: 'قيد النقل', entity: 'shipment', agg: 'count', where: { status: ['picked_up', 'at_hub', 'in_transit', 'out_for_delivery'] } },
     { key: 'openIncidents', labelEn: 'Open incidents', labelAr: 'حوادث مفتوحة', entity: 'incident', agg: 'count', where: { status: ['open', 'in_progress'] } },
     { key: 'activeDrivers', labelEn: 'Active drivers', labelAr: 'سائقون نشطون', entity: 'driver', agg: 'count', where: { active: true } },
     { key: 'unsettledCash', labelEn: 'Unsettled cash', labelAr: 'نقدية غير مسوّاة', entity: 'cashCollection', agg: 'sum', field: 'amount', where: { status: 'collected' }, money: true },
+    // plan 8.9: the month's performance. The building blocks are hidden; each rate divides one by another.
+    { key: '_deliveredMonth', labelEn: 'Delivered (month)', labelAr: 'اتسلمت (الشهر)', entity: 'shipment', agg: 'count', where: { status: 'delivered' }, period: 'month', dateField: 'deliveredDate', hidden: true },
+    { key: '_onTimeMonth', labelEn: 'Delivered on time (month)', labelAr: 'اتسلمت في الميعاد (الشهر)', entity: 'shipment', agg: 'count', where: { status: 'delivered', onTime: true }, period: 'month', dateField: 'deliveredDate', hidden: true },
+    { key: '_firstAttemptMonth', labelEn: 'Delivered first time (month)', labelAr: 'اتسلمت من أول محاولة (الشهر)', entity: 'shipment', agg: 'count', where: { status: 'delivered', attempts: 0 }, period: 'month', dateField: 'deliveredDate', hidden: true },
+    { key: '_vehiclesUsedMonth', labelEn: 'Vehicles that delivered (month)', labelAr: 'مركبات سلّمت (الشهر)', entity: 'shipment', agg: 'distinct', field: 'vehicleId', where: { status: 'delivered' }, period: 'month', dateField: 'deliveredDate', hidden: true },
+    { key: '_activeVehicles', labelEn: 'Active vehicles', labelAr: 'مركبات نشطة', entity: 'fleetVehicle', agg: 'count', where: { status: 'active' }, hidden: true },
+    { key: '_expensesMonth', labelEn: 'Fleet expenses (month)', labelAr: 'مصروفات الأسطول (الشهر)', entity: 'fleetExpense', agg: 'sum', field: 'amount', period: 'month', dateField: 'date', money: true, hidden: true },
+    { key: '_tripCostMonth', labelEn: 'Line trips cost (month)', labelAr: 'تكلفة رحلات الخطوط (الشهر)', entity: 'lineTrip', agg: 'sum', field: 'cost', where: { status: ['departed', 'arrived'] }, period: 'month', dateField: 'date', money: true, hidden: true },
+    { key: '_costMonth', labelEn: 'Operating cost (month)', labelAr: 'تكلفة التشغيل (الشهر)', entity: 'fleetExpense', agg: 'sum', money: true, hidden: true, derived: { plus: ['_expensesMonth', '_tripCostMonth'] } },
+    { key: 'onTimeRate', labelEn: 'On-time delivery', labelAr: 'التسليم في الميعاد', entity: 'shipment', agg: 'count', derived: { ratio: ['_onTimeMonth', '_deliveredMonth'], percent: true } },
+    { key: 'firstAttemptRate', labelEn: 'First-attempt success', labelAr: 'النجاح من أول محاولة', entity: 'shipment', agg: 'count', derived: { ratio: ['_firstAttemptMonth', '_deliveredMonth'], percent: true } },
+    { key: 'costPerShipment', labelEn: 'Cost per shipment (month)', labelAr: 'تكلفة الشحنة (الشهر)', entity: 'fleetExpense', agg: 'sum', money: true, derived: { ratio: ['_costMonth', '_deliveredMonth'] } },
+    { key: 'vehicleUtilization', labelEn: 'Vehicle utilization', labelAr: 'استغلال المركبات', entity: 'fleetVehicle', agg: 'count', derived: { ratio: ['_vehiclesUsedMonth', '_activeVehicles'], percent: true } },
+    { key: 'avgResolutionMinutes', labelEn: 'Average time to resolve an incident (min)', labelAr: 'متوسط زمن حل الحادثة (دقيقة)', entity: 'incident', agg: 'avg', field: 'resolutionMinutes', where: { status: 'resolved' }, period: 'month', dateField: 'resolvedAt' },
   ],
   reports: [
     { key: 'shipmentsByStatus', labelEn: 'Shipments by status', labelAr: 'الشحنات حسب الحالة', entity: 'shipment', groupBy: 'status', agg: 'count' },
@@ -182,6 +196,7 @@ export const fleet: ProductDef = {
     { key: 'unsettledByDriver', labelEn: 'Unsettled cash by driver', labelAr: 'نقدية غير مسوّاة حسب السائق', entity: 'cashCollection', groupBy: 'driverId', agg: 'sum', field: 'amount', where: { status: 'collected' } },
     { key: 'shipmentsByArea', labelEn: 'Shipments by delivery area', labelAr: 'الشحنات حسب منطقة التوصيل', entity: 'shipment', groupBy: 'areaId', agg: 'count' },
     { key: 'incidentsByType', labelEn: 'Incidents by type', labelAr: 'الحوادث حسب النوع', entity: 'incident', groupBy: 'type', agg: 'count' },
+    { key: 'deliveredByVehicle', labelEn: 'Deliveries by vehicle', labelAr: 'التسليمات حسب المركبة', entity: 'shipment', groupBy: 'vehicleId', agg: 'count', where: { status: 'delivered' } },
     { key: 'expensesByType', labelEn: 'Expenses by type', labelAr: 'المصروفات حسب النوع', entity: 'fleetExpense', groupBy: 'type', agg: 'sum', field: 'amount' },
   ],
   publicForms: [{ key: 'shippingRequest', entity: 'shippingRequest', fields: ['name', 'phone', 'pickupAddress', 'dropAddress', 'weightGrams', 'serviceType', 'description'] }, { key: 'inquiry', entity: 'inquiry', fields: ['name', 'phone', 'email', 'message'] }],

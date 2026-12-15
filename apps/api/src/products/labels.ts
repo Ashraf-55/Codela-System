@@ -13,7 +13,7 @@ export const FIELD_LABELS: Record<string, Bi> = {
   handoverId: ['تسليم العهدة', 'Cash handover'], settlementId: ['تسوية التاجر', 'Merchant settlement'], countedAmount: ['المبلغ المستلم فعليًا', 'Amount received'], receiptNo: ['رقم الإيصال', 'Receipt no.'],
   expectedAmount: ['المبلغ المفروض', 'Expected amount'], collections: ['عدد التحصيلات', 'Collections'], incidentId: ['الحادثة', 'Incident'], reversalOf: ['عكس التسوية', 'Reverses'], reversedBy: ['اتعكست بـ', 'Reversed by'],
   codTotal: ['التحصيل المطابق', 'Matched cash'], feesTotal: ['رسوم الشحن المخصومة', 'Shipping fees deducted'], returnsTotal: ['رسوم المرتجعات المخصومة', 'Return fees deducted'], payable: ['صافي المستحق للتاجر', 'Net due to the merchant'],
-  preparedBy: ['أعدّها', 'Prepared by'], paidBy: ['صرفها', 'Paid by'],
+  preparedBy: ['أعدّها', 'Prepared by'], paidBy: ['صرفها', 'Paid by'], onTime: ['اتسلمت في الميعاد', 'Delivered on time'],
   areaId: ['منطقة التوصيل', 'Delivery area'], requestId: ['طلب الشحن', 'Shipping request'], expectedDate: ['التسليم المتوقع', 'Expected delivery'], targetDays: ['الزمن المستهدف (أيام)', 'Target time (days)'],
   // generic
   name: ['الاسم', 'Name'], phone: ['الهاتف', 'Phone'], email: ['البريد الإلكتروني', 'Email'], address: ['العنوان', 'Address'], notes: ['ملاحظات', 'Notes'], note: ['ملاحظة', 'Note'],

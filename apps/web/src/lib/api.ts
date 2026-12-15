@@ -15,7 +15,7 @@ export type Scope = 'tenant' | 'platform' | 'portal';
 const cookie = (name: string) => (typeof document === 'undefined' ? '' : document.cookie.split('; ').find((c) => c.startsWith(name + '='))?.split('=')[1] ?? '');
 
 export type RefTitles = Record<string, Record<string, string>>;
-export interface Res<T> { data: T; meta?: { total: number; page: number; pageSize: number; refTitles?: RefTitles } }
+export interface Res<T> { data: T; meta?: { total: number; page: number; pageSize: number; refTitles?: RefTitles; labels?: Record<string, [string, string]> } }
 /** The app shell listens here: names the server sends for references this user cannot list themselves (so they are never shown as raw ids). */
 let refTitlesListener: ((t: RefTitles) => void) | null = null;
 export const onRefTitles = (fn: ((t: RefTitles) => void) | null) => { refTitlesListener = fn; };

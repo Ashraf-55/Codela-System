@@ -1,5 +1,5 @@
 import { groupOf, groupsFor } from './groups';
-import { ENUM_LABELS } from './labels';
+import { ENUM_LABELS, FIELD_LABELS } from './labels';
 import { TtlCache, tenantVersion } from '../cache';
 import { GOVERNORATES, formatAddress } from '../geo';
 import { PARTY_ROLE_BY_ENTITY, ROLE_LABELS, duplicateGroups, findMatches, listParties, mergeParties, undoMerge } from '../parties';
@@ -122,10 +122,11 @@ export function productTenantRouter(db: Db) {
       const byKey = new Map(p.kpis.map((x) => [x.key, x] as const));
       // a user who sees only some rows of a table (their own tasks, their department's leaves) gets no company-wide totals built on it
       const scopedCache = new Map<string, boolean>(); const scoped = (entity: string) => { if (!scopedCache.has(entity)) scopedCache.set(entity, !!ownScope(req, p, entityOf(p, entity))); return scopedCache.get(entity)!; };
-      const kpiScoped = (k: (typeof p.kpis)[number]): boolean => scoped(k.entity) || [...(k.derived?.plus ?? []), ...(k.derived?.minus ?? [])].some((x) => kpiScoped(byKey.get(x)!));
+      const kpiScoped = (k: (typeof p.kpis)[number]): boolean => scoped(k.entity) || [...(k.derived?.plus ?? []), ...(k.derived?.minus ?? []), ...(k.derived?.ratio ?? [])].some((x) => kpiScoped(byKey.get(x)!));
       const repo = repoFor(db, req.auth!.tenantId); // cache misses are computed in a worker thread (plan 4.4)
       const val = async (k: (typeof p.kpis)[number]): Promise<number> => {
         if (!k.derived) return repo.kpiAsync(k);
+        if (k.derived.ratio) { const [a, b] = await Promise.all(k.derived.ratio.map((x) => val(byKey.get(x)!))); return b ? Math.round((a * (k.derived.percent ? 100 : 1)) / b) : 0; }
         let t = 0; for (const x of k.derived.plus ?? []) t += await val(byKey.get(x)!); for (const x of k.derived.minus ?? []) t -= await val(byKey.get(x)!); return t;
       };
       for (const k of p.kpis) {
@@ -133,7 +134,7 @@ export function productTenantRouter(db: Db) {
         const def = entityOf(p, k.entity);
         if (!hasPermission(req.auth!.permissions, k.permission ?? `${def.module}.read`)) continue;
         if (kpiScoped(k)) continue;
-        kpis[k.key] = await val(k); labels[k.key] = { en: k.labelEn, ar: k.labelAr, money: !!k.money };
+        kpis[k.key] = await val(k); labels[k.key] = { en: k.labelEn, ar: k.labelAr, money: !!k.money, ...(k.derived?.percent ? { percent: true } : {}) };
       }
       const reports = p.reports.filter((x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`) && !scoped(x.entity)).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum' && entityOf(p, x.entity).fields[x.field ?? '']?.type === 'money', ...((f) => ({ groupRef: f?.type === 'ref' ? f.entity ?? null : null, valueLabels: f?.type === 'enum' ? f.valueLabels : undefined }))(entityOf(p, x.entity).fields[x.groupBy]) }));
       res.json({ data: { kpis, labels, reports, scoped: p.entities.filter((e) => e.ownRows && hasPermission(req.auth!.permissions, `${e.module}.read`) && scoped(e.key)).map((e) => e.key) } }); // tables this user sees only their own rows of
@@ -515,7 +516,7 @@ export function productPublicRouter(db: Db, resolveTenant: (host: string) => { i
       const tenantId = tenantOf(req); const p = productOf(db, tenantId);
       const spec = (def: EntityDef, keys: string[]) => Object.fromEntries(keys.filter((k) => def.fields[k]).map((k) => [k, { type: def.fields[k].type, required: !!def.fields[k].required, values: def.fields[k].values, entity: def.fields[k].entity, labelAr: def.fields[k].labelAr, labelEn: def.fields[k].labelEn, valueLabels: def.fields[k].valueLabels }]));
       res.json({ data: { productSlug: p.slug,
-        catalogs: p.entities.filter((e) => e.public).map((e) => ({ entity: e.key, labelEn: e.labelEn, labelAr: e.labelAr, titleField: e.titleField, filterable: e.public!.filterable ?? [], fields: e.public!.fields.filter((f) => e.fields[f]).map((f) => ({ key: f, type: e.fields[f].type, labelAr: e.fields[f].labelAr, labelEn: e.fields[f].labelEn, valueLabels: e.fields[f].valueLabels })) })),
+        catalogs: p.entities.filter((e) => e.public).map((e) => ({ entity: e.key, labelEn: e.public!.title?.[1] ?? e.labelEn, labelAr: e.public!.title?.[0] ?? e.labelAr, titleField: e.titleField, filterable: e.public!.filterable ?? [], fields: e.public!.fields.filter((f) => e.fields[f]).map((f) => ({ key: f, type: e.fields[f].type, labelAr: e.fields[f].labelAr, labelEn: e.fields[f].labelEn, valueLabels: e.fields[f].valueLabels })) })),
         forms: p.publicForms.map((f) => { const def = entityOf(p, f.entity); return { key: f.key, labelEn: def.labelEn, labelAr: def.labelAr, fields: spec(def, f.fields) }; }),
         actions: (p.publicActions ?? []).map((a) => ({ key: a.key, method: a.method })) } });
     } catch (e) { next(e); }
@@ -556,7 +557,13 @@ export function productPublicRouter(db: Db, resolveTenant: (host: string) => { i
       }
       const out = db.transaction((tx) => a.handler(makeHookCtx({ db, tenantId, userId: null, product: p }, tx as unknown as Db), input ?? {}));
       if (a.write) await afterWrite(tenantId).catch(() => {}); // deliver queued messages after the data is committed
-      res.status(a.status ?? 200).json({ data: out });
+      // a lookup (shipment or order tracking) brings the names of what it shows, from the one dictionary the dashboard uses
+      const labels: Record<string, readonly [string, string]> = {};
+      if (!a.write && out && typeof out === 'object' && !Array.isArray(out)) for (const [k, v] of Object.entries(out as Record<string, unknown>)) {
+        if (FIELD_LABELS[k]) labels[k] = FIELD_LABELS[k];
+        for (const x of Array.isArray(v) ? v.map((e) => (e as { status?: unknown })?.status) : [v]) if (typeof x === 'string' && ENUM_LABELS[x]) labels[x] = ENUM_LABELS[x];
+      }
+      res.status(a.status ?? 200).json({ data: out, ...(Object.keys(labels).length ? { meta: { labels } } : {}) });
     } catch (e) { next(e instanceof HttpError && e.status === 402 ? new HttpError(503, 'UNAVAILABLE', 'This business is not accepting requests right now') : e); }
   });
   return r;

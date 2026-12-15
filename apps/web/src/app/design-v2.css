@@ -62,6 +62,7 @@ tbody tr { transition: background .1s; } tbody tr:hover { background: color-mix(
 .tsite footer { background: #0c1420; color: #aab8c8; padding: 40px 0; } .tsite footer a { color: #fff; }
 .tsite input, .tsite select, .tsite textarea { background: #fff; color: #0b1b2b; } [data-theme="dark"] .tsite input, [data-theme="dark"] .tsite select, [data-theme="dark"] .tsite textarea { background: var(--surface); color: var(--color-foreground); }
 .tsite section#book .card, .tsite #contact .card { padding: 26px; }
+.tsite #contact .grid.g2 > .stack { align-content: start; } /* the tracker card keeps its own height next to the taller forms column */
 
 /* tenant identities */
 .tsite[data-product="medical"] { --head-font: "IBM Plex Sans Arabic", "IBM Plex Sans", sans-serif; } .tsite[data-product="medical"] .t-hero { background: linear-gradient(180deg, #e8f6f8, var(--color-background)); }

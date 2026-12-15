@@ -125,7 +125,7 @@ export const lineTrip: EntityDef = { key: 'lineTrip', module: 'lineTrips', label
   immutableWhen: { field: 'status', values: ['arrived', 'cancelled'] }, flow: T_NEXT,
   fields: { lineId: { type: 'ref', entity: 'transportLine', required: true }, date: { type: 'date', required: true }, status: { type: 'enum', values: ['planned', 'departed', 'arrived', 'cancelled'], default: 'planned' },
     delayMinutes: { type: 'int', min: 0, max: 2880, default: 0 }, vehicleId: { type: 'ref', entity: 'fleetVehicle' }, driverId: { type: 'ref', entity: 'driver' },
-    shipmentCount: { type: 'int', readonly: true }, loadGrams: { type: 'int', readonly: true }, departedAt: { type: 'datetime', readonly: true }, arrivedAt: { type: 'datetime', readonly: true } },
+    shipmentCount: { type: 'int', readonly: true }, loadGrams: { type: 'int', readonly: true }, cost: { type: 'money', readonly: true }, departedAt: { type: 'datetime', readonly: true }, arrivedAt: { type: 'datetime', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
     if (action === 'create') {
       const line = ctx.get(String(data.lineId)); if (!line || line.entityType !== 'transportLine' || !line.data.active) ctx.fail(400, 'VALIDATION_ERROR', 'Choose an active transport line');
@@ -136,7 +136,7 @@ export const lineTrip: EntityDef = { key: 'lineTrip', module: 'lineTrips', label
     const prev = String(existing!.data.status), next = String(out.status);
     if (next !== prev) {
       if (!T_NEXT[prev]?.includes(next)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change trip from ${prev} to ${next}`);
-      if (next === 'departed') out.departedAt = ctx.now.toISOString();
+      if (next === 'departed') { out.departedAt = ctx.now.toISOString(); out.cost = Number(ctx.get(String(out.lineId))?.data.costPerTrip ?? 0); } // the line's trip cost, fixed when it runs (cost per shipment)
       if (next === 'arrived') out.arrivedAt = ctx.now.toISOString();
     }
     return out;

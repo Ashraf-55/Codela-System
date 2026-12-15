@@ -26,7 +26,7 @@ export const incident: EntityDef = { key: 'incident', module: 'incidents', label
   fields: { shipmentId: { type: 'ref', entity: 'shipment', essential: true }, type: { type: 'enum', values: ['delay', 'lost', 'damaged', 'cod_mismatch', 'complaint', 'other'], required: true },
     department: { type: 'enum', values: ['operations', 'finance', 'customer_service'] }, status: { type: 'enum', values: ['open', 'in_progress', 'resolved'], default: 'open' },
     escalated: { type: 'bool', readonly: true }, // listed with the status: what a supervisor scans for
-    description: { type: 'text' }, amount: { type: 'money' }, resolution: { type: 'text' },
+    description: { type: 'text', essential: true }, amount: { type: 'money' }, resolution: { type: 'text' },
     source: { type: 'enum', values: ['manual', 'auto', 'driver'], readonly: true }, driverId: { type: 'ref', entity: 'driver', readonly: true }, dueAt: { type: 'datetime', readonly: true }, escalatedAt: { type: 'datetime', readonly: true }, resolvedAt: { type: 'datetime', readonly: true }, resolutionMinutes: { type: 'int', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
     if (action === 'create') {

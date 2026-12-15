@@ -7,7 +7,7 @@ import { ReportCard, num, type ReportMeta } from '@/components/app/ReportCard';
 import { MyTasks } from '@/components/app/MyTasks';
 import { useEffect, useState } from 'react';
 
-interface Dash { kpis: Record<string, number>; labels: Record<string, { en: string; ar: string; money: boolean }>; reports: ReportMeta[]; scoped?: string[] }
+interface Dash { kpis: Record<string, number>; labels: Record<string, { en: string; ar: string; money: boolean; percent?: boolean }>; reports: ReportMeta[]; scoped?: string[] }
 
 const QUICK: Record<string, { href: string; ar: string; en: string }[]> = {
   booking: [{ href: '/app/calendar', ar: 'التقويم', en: 'Calendar' }, { href: '/app/e/appointment/new', ar: 'حجز جديد', en: 'New booking' }],
@@ -47,7 +47,7 @@ export default function Dashboard() {
           {!QUICK[app.me.tenant.productSlug] && app.entities.filter((e) => e.canCreate).slice(0, 3).map((e) => <Link key={e.key} className="btn sm primary" href={`/app/e/${e.key}/new`}>+ {app.label(e)}</Link>)}</div></div>
       {app.can('tenant.settings') && <GettingStarted />}
       {d.scoped?.includes('task') && <MyTasks />}
-      <div className="grid g4">{Object.entries(d.kpis).map(([k, v]) => <div key={k} className="card kpi"><span>{d.labels[k][locale]}</span><b className="mono">{d.labels[k].money ? app.money(v) : num(v, locale)}</b></div>)}</div>
+      <div className="grid g4">{Object.entries(d.kpis).map(([k, v]) => <div key={k} className="card kpi"><span>{d.labels[k][locale]}</span><b className="mono">{d.labels[k].money ? app.money(v) : num(v, locale)}{d.labels[k].percent && (locale === 'ar' ? '٪' : '%')}</b></div>)}</div>
       {d.reports.length > 0 && <><h2 style={{ fontSize: '1.2rem', margin: 0 }}>{t('reports')}</h2>
       <div className="grid g2" style={{ alignItems: 'start' }}>{d.reports.map((r) => <ReportCard key={r.key} r={r} />)}</div></>}
     </>

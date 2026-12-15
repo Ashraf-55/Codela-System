@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
-import { PublicForm, TrackWidget } from '@/components/SitePublic';
+import { PublicForm, QuoteWidget, TrackWidget } from '@/components/SitePublic';
 import { BookingWizard, ManageBooking } from '@/components/BookingWizard';
 import { MedicalSections } from '@/components/MedicalSite';
 import { RestaurantMenu } from '@/components/RestaurantSite';
@@ -112,7 +112,8 @@ export default async function TenantSite(props: { params: Promise<{ slug: string
         {['ecommerce', 'learning', 'medical', 'booking', 'restaurant', 'automotive', 'construction', 'business', 'fleet'].includes(s.productSlug) && <PayPanel productSlug={s.productSlug} locale={locale} currency={s.currency} site={preview} />}
         <section id="contact" className="block"><div className="container stack"><h2>{t('تواصل معنا', 'Get in touch')}</h2>
           <div className="grid g2"><div className="stack">{brand.phone && <div><b>{fieldLabel('phone', locale)}:</b> <span className="mono">{brand.phone}</span></div>}{brand.email && <div><b>{fieldLabel('email_', locale)}:</b> <span className="mono">{brand.email}</span></div>}{brand.address && <div><b>{fieldLabel('address', locale)}:</b> {brand.address}</div>}
-            {hasTracker(s.productSlug) && s.productSlug !== 'booking' && <TrackWidget productSlug={s.productSlug} locale={locale} site={preview} />}</div>
+            {hasTracker(s.productSlug) && s.productSlug !== 'booking' && <TrackWidget productSlug={s.productSlug} locale={locale} site={preview} />}
+            {s.productSlug === 'fleet' && <QuoteWidget services={(catalogs.find((x) => x.c.entity === 'shippingFeeRule')?.rows ?? []).map((r) => ({ serviceType: String(r.serviceType), name: String(r.name) }))} currency={s.currency} locale={locale} site={preview} />}</div>
             <div className="stack">{(meta?.forms ?? []).map((f) => <PublicForm key={f.key} formKey={f.key} label={locale === 'ar' ? f.labelAr : f.labelEn} fields={f.fields} refs={refs} locale={locale} site={preview} />)}</div></div></div></section>
       </main>
       <SiteFooter brand={brand} hours={s.hours} locale={locale} columns={s.theme?.footer === 'columns'} />

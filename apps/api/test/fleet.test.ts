@@ -340,3 +340,42 @@ describe('phase 8 step 6: one finance cycle', () => {
     expect((await a.create('merchantSettlement', { customerId: x.sender.id })).status).toBe(201);
   });
 });
+
+describe('phase 8 step 7: performance KPIs and job roles', () => {
+  it('on-time and first-attempt rates, cost per shipment, vehicle utilization and incident resolution time from real data', async () => {
+    const f = await fleet(); const x = await seed(f); const today = new Date().toISOString().slice(0, 10);
+    await f.create('fleetVehicle', { plate: 'bk 1', type: 'bike', capacityKg: 20 }); // 2 active vehicles, 1 of them delivers
+    const s1 = (await f.create('shipment', ship(x))).body.data; await assign(f, s1.id, x); await walk(f, s1.id, 'picked_up', 'out_for_delivery', 'delivered');
+    const s2 = (await f.create('shipment', ship(x))).body.data; await assign(f, s2.id, x); await walk(f, s2.id, 'picked_up', 'out_for_delivery', 'failed_attempt', 'out_for_delivery', 'delivered');
+    const s3 = (await f.create('shipment', ship(x))).body.data; await assign(f, s3.id, x);
+    ctx.db.$client.prepare("update records set data = json_set(data, '$.expectedDate', '2000-01-01') where id = ?").run(s3.id); // already late
+    await walk(f, s3.id, 'picked_up', 'out_for_delivery', 'delivered'); expect((await f.get('shipment', s3.id)).body.data.data.onTime).toBe(false);
+    expect((await f.get('shipment', s1.id)).body.data.data.onTime).toBe(true);
+    await f.create('fleetExpense', { vehicleId: x.van.id, type: 'fuel', amount: 10000, date: today });
+    const h1 = (await f.create('branch', { name: 'Hub A', kind: 'hub' })).body.data; const h2 = (await f.create('branch', { name: 'Hub B', kind: 'hub' })).body.data;
+    const line = (await f.create('transportLine', { fromHubId: h1.id, toHubId: h2.id, departureTime: '21:00', durationHours: 5, capacityKg: 500, costPerTrip: 5000, active: true })).body.data;
+    const trip = (await f.create('lineTrip', { lineId: line.id, date: today })).body.data; expect((await f.patch('lineTrip', trip.id, { status: 'departed' })).body.data.data.cost).toBe(5000);
+    const inc = (await f.create('incident', { shipmentId: s1.id, type: 'complaint' })).body.data; await f.patch('incident', inc.id, { status: 'resolved', resolution: 'Called the customer' });
+    const k = await f.kpis();
+    expect(k).toMatchObject({ onTimeRate: 67, firstAttemptRate: 67, costPerShipment: 5000, vehicleUtilization: 50, avgResolutionMinutes: 0 }); // 2/3, 2/3, (10000 + 5000) / 3, 1 of 2
+    expect(Object.keys(k).some((key) => key.startsWith('_'))).toBe(false); // the building blocks stay hidden
+    expect((await f.report('deliveredByVehicle'))[0]).toEqual({ key: x.van.id, value: 3 });
+    // a dispatcher sees the delivery rates but not the money
+    const e = await employeeAgent(ctx.app, f, 'alpha'); const ek = (await e.agent.get('/api/v1/tenant/dashboard')).body.data.kpis;
+    expect(ek.onTimeRate).toBe(67); expect(ek.costPerShipment).toBeUndefined();
+  });
+  it('each job role reaches only its own work', async () => {
+    const f = await fleet(); const x = await seed(f);
+    ctx.db.$client.prepare("update subscriptions set plan_id = (select id from plans where product_slug = 'fleet' and tier = 'professional') where tenant_id = ?").run(f.tenantId); // Starter allows 3 users
+    const as = async (role: string) => {
+      const email = `${role}@alpha.test`; expect((await f.post('/api/v1/tenant/employees', { name: role, email, password: 'Staff-Pass-1234!', role })).status).toBe(201);
+      const agent = request.agent(ctx.app); await agent.post('/api/v1/auth/login').send({ email, password: 'Staff-Pass-1234!' }); return agent;
+    };
+    const can = async (agent: request.Agent, path: string) => (await agent.get(`/api/v1/tenant/p/${path}`)).status;
+    const d = await as('dispatcher'); expect(await can(d, 'assignment')).toBe(200); expect(await can(d, 'invoice')).toBe(403); expect(await can(d, 'merchantSettlement')).toBe(403);
+    const h = await as('hub_supervisor'); expect(await can(h, 'lineTrip')).toBe(200); expect(await can(h, 'fleetExpense')).toBe(403); expect(await can(h, 'cashCollection')).toBe(403);
+    const a = await as('accountant'); expect(await can(a, 'merchantSettlement')).toBe(200); expect(await can(a, 'cashHandover')).toBe(200); expect(await can(a, 'assignment')).toBe(403);
+    const c = await as('customer_service'); expect(await can(c, 'inquiry')).toBe(200); expect(await can(c, 'incident')).toBe(200); expect(await can(c, 'merchantSettlement')).toBe(403);
+    void x;
+  });
+});

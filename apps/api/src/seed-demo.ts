@@ -99,7 +99,7 @@ const SAMPLES: Record<string, [string, object][]> = {
     ['shipment', { senderId: '@customer#0', branchId: '@branch#2', recipientName: 'نادين سامح', recipientPhone: '01077788899', recipientAddress: '5 شارع الثورة', areaId: '@area#0', serviceType: 'express', weightGrams: 1200, codAmount: 35000 }],
     ['assignment', { shipmentId: '@shipment#4', driverId: '@driver#1' }], ['assignment', { shipmentId: '@shipment#5', driverId: '@driver#1' }], ['assignment', { shipmentId: '@shipment#6', driverId: '@driver#0', vehicleId: '@fleetVehicle#0' }],
     ...[4, 5, 6].flatMap((i) => ['picked_up', 'out_for_delivery', 'delivered'].map((status) => [`shipment@${i}`, { status }] as [string, Record<string, unknown>])),
-    ['cashHandover', { driverId: '@driver#1', countedAmount: 180000, receiptNo: '101' }],
+    ['cashHandover', { driverId: '@driver#1', countedAmount: 180000, receiptNo: '101' }], ['fleetExpense', { vehicleId: '@fleetVehicle#1', driverId: '@driver#1', type: 'fuel', amount: 15000, date: '@d+0', note: 'بنزين الموتوسيكل' }],
     ['shippingRequest', { name: 'متجر بيتي أونلاين', phone: '01155566677', pickupAddress: 'قنا، شارع الجمهورية', dropAddress: 'القاهرة، مدينة نصر، 12 شارع مكرم عبيد', weightGrams: 2000, serviceType: 'express', description: 'ملابس' }]],
 };
 // a sample value '@entity#n' is the id of the n-th sample row of that entity made above it; '@d+n' is the date n days from today;

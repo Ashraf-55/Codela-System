@@ -44,12 +44,13 @@ export interface EntityDef {
   approvals?: { field: string; values: string[] };
   /** The moves allowed from each state of the status field (the same map the hook enforces): the detail page offers only these buttons. */
   flow?: Record<string, string[]>;
-  public?: { fields: string[]; filter?: Record<string, unknown>; filterable?: string[] }; // exposed on the public website catalog
+  public?: { fields: string[]; filter?: Record<string, unknown>; filterable?: string[]; title?: readonly [ar: string, en: string] }; // exposed on the public website catalog; `title` is its section heading there ("Our branches"), else the entity name
   beforeSave?: (ctx: HookCtx, op: { action: 'create' | 'update'; data: Record<string, unknown>; existing?: RecordRow }) => Record<string, unknown> | void;
   afterSave?: (ctx: HookCtx, op: { action: 'create' | 'update'; record: RecordRow; previous?: RecordRow }) => void;
   beforeDelete?: (ctx: HookCtx, record: RecordRow) => void;
 }
-export interface KpiDef { key: string; labelEn: string; labelAr: string; entity: string; agg: 'count' | 'sum'; field?: string; where?: Record<string, string | number | boolean | (string | number)[]>; minusField?: string; period?: 'today' | 'month'; dateField?: string; money?: boolean; hidden?: boolean; permission?: string; derived?: { plus?: string[]; minus?: string[] } }
+/** agg: count rows, sum / average a field, or count the distinct values of a field. A derived KPI adds and subtracts others, or divides one by another (`ratio`, ×100 when `percent`). */
+export interface KpiDef { key: string; labelEn: string; labelAr: string; entity: string; agg: 'count' | 'sum' | 'avg' | 'distinct'; field?: string; where?: Record<string, string | number | boolean | (string | number)[]>; minusField?: string; period?: 'today' | 'month'; dateField?: string; money?: boolean; hidden?: boolean; permission?: string; derived?: { plus?: string[]; minus?: string[]; ratio?: [string, string]; percent?: boolean } }
 export interface ReportDef { where?: Record<string, string | number | boolean | (string | number)[]>; key: string; labelEn: string; labelAr: string; entity: string; groupBy: string; agg: 'count' | 'sum'; field?: string; permission?: string }
 export interface PublicActionDef { key: string; method: 'GET' | 'POST'; write: boolean; status?: number; handler: (ctx: HookCtx, input: Record<string, unknown>) => unknown }
 export interface PublicFormDef { key: string; entity: string; fields: string[]; defaults?: Record<string, unknown> }

@@ -38,7 +38,7 @@ export function CatalogCardV2({ row, c, locale, currency, href, cta, icon }: { r
     <Reveal><article className="catalog-card">
       <div className="thumb">{img ? <img src={img} alt={title} loading="lazy" decoding="async" width={400} height={300} /> : <span className="ph" aria-hidden="true"><Icon name={icon} size={44} /></span>}</div>
       <div className="body"><h3>{title}</h3>
-        <p className="meta">{status && <span className="chip">{enumLabel(String(row[status.key]), locale, status as never)}</span>}{facts.map((f) => <span key={f.key} className="fact">{fieldLabel(f.key, locale, f)}: {String(row[f.key])}</span>)}</p>
+        <p className="meta">{status && <span className="chip">{enumLabel(String(row[status.key]), locale, status as never)}</span>}{facts.map((f) => <span key={f.key} className="fact">{fieldLabel(f.key, locale, f)}: {f.type === 'enum' ? enumLabel(String(row[f.key]), locale, f as never) : String(row[f.key])}</span>)}</p>
         <div className="foot">{money ? <b className="price">{fmtMoney(Number(row[money.key]), currency, locale)}</b> : <span />}<a className="btn sm primary" href={href}>{cta}</a></div></div>
     </article></Reveal>
   );

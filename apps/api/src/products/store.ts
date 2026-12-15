@@ -245,7 +245,7 @@ function kpiSql(tenantId: string, k: import('./framework').KpiDef, prefix: strin
     else conds.push(sql`${jf(f)} = ${typeof v === 'boolean' ? (v ? 1 : 0) : v}`);
   }
   if (k.period) conds.push(sql`${jf(k.dateField ?? 'date')} like ${prefix + '%'}`);
-  const expr = k.agg === 'count' ? sql`count(*)` : k.minusField ? sql`coalesce(sum(${jf(k.field!)} - coalesce(${jf(k.minusField)}, 0)), 0)` : sql`coalesce(sum(${jf(k.field!)}), 0)`;
+  const expr = k.agg === 'count' ? sql`count(*)` : k.agg === 'avg' ? sql`coalesce(round(avg(${jf(k.field!)})), 0)` : k.agg === 'distinct' ? sql`count(distinct ${jf(k.field!)})` : k.minusField ? sql`coalesce(sum(${jf(k.field!)} - coalesce(${jf(k.minusField)}, 0)), 0)` : sql`coalesce(sum(${jf(k.field!)}), 0)`;
   return sql`select ${expr} as v from ${records} where ${and(...conds)}`;
 }
 const kpiPrefix = (k: import('./framework').KpiDef, now: Date) => { const iso = now.toISOString(); return k.period ? (k.period === 'today' ? iso.slice(0, 10) : iso.slice(0, 7)) : ''; };
