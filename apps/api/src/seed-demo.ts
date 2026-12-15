@@ -92,7 +92,7 @@ const SAMPLES: Record<string, [string, object][]> = {
     ['shipment', { senderId: '@customer#0', branchId: '@branch#2', recipientName: 'كريم علي', recipientPhone: '01022233344', recipientAddress: '3 كورنيش النيل', areaId: '@area#2', serviceType: 'express', priority: 'urgent', weightGrams: 4000, codAmount: 250000 }],
     ['shipment', { senderId: '@customer#0', branchId: '@branch#2', recipientName: 'هالة محمود', recipientPhone: '01033344455', recipientAddress: '22 شارع عباس العقاد', areaId: '@area#0', serviceType: 'express', priority: 'high', weightGrams: 900, codAmount: 45000 }],
     ['shipment', { senderId: '@customer#0', branchId: '@branch#2', recipientName: 'عمر سعيد', recipientPhone: '01044455566', recipientAddress: '7 شارع فؤاد', areaId: '@area#1', serviceType: 'standard', weightGrams: 3000 }],
-    ['shipment@1', { status: 'picked_up' }], ['shipment@1', { status: 'at_hub' }], ['lineTrip', { lineId: '@transportLine#0', date: '@d+0' }],
+    ['assignment', { shipmentId: '@shipment#0', driverId: '@driver#0' }], ['incident', { shipmentId: '@shipment#0', type: 'damaged', description: 'العميل بلّغ إن الكرتونة وصلت مفتوحة من جنب' }], ['shipment@1', { status: 'picked_up' }], ['shipment@1', { status: 'at_hub' }], ['lineTrip', { lineId: '@transportLine#0', date: '@d+0' }],
     ['shippingRequest', { name: 'متجر بيتي أونلاين', phone: '01155566677', pickupAddress: 'قنا، شارع الجمهورية', dropAddress: 'القاهرة، مدينة نصر، 12 شارع مكرم عبيد', weightGrams: 2000, serviceType: 'express', description: 'ملابس' }]],
 };
 // a sample value '@entity#n' is the id of the n-th sample row of that entity made above it; '@d+n' is the date n days from today;
@@ -183,6 +183,10 @@ async function main() {
       const pr = await portal.post('/api/v1/public/portal/register').set('Host', ph).send({ name: 'عميل شركة النور', email: 'client@demo.local', password: PASSWORD, locale: 'ar' });
       if (pr.status === 201) await portal.post('/api/v1/public/portal/business/messages').set('Host', ph).set('x-csrf-token', pr.body.data.csrfToken).send({ body: 'ممتاز، متى نتوقع النسخة النهائية؟', projectId: pj });
       rows.push(`business: demo project + employee logins emp@demo.local, sara@demo.local, manager mona@demo.local + client portal client@demo.local (${pr.status === 201 ? 'created' : 'not created: ' + pr.status})`);
+    }
+    if (p === 'fleet' && made.driver?.[0]) { // the driver portal (/driver) for the first demo driver
+      const x = await agent.post('/api/v1/tenant/fleet/driver-accounts').set('x-csrf-token', csrf).send({ driverId: made.driver[0], email: 'driver@demo.local', password: PASSWORD });
+      rows.push(`fleet: driver portal login driver@demo.local (${x.status === 201 ? 'created' : 'not created: ' + x.status})`);
     }
     rows.push(`${p}: created ${slug} (${ok} sample records${bad ? `, ${bad} failed` : ''})`);
   }

@@ -5,8 +5,8 @@ import { ApiError, api, toApiError } from '@/lib/api';
 import { enumLabel, fmtMoney } from '@/lib/i18n';
 import { useI18n } from '@/components/Providers';
 
-interface Ship { id: string; code: string; status: string; recipientName: string; recipientPhone: string; recipientAddress: string; recipientCity: string; description: string; notes: string; codAmount: number; attempts: number; failureReason: string; deliveredAt: string | null; hasProof: boolean; collectedAmount: number | null }
-interface Me { id: string; name: string; active: number; delivered: number; cashPending: number }
+interface Ship { id: string; code: string; status: string; onRoute?: boolean; recipientName: string; recipientPhone: string; recipientAddress: string; recipientCity: string; description: string; notes: string; codAmount: number; attempts: number; failureReason: string; deliveredAt: string | null; hasProof: boolean; collectedAmount: number | null }
+interface Me { id: string; name: string; active: number; delivered: number; cashPending: number; statusLabels?: Record<string, readonly [string, string]> }
 interface Auth { permissions: string[]; tenant: { currency: string } }
 
 interface Queued { id: string; code: string; status: string; extra: Record<string, unknown>; at: string }
@@ -20,7 +20,7 @@ const isNetworkError = (e: unknown) => !(e instanceof ApiError) || e.status === 
 export default function DriverPortal() {
   const { locale } = useI18n(); const router = useRouter(); const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const [cur, setCur] = useState('EGP'); const [ready, setReady] = useState(false); const [me, setMe] = useState<Me | null>(null); const [tab, setTab] = useState<'active' | 'history'>('active'); const [rows, setRows] = useState<Ship[] | null>(null);
-  const [queued, setQueued] = useState<Queued[]>([]); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const [busy, setBusy] = useState(''); const [panel, setPanel] = useState<{ id: string; kind: 'deliver' | 'fail' } | null>(null);
+  const [queued, setQueued] = useState<Queued[]>([]); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const [busy, setBusy] = useState(''); const [panel, setPanel] = useState<{ id: string; kind: 'deliver' | 'fail' | 'problem' } | null>(null);
   const money = (n: number) => fmtMoney(n, cur, locale);
 
   const load = useCallback(async () => {
@@ -49,11 +49,17 @@ export default function DriverPortal() {
   async function step(s: Ship, status: string, extra: Record<string, unknown> = {}) {
     setBusy(s.id); setMsg(null);
     const geo = await where(); const body = { status, ...extra, ...geo };
-    try { await api(`/tenant/driver/shipments/${s.id}/status`, { method: 'POST', body }); setMsg({ ok: true, text: `${s.code} → ${enumLabel(status, locale)}` }); setPanel(null); await load(); }
+    try { await api(`/tenant/driver/shipments/${s.id}/status`, { method: 'POST', body }); setMsg({ ok: true, text: `${s.code} → ${enumLabel(status, locale, { valueLabels: me?.statusLabels })}` }); setPanel(null); await load(); }
     catch (e) {
       if (isNetworkError(e) && status !== 'delivered') { const q = [...readQueue(), { id: s.id, code: s.code, status, extra: { ...extra, ...geo }, at: new Date().toISOString() }]; writeQueue(q); setQueued(q); setPanel(null); setMsg({ ok: false, text: t('لا يوجد اتصال — حُفظ التحديث على الهاتف وسيُرسل تلقائيًا عند عودة الشبكة.', 'No connection — the update is saved on this phone and will be sent automatically when you are back online.') }); }
       else setMsg({ ok: false, text: (e as ApiError).message });
     } finally { setBusy(''); }
+  }
+  async function report(e: React.FormEvent<HTMLFormElement>, s: Ship) {
+    e.preventDefault(); const f = new FormData(e.currentTarget); const amount = String(f.get('amount') ?? '').trim(); setBusy(s.id); setMsg(null);
+    try { const r = await api<{ code: string }>(`/tenant/driver/shipments/${s.id}/incident`, { method: 'POST', body: { type: f.get('type'), note: String(f.get('note') ?? '').trim(), ...(amount ? { amount: Math.round(Number(amount) * 100) } : {}) } });
+      setMsg({ ok: true, text: t(`وصل البلاغ (${r.data.code}) — المشرف هيتابع`, `Report received (${r.data.code}) — your supervisor will follow up`) }); setPanel(null); }
+    catch (x) { setMsg({ ok: false, text: (x as ApiError).message }); } finally { setBusy(''); }
   }
   async function deliver(e: React.FormEvent<HTMLFormElement>, s: Ship) {
     e.preventDefault(); const f = new FormData(e.currentTarget); const photo = f.get('photo'); setBusy(s.id); setMsg(null);
@@ -79,7 +85,7 @@ export default function DriverPortal() {
       {rows && rows.length === 0 && <div className="card"><p className="muted">{tab === 'active' ? t('لا توجد شحنات مسندة لك الآن.', 'No shipments assigned to you right now.') : t('لا يوجد سجل بعد.', 'No history yet.')}</p></div>}
       {rows?.map((s) => (
         <article key={s.id} className="card stack" aria-label={s.code}>
-          <div className="row between"><b className="mono">{s.code}</b><span className="badge info">{enumLabel(s.status, locale)}</span></div>
+          <div className="row between"><b className="mono">{s.code}</b><span className="badge info">{enumLabel(s.status, locale, { valueLabels: me?.statusLabels })}</span></div>
           <div><b>{s.recipientName}</b><br /><a className="ltr" href={`tel:${s.recipientPhone}`}>{s.recipientPhone}</a></div>
           <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.recipientAddress}, ${s.recipientCity}`)}`} target="_blank" rel="noopener noreferrer">{s.recipientAddress}، {s.recipientCity}</a>
           {s.description && <span className="small muted">{s.description}</span>}{s.notes && <span className="small">{s.notes}</span>}
@@ -89,9 +95,18 @@ export default function DriverPortal() {
           {tab === 'active' && panel?.id !== s.id && (
             <div className="row" style={{ flexWrap: 'wrap' }}>
               {s.status === 'created' && <button className="btn primary" disabled={busy === s.id} onClick={() => step(s, 'picked_up')}>{t('استلمت الشحنة', 'Picked up')}</button>}
-              {['picked_up', 'at_hub', 'failed_attempt'].includes(s.status) && <button className="btn primary" disabled={busy === s.id} onClick={() => step(s, 'out_for_delivery')}>{t('خرجت للتوصيل', 'Out for delivery')}</button>}
+              {['picked_up', 'at_hub', 'failed_attempt'].includes(s.status) && !s.onRoute && <button className="btn primary" disabled={busy === s.id} onClick={() => step(s, 'out_for_delivery')}>{t('خرجت للتوصيل', 'Out for delivery')}</button>}
               {s.status === 'out_for_delivery' && <><button className="btn primary" onClick={() => setPanel({ id: s.id, kind: 'deliver' })}>{t('تم التسليم', 'Delivered')}</button><button className="btn" onClick={() => setPanel({ id: s.id, kind: 'fail' })}>{t('فشل التسليم', 'Failed')}</button></>}
+              <button className="btn sm" onClick={() => setPanel({ id: s.id, kind: 'problem' })}>⚠️ {t('بلّغ عن مشكلة', 'Report a problem')}</button>
             </div>)}
+          {panel?.id === s.id && panel.kind === 'problem' && (
+            <form className="stack" onSubmit={(e) => void report(e, s)}>
+              <label className="field">{t('المشكلة', 'Problem')}<select name="type" defaultValue="damaged">
+                <option value="damaged">{t('الشحنة اتلفت', 'Damaged')}</option><option value="lost">{t('الشحنة ضاعت', 'Lost')}</option><option value="cod_mismatch">{t('العميل دفع مبلغ مختلف', 'Customer paid a different amount')}</option><option value="complaint">{t('شكوى من العميل', 'Customer complaint')}</option><option value="other">{t('حاجة تانية', 'Something else')}</option></select></label>
+              <label className="field">{t('اكتب اللي حصل', 'What happened')} *<input name="note" required minLength={3} maxLength={500} /></label>
+              <label className="field">{t('المبلغ (لو فيه فرق فلوس)', 'Amount (for a cash difference)')}<input name="amount" type="number" min={0} step="0.01" className="ltr" /></label>
+              <div className="row"><button className="btn primary" disabled={busy === s.id}>{t('إرسال البلاغ', 'Send report')}</button><button type="button" className="btn" onClick={() => setPanel(null)}>{t('إلغاء', 'Cancel')}</button></div>
+            </form>)}
           {panel?.id === s.id && panel.kind === 'deliver' && (
             <form className="stack" onSubmit={(e) => deliver(e, s)}>
               <label className="field">{t('اسم المستلم', 'Received by')} *<input name="recipient" required minLength={2} defaultValue={s.recipientName} /></label>

@@ -1,0 +1,53 @@
+import { notifications } from '@codela/db';
+import { productSetting, type EntityDef, type HookCtx, type ProductSetting } from '../framework';
+
+/*
+ * Exceptions (plan 7.8 "إدارة الاستثناءات بتصعيد"): a late shipment, a lost or damaged parcel or a cash difference becomes an incident
+ * with the department in charge, a deadline from Settings and a notice to the team. The hourly job (fleet-incidents.ts) opens the
+ * late-delivery ones by itself and escalates any incident still open after its deadline. Closing one needs the written resolution.
+ */
+const G = { groupAr: 'الحوادث والتصعيد', groupEn: 'Incidents & escalation' };
+const h = (labelAr: string, labelEn: string, d: number): ProductSetting => ({ ...G, labelAr, labelEn, hintAr: 'بعد المهلة دي الحادثة بتتصعّد لوحدها', hintEn: 'After this the incident is escalated automatically', min: 1, max: 720, default: d });
+export const INCIDENT_SETTINGS: Record<string, ProductSetting> = {
+  incidentDelayHours: h('مهلة حل التأخير (ساعات)', 'Hours to solve a delay', 24), incidentDamageHours: h('مهلة حل التلف (ساعات)', 'Hours to solve a damage', 24),
+  incidentLossHours: h('مهلة حل الفقد (ساعات)', 'Hours to solve a loss', 4), incidentCodHours: h('مهلة حل فرق التحصيل (ساعات)', 'Hours to solve a cash difference', 4),
+};
+const DEPT: Record<string, string> = { delay: 'operations', lost: 'operations', damaged: 'operations', cod_mismatch: 'finance', complaint: 'customer_service', other: 'customer_service' };
+const HOURS: Record<string, string> = { delay: 'incidentDelayHours', lost: 'incidentLossHours', damaged: 'incidentDamageHours', cod_mismatch: 'incidentCodHours', complaint: 'incidentDelayHours', other: 'incidentDelayHours' };
+const OPEN = ['open', 'in_progress'];
+const I_NEXT: Record<string, string[]> = { open: ['in_progress', 'resolved'], in_progress: ['resolved'] };
+
+/** Tells the whole team in the app (bilingual title, like the other automatic notices). */
+export const teamNotice = (ctx: HookCtx, type: string, title: string, body = '') => ctx.db.insert(notifications).values({ tenantId: ctx.tenantId, userId: null, type, title, body }).run();
+
+export const incident: EntityDef = { key: 'incident', module: 'incidents', labelEn: 'Incident', labelAr: 'حادثة', titleField: '$code', subtitleField: 'type', autoCode: 'IN-', noDelete: true,
+  searchFields: ['description'], filterable: ['status', 'type', 'department', 'escalated', 'source', 'shipmentId', 'driverId'],
+  immutableWhen: { field: 'status', values: ['resolved'] },
+  fields: { shipmentId: { type: 'ref', entity: 'shipment', essential: true }, type: { type: 'enum', values: ['delay', 'lost', 'damaged', 'cod_mismatch', 'complaint', 'other'], required: true },
+    department: { type: 'enum', values: ['operations', 'finance', 'customer_service'] }, status: { type: 'enum', values: ['open', 'in_progress', 'resolved'], default: 'open' },
+    escalated: { type: 'bool', readonly: true }, // listed with the status: what a supervisor scans for
+    description: { type: 'text' }, amount: { type: 'money' }, resolution: { type: 'text' },
+    source: { type: 'enum', values: ['manual', 'auto', 'driver'], readonly: true }, driverId: { type: 'ref', entity: 'driver', readonly: true }, dueAt: { type: 'datetime', readonly: true }, escalatedAt: { type: 'datetime', readonly: true }, resolvedAt: { type: 'datetime', readonly: true }, resolutionMinutes: { type: 'int', readonly: true } },
+  beforeSave: (ctx, { action, data, existing }) => {
+    if (action === 'create') {
+      const s = data.shipmentId ? ctx.get(String(data.shipmentId)) : undefined;
+      if (s && ctx.find('incident', { shipmentId: s.id, type: data.type }).some((i) => OPEN.includes(String(i.data.status)))) ctx.fail(409, 'INCIDENT_OPEN', 'This shipment already has an open incident of this type');
+      const hours = productSetting(ctx, INCIDENT_SETTINGS, HOURS[String(data.type)]);
+      return { ...data, department: data.department ?? DEPT[String(data.type)], status: 'open', source: 'manual', escalated: false, driverId: s?.data.driverId ?? null, dueAt: new Date(ctx.now.getTime() + hours * 3_600_000).toISOString() };
+    }
+    const out: Record<string, unknown> = { ...existing!.data, ...data, shipmentId: existing!.data.shipmentId, type: existing!.data.type };
+    const prev = String(existing!.data.status), next = String(out.status);
+    if (next !== prev) {
+      if (!I_NEXT[prev]?.includes(next)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change incident from ${prev} to ${next}`);
+      if (next === 'resolved') {
+        if (!String(out.resolution ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Write how the incident was resolved');
+        out.resolvedAt = ctx.now.toISOString(); out.resolutionMinutes = Math.max(0, Math.round((ctx.now.getTime() - Date.parse(String(existing!.createdAt))) / 60_000));
+      }
+    }
+    return out;
+  },
+  afterSave: (ctx, { action, record }) => {
+    if (action !== 'create') return;
+    const s = record.data.shipmentId ? ctx.get(String(record.data.shipmentId)) : undefined; const on = s ? ` — ${s.code}` : '';
+    teamNotice(ctx, 'incident', `حادثة جديدة ${record.code}${on} / New incident ${record.code}${on}`, String(record.data.description ?? ''));
+  } };

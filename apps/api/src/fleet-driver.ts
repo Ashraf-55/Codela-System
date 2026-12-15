@@ -38,11 +38,11 @@ export function fleetDriverRoutes(r: Router, db: Db, d: FleetDriverDeps) {
   }
   const own = (x: ReturnType<typeof driverOf>, id: string) => { const s = getRecord(db, x.a.tenantId, id); if (!s || s.entityType !== 'shipment' || s.data.driverId !== x.drv.id) throw notFound('Shipment not found'); return s; };
   const view = (s: { id: string; code?: string | null; data: Record<string, unknown>; createdAt: string }) => ({ id: s.id, code: s.code, status: s.data.status, recipientName: s.data.recipientName, recipientPhone: s.data.recipientPhone, recipientAddress: s.data.recipientAddress, recipientCity: s.data.recipientCity,
-    description: s.data.description ?? '', notes: s.data.notes ?? '', codAmount: Number(s.data.codAmount ?? 0), attempts: Number(s.data.attempts ?? 0), failureReason: s.data.failureReason ?? '', deliveredAt: s.data.deliveredAt ?? null, proofName: s.data.proofName ?? '', hasProof: !!s.data.proofFileId, collectedAmount: s.data.collectedAmount ?? null, createdAt: s.createdAt });
+    description: s.data.description ?? '', notes: s.data.notes ?? '', codAmount: Number(s.data.codAmount ?? 0), attempts: Number(s.data.attempts ?? 0), failureReason: s.data.failureReason ?? '', deliveredAt: s.data.deliveredAt ?? null, onRoute: !!s.data.nextLineId, proofName: s.data.proofName ?? '', hasProof: !!s.data.proofFileId, collectedAmount: s.data.collectedAmount ?? null, createdAt: s.createdAt });
 
   r.get('/tenant/driver/me', requirePermission('driver.use'), (req, res, next) => {
     try { const x = driverOf(req); const all = listRecords(db, x.a.tenantId, x.def('shipment'), { forced: { driverId: x.drv.id }, page: 1, pageSize: 500, params: {} }).rows;
-      res.json({ data: { id: x.drv.id, name: x.drv.data.name, phone: x.drv.data.phone ?? '', active: all.filter((s) => !TERMINAL.includes(String(s.data.status))).length, delivered: all.filter((s) => s.data.status === 'delivered').length, cashPending: all.filter((s) => s.data.status === 'delivered').reduce((n, s) => n + Number(s.data.codAmount ?? 0), 0) } }); } catch (e) { next(e); }
+      res.json({ data: { statusLabels: x.def('shipment').fields.status.valueLabels ?? {}, id: x.drv.id, name: x.drv.data.name, phone: x.drv.data.phone ?? '', active: all.filter((s) => !TERMINAL.includes(String(s.data.status))).length, delivered: all.filter((s) => s.data.status === 'delivered').length, cashPending: all.filter((s) => s.data.status === 'delivered').reduce((n, s) => n + Number(s.data.codAmount ?? 0), 0) } }); } catch (e) { next(e); }
   });
   r.get('/tenant/driver/shipments', requirePermission('driver.use'), (req, res, next) => {
     try {
@@ -63,6 +63,15 @@ export function fleetDriverRoutes(r: Router, db: Db, d: FleetDriverDeps) {
       if (b.lat !== undefined && b.lng !== undefined) makeHookCtx(x.ctx, db).patch(s.id, { lastLocation: `${b.lat.toFixed(5)},${b.lng.toFixed(5)}`, lastLocationAt: new Date().toISOString() });
       if (b.status === 'delivered') makeHookCtx(x.ctx, db).patch(s.id, { proofName: b.recipientName, proofNote: b.note || undefined, collectedAmount: b.collected ?? 0 });
       res.json({ data: view(getRecord(db, x.a.tenantId, upd.id)!) });
+    } catch (e) { next(e); }
+  });
+  // the driver reports a problem on one of their shipments (lost, damaged, cash difference, complaint): it becomes an incident for the team
+  const problemBody = z.object({ type: z.enum(['lost', 'damaged', 'cod_mismatch', 'complaint', 'other']), note: z.string().trim().min(3).max(500), amount: z.number().int().min(0).max(1_000_000_000).optional() });
+  r.post('/tenant/driver/shipments/:id/incident', requirePermission('driver.use'), (req, res, next) => {
+    try {
+      const x = driverOf(req); assertWritable(db, x.a.tenantId); const b = problemBody.parse(req.body); const s = own(x, String(req.params.id));
+      const inc = createRecord(x.ctx, x.def('incident'), { shipmentId: s.id, type: b.type, description: b.note, ...(b.amount !== undefined ? { amount: b.amount } : {}) }, { system: true });
+      makeHookCtx(x.ctx, db).patch(inc.id, { source: 'driver' }); res.status(201).json({ data: { code: inc.code } });
     } catch (e) { next(e); }
   });
   r.put('/tenant/driver/shipments/:id/proof', requirePermission('driver.use'), express.raw({ type: () => true, limit: PROOF_MAX }), (req, res, next) => {

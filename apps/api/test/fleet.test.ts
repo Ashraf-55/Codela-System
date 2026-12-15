@@ -245,3 +245,37 @@ describe('phase 8 step 4: smart dispatch', () => {
     const emp = await employeeAgent(ctx.app, f, 'alpha'); expect((await emp.agent.get('/api/v1/tenant/fleet/dispatch/suggest')).status).toBe(200); // staff dispatch
   });
 });
+
+describe('phase 8 step 5: incidents with deadlines and escalation', () => {
+  it('opens delay incidents by itself, gives each a department and a deadline, escalates past the deadline once, and closes only with a resolution', async () => {
+    const { runFleetIncidents } = await import('../src/fleet-incidents');
+    const f = await fleet(); const x = await seed(f); const settings = (b: object) => f.agent.patch('/api/v1/tenant/settings').set('x-csrf-token', f.csrf).send(b);
+    expect((await settings({ productSettings: { incidentLossHours: 2 } })).status).toBe(200);
+    const s = (await f.create('shipment', ship(x))).body.data; const later = new Date(Date.now() + 10 * 86_400_000); // 10 days on: past the 3-day standard date
+    const lost = (await f.create('incident', { shipmentId: s.id, type: 'lost', description: 'Parcel missing at hub' })).body.data;
+    expect(lost.data).toMatchObject({ department: 'operations', status: 'open', source: 'manual', escalated: false });
+    expect(Date.parse(lost.data.dueAt) - Date.parse(lost.createdAt)).toBeGreaterThan(2 * 3_600_000 - 5000); expect(Date.parse(lost.data.dueAt) - Date.parse(lost.createdAt)).toBeLessThan(2 * 3_600_000 + 5000);
+    expect((await f.create('incident', { shipmentId: s.id, type: 'lost' })).body.error.code).toBe('INCIDENT_OPEN'); // one open incident per shipment and type
+    expect((await f.create('incident', { shipmentId: s.id, type: 'cod_mismatch' })).body.data.data.department).toBe('finance');
+    const first = runFleetIncidents(ctx.db, later); expect(first.opened).toBe(1); expect(first.escalated).toBe(2); // the delay one is new (due later); lost and cod are past due
+    expect(runFleetIncidents(ctx.db, later)).toEqual({ opened: 0, escalated: 1 }); // the new delay incident's 24 h ran out too (10 days on)
+    expect(runFleetIncidents(ctx.db, later)).toEqual({ opened: 0, escalated: 0 }); // nothing repeats
+    const all = (await f.list('incident', `?shipmentId=${s.id}`)).body.data as { id: string; data: Record<string, unknown> }[];
+    const delay = all.find((i) => i.data.type === 'delay')!; expect(delay.data).toMatchObject({ source: 'auto', department: 'operations' });
+    expect(all.find((i) => i.id === lost.id)!.data.escalated).toBe(true);
+    const notes = (await f.agent.get('/api/v1/tenant/notifications')).body.data as { type: string }[]; expect(notes.some((n) => n.type === 'incident_escalated')).toBe(true); expect(notes.some((n) => n.type === 'incident')).toBe(true);
+    expect((await f.patch('incident', lost.id, { status: 'resolved' })).status).toBe(400); // needs the resolution
+    const done = (await f.patch('incident', lost.id, { status: 'resolved', resolution: 'Found in Cairo hub, re-routed' })).body.data.data; expect(done.resolutionMinutes).toBeGreaterThanOrEqual(0); expect(done.resolvedAt).toBeTruthy();
+    expect((await f.patch('incident', lost.id, { status: 'open' })).status).toBe(409); // closed for good
+    expect((await f.kpis()).openIncidents).toBe(2);
+  });
+  it('a driver reports a problem on their own shipment only, and it lands as an incident from the driver', async () => {
+    const f = await fleet(); const x = await seed(f); const s = (await f.create('shipment', ship(x))).body.data; await assign(f, s.id, x);
+    expect((await f.post('/api/v1/tenant/fleet/driver-accounts', { driverId: x.driver.id, email: 'karim@alpha.test', password: 'Driver-Pass-1234!' })).status).toBe(201);
+    const d = request.agent(ctx.app); const l = await d.post('/api/v1/auth/login').send({ email: 'karim@alpha.test', password: 'Driver-Pass-1234!' }); const csrf = l.body.data.csrfToken as string;
+    const r = await d.post(`/api/v1/tenant/driver/shipments/${s.id}/incident`).set('x-csrf-token', csrf).send({ type: 'damaged', note: 'Box crushed' }); expect(r.status).toBe(201);
+    const inc = (await f.list('incident', `?shipmentId=${s.id}`)).body.data[0].data; expect(inc).toMatchObject({ type: 'damaged', source: 'driver', driverId: x.driver.id, department: 'operations' });
+    const other = (await f.create('shipment', ship(x))).body.data;
+    expect((await d.post(`/api/v1/tenant/driver/shipments/${other.id}/incident`).set('x-csrf-token', csrf).send({ type: 'lost', note: 'not mine' })).status).toBe(404);
+  });
+});

@@ -263,6 +263,8 @@ export const MESSAGE_AR: Record<string, string> = {
   "A line must go between two different hubs": "يجب أن يكون خط النقل بين مركزين مختلفين",
   "Choose an active transport line": "اختر خط نقل مفعّل",
   "This line already has a trip on this day": "يوجد رحلة لهذا الخط في هذا اليوم بالفعل",
+  "This shipment already has an open incident of this type": "يوجد حادثة مفتوحة من نفس النوع لهذه الشحنة",
+  "Write how the incident was resolved": "اكتب طريقة حل الحادثة",
   "The shipment has not reached its delivery hub yet": "لم تصل الشحنة إلى مركز التسليم بعد",
   "No attempts left for this exam": "لا توجد محاولات متبقية لهذا الاختبار",
   "No customer record for this account": "لا يوجد سجل عميل لهذا الحساب",

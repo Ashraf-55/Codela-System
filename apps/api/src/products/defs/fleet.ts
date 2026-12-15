@@ -1,5 +1,6 @@
 import { applyBasisPoints } from '@codela/shared';
 import { latinDigits, type EntityDef, type HookCtx, type ProductDef } from '../framework';
+import { INCIDENT_SETTINGS, incident } from './fleet-incidents';
 import { DISPATCH_SETTINGS, currentPool, dispatchEnv, evaluate } from './fleet-dispatch';
 import { boardNextTrip, event, hubOf, lineTrip, planRoute, transportLine, type RouteRow } from './fleet-network';
 
@@ -201,10 +202,11 @@ const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payme
 
 export const fleet: ProductDef = {
   slug: 'fleet',
-  entities: [branch, customer, driver, fleetVehicle, shippingFeeRule, area, transportLine, lineTrip, shipment, trackingEvent, assignment, cashCollection, fleetExpense, invoice, payment, shippingRequest, inquiry],
+  entities: [branch, customer, driver, fleetVehicle, shippingFeeRule, area, transportLine, lineTrip, shipment, incident, trackingEvent, assignment, cashCollection, fleetExpense, invoice, payment, shippingRequest, inquiry],
   kpis: [
     { key: 'shipmentsToday', labelEn: 'Shipments today', labelAr: 'شحنات اليوم', entity: 'shipment', agg: 'count', period: 'today', dateField: 'createdDate' },
     { key: 'inTransit', labelEn: 'In transit', labelAr: 'قيد النقل', entity: 'shipment', agg: 'count', where: { status: ['picked_up', 'at_hub', 'out_for_delivery'] } },
+    { key: 'openIncidents', labelEn: 'Open incidents', labelAr: 'حوادث مفتوحة', entity: 'incident', agg: 'count', where: { status: ['open', 'in_progress'] } },
     { key: 'activeDrivers', labelEn: 'Active drivers', labelAr: 'سائقون نشطون', entity: 'driver', agg: 'count', where: { active: true } },
     { key: 'unsettledCash', labelEn: 'Unsettled cash', labelAr: 'نقدية غير مسوّاة', entity: 'cashCollection', agg: 'sum', field: 'amount', where: { status: 'collected' }, money: true },
   ],
@@ -214,6 +216,7 @@ export const fleet: ProductDef = {
     { key: 'deliveredByDriver', labelEn: 'Deliveries by driver', labelAr: 'التسليمات حسب السائق', entity: 'shipment', groupBy: 'driverId', agg: 'count', where: { status: 'delivered' } },
     { key: 'unsettledByDriver', labelEn: 'Unsettled cash by driver', labelAr: 'نقدية غير مسوّاة حسب السائق', entity: 'cashCollection', groupBy: 'driverId', agg: 'sum', field: 'amount', where: { status: 'collected' } },
     { key: 'shipmentsByArea', labelEn: 'Shipments by delivery area', labelAr: 'الشحنات حسب منطقة التوصيل', entity: 'shipment', groupBy: 'areaId', agg: 'count' },
+    { key: 'incidentsByType', labelEn: 'Incidents by type', labelAr: 'الحوادث حسب النوع', entity: 'incident', groupBy: 'type', agg: 'count' },
     { key: 'expensesByType', labelEn: 'Expenses by type', labelAr: 'المصروفات حسب النوع', entity: 'fleetExpense', groupBy: 'type', agg: 'sum', field: 'amount' },
   ],
   publicForms: [{ key: 'shippingRequest', entity: 'shippingRequest', fields: ['name', 'phone', 'pickupAddress', 'dropAddress', 'weightGrams', 'serviceType', 'description'] }, { key: 'inquiry', entity: 'inquiry', fields: ['name', 'phone', 'email', 'message'] }],
@@ -226,7 +229,7 @@ export const fleet: ProductDef = {
       return { code: s!.code, status: s!.data.status, serviceType: s!.data.serviceType, recipientCity: s!.data.recipientCity, createdDate: s!.data.createdDate, expectedDate: s!.data.expectedDate ?? null, deliveredAt: s!.data.deliveredAt ?? null, timeline };
     } },
   ],
-  settings: DISPATCH_SETTINGS,
+  settings: { ...DISPATCH_SETTINGS, ...INCIDENT_SETTINGS },
   employeeModules: { shipments: ['read', 'create', 'update'], fleetCustomers: ['read', 'create', 'update'], drivers: ['read'], fleetVehicles: ['read'], dispatch: ['read', 'create', 'update'], tracking: ['read'], collections: ['read'],
-    shippingRequests: ['read', 'update'], inquiries: ['read', 'update'], branches: ['read'], network: ['read'], lineTrips: ['read', 'create', 'update'], rates: ['read'], areas: ['read'], invoices: ['read'] },
+    shippingRequests: ['read', 'update'], inquiries: ['read', 'update'], branches: ['read'], network: ['read'], incidents: ['read', 'create', 'update'], lineTrips: ['read', 'create', 'update'], rates: ['read'], areas: ['read'], invoices: ['read'] },
 };

@@ -8,7 +8,8 @@ export const FIELD_LABELS: Record<string, Bi> = {
   hubId: ['مركز الفرز التابع له', 'Sorting hub'], dailyCapacity: ['السعة اليومية (شحنة)', 'Daily capacity (parcels)'], fromHubId: ['من مركز', 'From hub'], toHubId: ['إلى مركز', 'To hub'], departureTime: ['ميعاد المغادرة', 'Departure time'],
   costPerTrip: ['تكلفة الرحلة', 'Cost per trip'], lineId: ['خط النقل', 'Transport line'], delayMinutes: ['التأخير (دقيقة)', 'Delay (minutes)'], shipmentCount: ['عدد الشحنات', 'Shipments'], loadGrams: ['الحمولة (جرام)', 'Load (grams)'],
   departedAt: ['وقت المغادرة', 'Departed at'], destBranchId: ['فرع التسليم', 'Delivery branch'], currentHubId: ['المركز الحالي', 'Current hub'], nextLineId: ['الخط التالي', 'Next line'], tripId: ['رحلة النقل', 'Line trip'],
-  route: ['المسار', 'Route'], shiftStart: ['بداية الوردية', 'Shift starts'], shiftEnd: ['نهاية الوردية', 'Shift ends'], zones: ['مناطق التوصيل', 'Delivery zones'], costPerKm: ['التكلفة لكل كيلومتر', 'Cost per km'], eta: ['يوصل يوم', 'Arrives on'], etaTime: ['الساعة', 'At'],
+  route: ['المسار', 'Route'], shiftStart: ['بداية الوردية', 'Shift starts'], shiftEnd: ['نهاية الوردية', 'Shift ends'], zones: ['مناطق التوصيل', 'Delivery zones'], costPerKm: ['التكلفة لكل كيلومتر', 'Cost per km'],
+  resolution: ['طريقة الحل', 'Resolution'], escalated: ['اتصعّدت', 'Escalated'], escalatedAt: ['وقت التصعيد', 'Escalated at'], resolvedAt: ['وقت الحل', 'Resolved at'], resolutionMinutes: ['وقت الحل (دقيقة)', 'Time to resolve (min)'], eta: ['يوصل يوم', 'Arrives on'], etaTime: ['الساعة', 'At'],
   areaId: ['منطقة التوصيل', 'Delivery area'], requestId: ['طلب الشحن', 'Shipping request'], expectedDate: ['التسليم المتوقع', 'Expected delivery'], targetDays: ['الزمن المستهدف (أيام)', 'Target time (days)'],
   // generic
   name: ['الاسم', 'Name'], phone: ['الهاتف', 'Phone'], email: ['البريد الإلكتروني', 'Email'], address: ['العنوان', 'Address'], notes: ['ملاحظات', 'Notes'], note: ['ملاحظة', 'Note'],
@@ -234,6 +235,7 @@ export const FIELD_LABELS: Record<string, Bi> = {
 export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
   area: { branchId: ['فرع التسليم', 'Delivery branch'] },
   driver: { vehicleId: ['المركبة المعتادة', 'Usual vehicle'] },
+  incident: { dueAt: ['آخر موعد للحل', 'Solve by'], amount: ['مبلغ الفرق', 'Amount involved'], description: ['اللي حصل', 'What happened'] },
   assignment: { score: ['درجة الملاءمة', 'Fit score'], reason: ['سبب الاختيار', 'Why this driver'] },
   route: { hubId: ['المحطة', 'Stop'], lineId: ['يغادر على خط', 'Leaves on line'] },
   shipment: { deliveredAt: ['وقت التسليم', 'Delivered at'], createdDate: ['يوم التسجيل', 'Booked on'] },
@@ -246,6 +248,8 @@ export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
 
 export const ENUM_LABELS: Record<string, Bi> = {
   branch: ['فرع', 'Branch'], hub: ['مركز فرز', 'Sorting hub'], departed: ['غادرت', 'Departed'],
+  delay: ['تأخير', 'Delay'], cod_mismatch: ['فرق تحصيل', 'Cash difference'], complaint: ['شكوى', 'Complaint'], operations: ['العمليات', 'Operations'], finance: ['الحسابات', 'Finance'], customer_service: ['خدمة العملاء', 'Customer service'],
+  resolved: ['اتحلّت', 'Resolved'], auto: ['تلقائي', 'Automatic'], driver: ['من المندوب', 'From the driver'],
   once: ['مرة واحدة', 'One-off'], staff: ['موظف', 'Staff'], annual: ['سنوية', 'Annual'], sick: ['مرضية', 'Sick'], new_message: ['رسالة جديدة', 'New message'], yearly: ['سنويًا', 'Yearly'], signed: ['موقّع', 'Signed'], facebook: ['فيسبوك', 'Facebook'], instagram: ['إنستجرام', 'Instagram'], tiktok: ['تيك توك', 'TikTok'], youtube: ['يوتيوب', 'YouTube'], linkedin: ['لينكدإن', 'LinkedIn'], x: ['إكس (تويتر)', 'X (Twitter)'],
   snapchat: ['سناب شات', 'Snapchat'], google: ['جوجل', 'Google'], internal_review: ['مراجعة داخلية', 'Internal review'], client_review: ['بانتظار موافقة العميل', 'Waiting for the client'], post: ['منشور', 'Post'], carousel: ['ألبوم صور', 'Carousel'],
   reel: ['ريلز', 'Reel'], story: ['ستوري', 'Story'], article: ['مقال', 'Article'], awareness: ['الوعي بالعلامة', 'Awareness'], traffic: ['زيارات', 'Traffic'], engagement: ['تفاعل', 'Engagement'], leads: ['عملاء محتملون', 'Leads'], sales: ['مبيعات', 'Sales'],
