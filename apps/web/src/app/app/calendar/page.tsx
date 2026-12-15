@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { api, listAll } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
@@ -18,13 +19,44 @@ const CFG: Record<string, { staff: string; person: string; staffEntity: string; 
   medical: { staff: 'doctorId', person: 'patientId', staffEntity: 'doctor', personEntity: 'patient' },
 };
 const loadAll = () => listAll<Rec>('appointment', '', 20);
+/** Clinic: book the same patient with the same doctor every N days (a course of physiotherapy, follow-ups). The server books all of them or none, and names the date that clashes. */
+function Recurring({ patientId, onDone }: { patientId?: string; onDone: () => void }) {
+  const app = useApp(); const t = (ar: string, en: string) => (app.locale === 'ar' ? ar : en);
+  const [f, setF] = useState({ patientId: patientId ?? '', doctorId: '', appointmentTypeId: '', startDate: iso(addDays(new Date(), 1)), startTime: '10:00', everyDays: '7', count: '4', notes: '' });
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const dates = Array.from({ length: Math.min(52, Math.max(0, Number(f.count) || 0)) }, (_, i) => iso(addDays(parse(f.startDate), i * (Number(f.everyDays) || 7))));
+  async function save() {
+    setBusy(true); setMsg(null);
+    try { const r = await api<Rec[]>('/tenant/medical/appointments/recurring', { method: 'POST', body: { patientId: f.patientId, doctorId: f.doctorId, startDate: f.startDate, startTime: f.startTime, everyDays: Number(f.everyDays), count: Number(f.count), ...(f.appointmentTypeId ? { appointmentTypeId: f.appointmentTypeId } : {}), ...(f.notes.trim() ? { notes: f.notes.trim() } : {}) } });
+      setMsg({ ok: true, text: t(`تم حجز المواعيد (${r.data.length}).`, `${r.data.length} appointments booked.`) }); onDone(); }
+    catch (e) { setMsg({ ok: false, text: (e as Error).message }); } finally { setBusy(false); }
+  }
+  return <section className="card stack" aria-labelledby="rec-h"><h3 id="rec-h" style={{ margin: 0 }}>🔁 {t('مواعيد متكررة', 'Repeating appointments')}</h3>
+    <p className="small muted" style={{ margin: 0 }}>{t('يُحجز الكل أو لا شيء: لو أي موعد يتعارض مع موعد آخر أو إجازة أو خارج جدول الطبيب، يظهر تاريخه ولا يُحجز أي موعد.', 'All or nothing: if any date clashes with another booking, a leave or the doctor\'s hours, that date is named and nothing is booked.')}</p>
+    {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
+    <div className="grid g3">
+      <label className="stack small">{t('المريض', 'Patient')}<select value={f.patientId} onChange={set('patientId')}><option value="">{t('اختر', 'Select')}</option>{app.refOptions('patient').map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>
+      <label className="stack small">{t('الطبيب', 'Doctor')}<select value={f.doctorId} onChange={set('doctorId')}><option value="">{t('اختر', 'Select')}</option>{app.refOptions('doctor').map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>
+      <label className="stack small">{t('نوع الموعد', 'Appointment type')}<select value={f.appointmentTypeId} onChange={set('appointmentTypeId')}><option value="">—</option>{app.refOptions('appointmentType').map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>
+      <label className="stack small">{t('أول موعد', 'First date')}<input type="date" value={f.startDate} onChange={set('startDate')} /></label>
+      <label className="stack small">{t('الساعة', 'Time')}<input type="time" value={f.startTime} onChange={set('startTime')} /></label>
+      <div className="grid g2"><label className="stack small">{t('كل (يوم)', 'Every (days)')}<input type="number" min={1} max={90} value={f.everyDays} onChange={set('everyDays')} /></label><label className="stack small">{t('العدد', 'How many')}<input type="number" min={2} max={52} value={f.count} onChange={set('count')} /></label></div>
+    </div>
+    <label className="stack small">{t('ملاحظة', 'Note')}<input value={f.notes} onChange={set('notes')} maxLength={500} /></label>
+    {dates.length > 1 && <p className="small" style={{ margin: 0 }}><b>{t('المواعيد:', 'Dates:')}</b> <span className="mono">{dates.join(' · ')}</span></p>}
+    <div><button className="btn primary" disabled={busy || !f.patientId || !f.doctorId || dates.length < 2} onClick={save}>{busy ? t('جارٍ الحجز…', 'Booking…') : t(`احجز المواعيد (${dates.length})`, `Book ${dates.length} appointments`)}</button></div>
+  </section>;
+}
 /** Salon calendar: day / week / month over real bookings, filterable by staff and branch; every chip opens the booking. */
 export default function CalendarPage() {
   const app = useApp(); const { locale } = app; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const [view, setView] = useState<View>('week'); const [cursor, setCursor] = useState(() => parse(iso(new Date()))); const [staff, setStaff] = useState(''); const [hideDone, setHideDone] = useState(false); const [room, setRoom] = useState(''); const [msg, setMsg] = useState(''); const [over, setOver] = useState('');
   const res = useAsync(loadAll, []);
-  const cfg = CFG[app.me.tenant.productSlug];
-  useMemo(() => { if (cfg) app.ensureRefs([cfg.staffEntity, 'service', cfg.personEntity, ...(app.me.tenant.productSlug === 'booking' ? ['room'] : [])]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const cfg = CFG[app.me.tenant.productSlug]; const isClinic = app.me.tenant.productSlug === 'medical'; const sp = useSearchParams(); const [showRec, setShowRec] = useState(sp.get('recurring') === '1');
+  const leaves = useAsync(() => (isClinic && app.entity('doctorLeave') ? listAll<Rec>('doctorLeave', '', 5) : Promise.resolve([] as Rec[])), [isClinic]);
+  const offOn = (d: string) => (leaves.data ?? []).filter((l) => (!staff || l.data.doctorId === staff) && String(l.data.fromDate) <= d && d <= String(l.data.toDate));
+  useMemo(() => { if (cfg) app.ensureRefs([cfg.staffEntity, 'service', cfg.personEntity, ...(app.me.tenant.productSlug === 'booking' ? ['room'] : []), ...(app.me.tenant.productSlug === 'medical' ? ['appointmentType'] : [])]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!cfg) return <div className="alert error">404</div>;
   if (res.error) return <ErrorBox error={res.error} retry={res.reload} />; if (!res.data) return <Loading />;
   const isSalon = app.me.tenant.productSlug === 'booking';
@@ -41,7 +73,7 @@ export default function CalendarPage() {
     catch (e) { setMsg(`${t('تعذر نقل الحجز', 'Could not move the booking')}: ${(e as Error).message}`); }
   }
   const chip = (r: Rec) => (
-    <Link key={r.id} href={`/app/e/appointment/${r.id}`} className="small" draggable={canMove(r)} onDragStart={(e) => { e.dataTransfer.setData('text/plain', r.id); e.dataTransfer.effectAllowed = 'move'; }} title={enumLabel(r.data.status, locale)} style={{ display: 'block', borderInlineStart: `4px solid ${COLOR[r.data.status] ?? '#64748b'}`, padding: '3px 6px', background: 'var(--color-surface-2, rgba(100,116,139,.12))', borderRadius: 4, textDecoration: 'none', color: 'inherit', textDecorationLine: ['cancelled', 'no_show'].includes(r.data.status) ? 'line-through' : 'none' }}>
+    <Link key={r.id} href={`/app/e/appointment/${r.id}`} className="small" draggable={canMove(r)} onDragStart={(e) => { e.dataTransfer.setData('text/plain', r.id); e.dataTransfer.effectAllowed = 'move'; }} title={enumLabel(r.data.status, locale, app.entity('appointment')?.fields.status)} style={{ display: 'block', borderInlineStart: `4px solid ${COLOR[r.data.status] ?? '#64748b'}`, padding: '3px 6px', background: 'var(--color-surface-2, rgba(100,116,139,.12))', borderRadius: 4, textDecoration: 'none', color: 'inherit', textDecorationLine: ['cancelled', 'no_show'].includes(r.data.status) ? 'line-through' : 'none' }}>
       <b className="mono">{r.data.startTime}</b> {app.refTitle('service', r.data.serviceId)} <span className="muted">· {app.refTitle(cfg.personEntity, r.data[cfg.person])}{view !== 'month' ? ` · ${app.refTitle(cfg.staffEntity, r.data[cfg.staff])}` : ''}</span></Link>);
   return (
     <>
@@ -52,14 +84,18 @@ export default function CalendarPage() {
         {isSalon && <select value={room} onChange={(e) => setRoom(e.target.value)} aria-label={t('الغرفة', 'Room')} style={{ width: 'auto' }}><option value="">{t('كل الغرف', 'All rooms')}</option>{app.refOptions('room').map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>}
         <label className="row small"><input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} /> {t('إخفاء المنتهي والملغي', 'Hide finished / cancelled')}</label>
         {app.entity('appointment')?.canCreate && <Link className="btn sm primary" href="/app/e/appointment/new">{t('حجز جديد', 'New booking')}</Link>}
-        <span className="row small">{Object.keys(COLOR).map((s) => <span key={s} className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, background: COLOR[s], display: 'inline-block', borderRadius: 2 }} />{enumLabel(s, locale)}</span>)}</span></div>
+        {isClinic && app.can('appointments.create') && <button className={`btn sm${showRec ? ' primary' : ''}`} aria-expanded={showRec} onClick={() => setShowRec(!showRec)}>🔁 {t('مواعيد متكررة', 'Repeating')}</button>}
+        {isClinic && app.entity('doctorLeave')?.canCreate && <Link className="btn sm" href="/app/e/doctorLeave/new">🌴 {t('إجازة طبيب', 'Doctor leave')}</Link>}
+        <span className="row small">{Object.keys(COLOR).map((s) => <span key={s} className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, background: COLOR[s], display: 'inline-block', borderRadius: 2 }} />{enumLabel(s, locale, app.entity('appointment')?.fields.status)}</span>)}</span></div>
       {msg && <div className="alert error" role="alert">{msg}</div>}
+      {showRec && <Recurring patientId={sp.get('patientId') ?? undefined} onDone={res.reload} />}
       {app.entity('appointment')?.canUpdate && view !== 'day' && <p className="small muted" style={{ margin: 0 }}>{t('اسحب أي حجز إلى يوم آخر لتأجيله — يُعاد التحقق من التوافر تلقائيًا.', 'Drag a booking to another day to move it — availability is re-checked automatically.')}</p>}
       <div className="grid" style={{ gridTemplateColumns: view === 'day' ? '1fr' : 'repeat(7, minmax(0, 1fr))', gap: 6, overflowX: 'auto' }}>
         {view !== 'day' && days.slice(0, 7).map((d) => <b key={'h' + d.getTime()} className="small muted" style={{ textAlign: 'center' }}>{d.toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'UTC', weekday: 'short' })}</b>)}
         {days.map((d) => { const k = iso(d), list = byDate(k), out = view === 'month' && d.getUTCMonth() !== cursor.getUTCMonth(), isToday = k === iso(new Date());
           return (<div key={k} className="card stack" onDragOver={(e) => { e.preventDefault(); setOver(k); }} onDragLeave={() => setOver((o) => (o === k ? '' : o))} onDrop={(e) => { e.preventDefault(); void drop(e.dataTransfer.getData('text/plain'), k); }} style={{ padding: 8, gap: 4, background: over === k ? 'var(--color-surface-2, rgba(100,116,139,.18))' : undefined, minHeight: view === 'month' ? 96 : 160, opacity: out ? 0.45 : 1, outline: isToday ? '2px solid var(--color-primary)' : undefined }}>
             <button className="btn sm" style={{ alignSelf: 'start' }} onClick={() => { setCursor(d); setView('day'); }}>{d.getUTCDate()}</button>
+            {offOn(k).map((l) => <Link key={l.id} href={`/app/e/doctorLeave/${l.id}`} className="small badge warn" title={enumLabel(String(l.data.reason), locale)}>🌴 {app.refTitle('doctor', l.data.doctorId)}</Link>)}
             {list.slice(0, view === 'month' ? 3 : 50).map(chip)}{view === 'month' && list.length > 3 && <span className="small muted">+{list.length - 3}</span>}
             {view === 'day' && !list.length && <p className="muted small">{t('لا حجوزات في هذا اليوم.', 'No bookings on this day.')}</p>}</div>); })}
       </div>

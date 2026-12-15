@@ -135,7 +135,8 @@ describe('roles', () => {
     const sch = await acc.post('/schedule', { dealId: d.id, count: 1 }); expect(sch.status).toBe(201);
     expect((await acc.create('installmentPayment', { installmentId: sch.body.data[0].id, amount: 100 })).status).toBe(201);
     expect((await acc.create('saleDeal', { propertyId: s.prop.id, clientId: s.client.id, brokerId: s.broker.id, price: 5 })).status).toBe(403);
-    expect((await rep.create('lead', { name: 'New lead', phone: '01001234567' })).status).toBe(201);
+    const repBroker = (await a.create('broker', { name: 'Rep', email: `sales_rep@${a.tenantId.slice(0, 6)}.test` })).body.data; // the rep's own broker record (same e-mail): their leads point at it
+    const mine = await rep.create('lead', { name: 'New lead', phone: '01001234567' }); expect(mine.status).toBe(201); expect(mine.body.data.data.brokerId).toBe(repBroker.id);
     expect((await rep.list('installment')).status).toBe(403); expect((await rep.get('/collections')).status).toBe(403); expect((await rep.post('/schedule', { dealId: d.id, count: 1 })).status).toBe(403);
     expect((await rep.list('saleDeal')).status).toBe(403); expect((await rep.kpis()).receivables).toBeUndefined();
   });

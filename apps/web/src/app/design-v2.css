@@ -226,6 +226,9 @@ details.more-details { border: 1px dashed var(--border); border-radius: calc(var
 /* record pages: a picture field shows as a small photo */
 .thumb { width: 84px; height: 60px; object-fit: cover; border-radius: 8px; display: block; border: 1px solid var(--border, #e5e7eb); }
 .thumb-link { display: inline-block; }
+.thumb-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+.thumb-grid .thumb-link { display: flex; flex-direction: column; gap: 2px; align-items: center; }
+.thumb-grid .thumb { width: 120px; height: 90px; }
 /* Build site: services with their icon, cards that rise on hover */
 .svc-ico { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: var(--color-primary); }
 .lift { transition: transform .18s ease, box-shadow .18s ease; } .lift:hover { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(0,0,0,.08); }

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { api, uploadFile } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
 import { Loading, useAsync, type Rec } from '@/components/app/AppShell';
+import { LocationCascade } from '@/components/app/LocationCascade';
 import { MapPickerField } from '@/components/app/MapPickerField';
 import { MsgBox, useMed, useMsg } from '@/components/app/medical-ui';
 
@@ -52,7 +53,7 @@ export default function PropertyNew() {
         <div className="row" role="group" aria-label={t('الغرض', 'Purpose')}>{['sale', 'rent'].map((p) => <button key={p} className={`btn${f.purpose === p ? ' primary' : ''}`} aria-pressed={f.purpose === p} onClick={() => set('purpose', p)}>{lbl('purpose', p)}</button>)}</div>
         <div className="grid g2">{sel(t('نوع العقار', 'Property type'), f.typeId, (x) => set('typeId', x), types.data.map((x) => ({ v: x.id, l: x.data.name })), t('اختر…', 'Select…'))}
           <label className="stack small">{f.purpose === 'rent' ? t('الإيجار الشهري', 'Monthly rent') : t('السعر', 'Price')}<input type="number" min={0} step="0.01" value={f.price} onChange={(e) => set('price', e.target.value)} /></label>
-          {sel(t('المنطقة', 'Area'), f.locationId, (x) => set('locationId', x), locs.data.map((x) => ({ v: x.id, l: x.data.city ? `${x.data.name} — ${x.data.city}` : x.data.name })), t('اختر…', 'Select…'))}
+          <div style={{ gridColumn: '1 / -1' }}><LocationCascade locs={locs.data} value={f.locationId} onChange={(x) => set('locationId', x)} locale={app.locale} govField={app.entity('location')?.fields.governorate} required /></div>
           <label className="stack small">{t('الشارع / العنوان التفصيلي', 'Street / detailed address')}<input value={f.address} onChange={(e) => set('address', e.target.value)} /></label></div>
         <div className="stack small"><span>{t('حدّد الموقع على الخريطة (اختياري)', 'Pick the location on the map (optional)')}</span><MapPickerField lat={f.lat} lng={f.lng} onPick={(la, ln) => setF((s) => ({ ...s, lat: la.toFixed(6), lng: ln.toFixed(6) }))} />
           <span className="muted">{t('رابط الخريطة يتولّد تلقائيًا من هذه النقطة.', 'The map link is built automatically from this point.')}</span></div>

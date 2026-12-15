@@ -4,6 +4,12 @@
 export type Bi = readonly [ar: string, en: string];
 
 export const FIELD_LABELS: Record<string, Bi> = {
+  developerId: ['المطوّر', 'Developer'], buildingId: ['المبنى', 'Building'], phaseId: ['المرحلة', 'Phase'], inProject: ['وحدة في مشروع', 'Project unit'], takesLeads: ['يستلم عملاء جددًا', 'Takes new leads'],
+  website: ['الموقع الإلكتروني', 'Website'], logoUrl: ['الشعار', 'Logo'], about: ['نبذة', 'About'], floors: ['عدد الأدوار', 'Floors'],
+  listPrice: ['سعر القائمة', 'List price'], netPrice: ['السعر بعد الخصم', 'Net price'], downPayment: ['المقدم', 'Down payment'], installmentsCount: ['عدد الأقساط', 'Instalments'],
+  everyMonths: ['كل (شهر)', 'Every (months)'], firstDueDate: ['تاريخ أول دفعة', 'First due date'], installmentAmount: ['قيمة القسط', 'Instalment amount'],
+  paidTo: ['المدفوع له', 'Paid to'], maintenanceId: ['طلب الصيانة', 'Maintenance request'], commissionId: ['العمولة', 'Commission'],
+  target: ['المستهدف', 'Target'], dealsTarget: ['عدد الصفقات المستهدف', 'Deals target'],
   balances: ['الرصيد في كل مخزن', 'Balance per warehouse'], handoverDate: ['تاريخ التسليم للعميل', 'Handover date'], handoverNotes: ['ملاحظات التسليم', 'Handover notes'], costBreakdown: ['الميزانية مقابل الفعلي', 'Budget vs actual'],
   actual: ['الفعلي', 'Actual'], photos: ['صور التقدم', 'Progress photos'], visibleToClient: ['يظهر للعميل في بوابته', 'Shown to the client'], subcontractId: ['عقد مقاول الباطن', 'Subcontract'], scope: ['نطاق الأعمال', 'Scope of work'],
   ownership: ['الملكية', 'Ownership'], dailyCost: ['التكلفة اليومية', 'Daily cost'], equipmentId: ['المعدة', 'Equipment'], claimId: ['المستخلص', 'Progress claim'], icon: ['الأيقونة', 'Icon'],
@@ -241,6 +247,7 @@ export const FIELD_LABELS: Record<string, Bi> = {
 
 // Per-entity overrides for keys that mean different things in different places (plan 4.1 last bullet / 3.2: title vs address).
 export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
+  unitHold: { hours: ['مدة الحجز (ساعة)', 'Hold for (hours)'] },
   area: { branchId: ['فرع التسليم', 'Delivery branch'] },
   driver: { vehicleId: ['المركبة المعتادة', 'Usual vehicle'] },
   incident: { dueAt: ['آخر موعد للحل', 'Solve by'], amount: ['مبلغ الفرق', 'Amount involved'], description: ['اللي حصل', 'What happened'] },
@@ -257,13 +264,14 @@ export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
 };
 
 export const ENUM_LABELS: Record<string, Bi> = {
+  office_rent: ['إيجار المكتب', 'Office rent'], commission: ['عمولة', 'Commission'], legal: ['قانونية', 'Legal'],
   materials: ['مواد وخامات', 'Materials'], subcontractor: ['مقاول باطن', 'Subcontractor'], services: ['خدمات', 'Services'], owned: ['ملك الشركة', 'Owned'], on_site: ['في الموقع', 'On site'], quoted: ['أُرسل له عرض سعر', 'Quoted'],
   awaiting_payment: ['بانتظار الدفع', 'Awaiting payment'], deducted: ['خرج من المخزن', 'Taken out of stock'],
   branch: ['فرع', 'Branch'], hub: ['مركز فرز', 'Sorting hub'], departed: ['غادرت', 'Departed'],
   delay: ['تأخير', 'Delay'], cod_mismatch: ['فرق تحصيل', 'Cash difference'], complaint: ['شكوى', 'Complaint'], operations: ['العمليات', 'Operations'], finance: ['الحسابات', 'Finance'], customer_service: ['خدمة العملاء', 'Customer service'],
   matched: ['مطابق', 'Matched'], mismatch: ['فيه فرق', 'Difference'], settlement: ['خصم من تسوية', 'Settlement deduction'], reversed: ['اتعكست', 'Reversed'], fees: ['رسوم شحن', 'Shipping fees'],
   resolved: ['اتحلّت', 'Resolved'], auto: ['تلقائي', 'Automatic'], driver: ['من المندوب', 'From the driver'],
-  once: ['مرة واحدة', 'One-off'], staff: ['موظف', 'Staff'], annual: ['سنوية', 'Annual'], sick: ['مرضية', 'Sick'], new_message: ['رسالة جديدة', 'New message'], yearly: ['سنويًا', 'Yearly'], signed: ['موقّع', 'Signed'], facebook: ['فيسبوك', 'Facebook'], instagram: ['إنستجرام', 'Instagram'], tiktok: ['تيك توك', 'TikTok'], youtube: ['يوتيوب', 'YouTube'], linkedin: ['لينكدإن', 'LinkedIn'], x: ['إكس (تويتر)', 'X (Twitter)'],
+  once: ['مرة واحدة', 'One-off'], staff: ['موظف', 'Staff'], annual: ['سنوية', 'Annual'], sick: ['مرضية', 'Sick'], conference: ['مؤتمر', 'Conference'], holiday: ['عطلة رسمية', 'Public holiday'], new_message: ['رسالة جديدة', 'New message'], yearly: ['سنويًا', 'Yearly'], signed: ['موقّع', 'Signed'], facebook: ['فيسبوك', 'Facebook'], instagram: ['إنستجرام', 'Instagram'], tiktok: ['تيك توك', 'TikTok'], youtube: ['يوتيوب', 'YouTube'], linkedin: ['لينكدإن', 'LinkedIn'], x: ['إكس (تويتر)', 'X (Twitter)'],
   snapchat: ['سناب شات', 'Snapchat'], google: ['جوجل', 'Google'], internal_review: ['مراجعة داخلية', 'Internal review'], client_review: ['بانتظار موافقة العميل', 'Waiting for the client'], post: ['منشور', 'Post'], carousel: ['ألبوم صور', 'Carousel'],
   reel: ['ريلز', 'Reel'], story: ['ستوري', 'Story'], article: ['مقال', 'Article'], awareness: ['الوعي بالعلامة', 'Awareness'], traffic: ['زيارات', 'Traffic'], engagement: ['تفاعل', 'Engagement'], leads: ['عملاء محتملون', 'Leads'], sales: ['مبيعات', 'Sales'],
   running: ['جارية', 'Running'], paused: ['متوقفة مؤقتًا', 'Paused'], photo: ['تصوير فوتوغرافي', 'Photo'], both: ['صور وفيديو', 'Photo & video'],

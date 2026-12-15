@@ -2,7 +2,7 @@ import express, { Router } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync, createReadStream, existsSync } from 'node:fs';
 import path from 'node:path';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { files, auditLogs, records, type Db } from '@codela/db';
 import { HttpError, badRequest, forbidden, notFound } from './errors';
 import { assertWritable, getEntitlements } from './entitlements';
@@ -15,14 +15,16 @@ import { hasPermission } from '@codela/shared';
 import { productOf } from './products/routes';
 
 /** Which permission may upload each purpose (staff side). Reading a private file needs customers.read; logos need tenant.settings. */
+const RECORD_PURPOSES: string[] = ['document', 'medical'];
 const UPLOAD_PERMISSION: Record<Purpose, string> = { logo: 'tenant.settings', site: 'tenant.settings', avatar: 'customers.update', product: 'customers.update', document: 'customers.update', medical: 'customers.update', education: 'customers.update', video: 'customers.update' };
 const SAFE_KEY = /^[a-f0-9]{32}\.(png|jpg|gif|webp|pdf|docx|xlsx|pptx|txt|csv|mp4|webm)$/;
 
 /** Attachments inherit the access rules of the record they belong to (e.g. a front-desk user who cannot read medical records cannot read their attachments). */
-const entityAllows = (db: Db, perms: string[], tenantId: string, entityType: string | null, action: 'read' | 'update'): boolean => {
+const entityAllows = (db: Db, perms: string[], tenantId: string, entityType: string | null, action: 'read' | 'update' | 'attach'): boolean => {
   if (!entityType) return true;
   const def = productOf(db, tenantId).entities.find((e) => e.key === entityType); if (!def) return false;
-  return hasPermission(perms, `${def.module}.${action}`);
+  // attaching to a history-only record (a tooth entry, never edited) needs the right to add such records; anything else needs the right to edit it
+  return hasPermission(perms, `${def.module}.${action === 'attach' ? (def.noUpdate ? 'create' : 'update') : action}`);
 };
 
 export const storedBytes = (db: Db, tenantId: string) => (db.get(sql`select coalesce(sum(size),0) as n from files where tenant_id = ${tenantId}`) as { n: number }).n;
@@ -91,7 +93,8 @@ export function filesRouters(db: Db, opts: { uploadDir: string }) {
     try {
       const a = req.auth!; const purpose = String(req.query.purpose ?? '');
       if (!(PURPOSES as readonly string[]).includes(purpose)) throw badRequest('Unknown upload purpose');
-      if (!hasPermission(a.permissions, UPLOAD_PERMISSION[purpose as Purpose])) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
+      const onRecord = typeof req.query.entityType === 'string' && RECORD_PURPOSES.includes(purpose); // a file kept on a record is allowed by that record's own permission (a dentist adds an X-ray to a tooth)
+      if (!onRecord && !hasPermission(a.permissions, UPLOAD_PERMISSION[purpose as Purpose])) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
       if (purpose === 'video') throw badRequest('Videos are uploaded through /tenant/files/video');
       assertWritable(db, a.tenantId);
       const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
@@ -99,7 +102,7 @@ export function filesRouters(db: Db, opts: { uploadDir: string }) {
       const v = validateUpload(purpose, buf, name); if (!v.ok) throw new HttpError(v.status, v.code, v.message);
       const entityType = typeof req.query.entityType === 'string' ? req.query.entityType : null; const entityId = typeof req.query.entityId === 'string' ? req.query.entityId : null;
       if ((entityType === null) !== (entityId === null)) throw badRequest('entityType and entityId go together');
-      if (entityType && !entityAllows(db, a.permissions, a.tenantId, entityType, 'update')) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
+      if (entityType && !entityAllows(db, a.permissions, a.tenantId, entityType, 'attach')) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
       if (entityId !== null && !db.select({ id: records.id }).from(records).where(and(eq(records.id, entityId), eq(records.entityType, entityType!), eq(records.tenantId, a.tenantId))).get()) throw notFound('Record not found'); // never attach to another tenant's record
       const limitMb = getEntitlements(db, a.tenantId).limits.storageMb;
       if (typeof limitMb === 'number' && storedBytes(db, a.tenantId) + buf.length > limitMb * 1024 * 1024) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', `Storage limit reached (${limitMb} MB). Delete files, upgrade your plan or add storage.`);
@@ -118,8 +121,8 @@ export function filesRouters(db: Db, opts: { uploadDir: string }) {
   // a login with no dashboard access at all (a driver, a teacher) has no file surface
   const staffOnly = (req: express.Request, _res: express.Response, next: express.NextFunction) => next(req.auth!.permissions.some((p) => p === '*' || p.endsWith('.read') || p.endsWith('.*')) ? undefined : forbidden());
   authed.get('/tenant/files', staffOnly, (req, res) => {
-    const purpose = typeof req.query.purpose === 'string' ? req.query.purpose : null; const entityId = typeof req.query.entityId === 'string' ? req.query.entityId : null;
-    const where = and(eq(files.tenantId, req.auth!.tenantId), sql`${files.purpose} not in ('receipt', 'proof')`, purpose ? eq(files.purpose, purpose) : undefined, entityId ? eq(files.entityId, entityId) : undefined);
+    const purpose = typeof req.query.purpose === 'string' ? req.query.purpose : null; const entityIds = typeof req.query.entityId === 'string' ? req.query.entityId.split(',').filter(Boolean).slice(0, 50) : []; // one record, or the entries of one history (a tooth)
+    const where = and(eq(files.tenantId, req.auth!.tenantId), sql`${files.purpose} not in ('receipt', 'proof')`, purpose ? eq(files.purpose, purpose) : undefined, entityIds.length ? inArray(files.entityId, entityIds) : undefined);
     const rows = db.select().from(files).where(where).orderBy(desc(files.createdAt)).limit(200).all();
     const a = req.auth!; const ok = new Map<string, boolean>(); const can = (t: string | null) => { const k = t ?? ''; if (!ok.has(k)) ok.set(k, entityAllows(db, a.permissions, a.tenantId, t, 'read')); return ok.get(k)!; };
     res.json({ data: rows.filter((f) => can(f.entityType)).map(view), meta: { usedBytes: storedBytes(db, req.auth!.tenantId) } });

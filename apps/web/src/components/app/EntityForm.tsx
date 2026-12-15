@@ -1,4 +1,5 @@
 'use client';
+import { LocationRefField } from './LocationCascade';
 import { IconPicker } from '@/components/site2/IconPicker';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { fromMinor, toMinor } from '@codela/shared';
@@ -72,6 +73,7 @@ export function EntityForm({ def, record, prefill, onSaved }: { def: EntityMeta;
   const control = (k: string, f: FieldMeta, v: Raw, on: (v: Raw) => void, id: string) => {
     if (f.type === 'bool') return <input id={id} type="checkbox" checked={!!v} onChange={(e) => on(e.target.checked)} />;
     if (f.type === 'enum') return <select id={id} value={v ?? ''} onChange={(e) => on(e.target.value)}><option value="">{t('select')}</option>{f.values!.map((o) => <option key={o} value={o}>{enumLabel(o, locale, f)}</option>)}</select>;
+    if (f.type === 'ref' && f.entity === 'location' && app.entity('location')?.fields.governorate) return <LocationRefField value={String(v ?? '')} onChange={(x) => on(x)} locale={locale} govField={app.entity('location')?.fields.governorate} idPrefix={id} />;
     if (f.type === 'ref') return <select id={id} value={v ?? ''} onChange={(e) => on(e.target.value)}><option value="">{t('select')}</option>{app.refOptions(f.entity!).map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>;
     if (f.type === 'text') return <textarea id={id} value={v ?? ''} onChange={(e) => on(e.target.value)} />;
     if (k === 'icon' && f.type === 'string') return <IconPicker value={String(v ?? '') || undefined} onChange={(key) => on(key)} locale={locale === 'ar' ? 'ar' : 'en'} label={fieldLabel(k, locale, f)} />;

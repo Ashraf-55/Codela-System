@@ -6,6 +6,7 @@ import { startOutboxWorker } from './outbox';
 import { installCrashHandlers } from './monitoring';
 import { startAddOnScheduler } from './addon-lifecycle';
 import { ensurePerfIndexes } from './perf';
+import { startHoldSweeper } from './realestate';
 
 loadEnv();
 installCrashHandlers();
@@ -19,6 +20,7 @@ setInterval(() => db.$client.pragma('optimize'), 6 * 3600 * 1000).unref(); // re
 const providers = providersFromEnv();
 startOutboxWorker(db, providers);
 startAddOnScheduler(db);     // monthly add-on renewals / expiry (hourly, idempotent)
+startHoldSweeper(db);        // real estate: unit holds whose time is up go back on sale (every 5 minutes)
 // E2E / load-test only: raise the per-IP auth + public-form limiters (ignored in production, so the real protection can never be loosened there)
 const relax = process.env.NODE_ENV !== 'production' && process.env.E2E_RELAX_RATE_LIMITS === '1' ? { authRateLimitMax: 10_000, publicFormRateLimitMax: 10_000, globalRateLimitMax: 100_000 } : {};
 createApp({ db, providers, ...relax }).listen(port, () => console.log(`[api] listening on :${port} (db: ${file})`));

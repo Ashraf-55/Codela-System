@@ -10,7 +10,7 @@ import { enqueue } from './outbox';
 import { portalLoginAttempt } from './login-gate';
 import { assertWritable } from './entitlements';
 import { productOf } from './products/routes';
-import { listRecords } from './products/store';
+import { getRecord, listRecords } from './products/store';
 import { TEMPLATES } from './templates';
 import { avatarFile, removeAvatar, saveAvatar } from './avatars';
 import { learningPortalRoutes } from './portal-learning';
@@ -23,7 +23,7 @@ import { absPath, send } from './uploads';
 export const PORTAL_COOKIE = 'cust_sid', PORTAL_CSRF = 'cust_csrf';
 
 /** What an end customer / student may see about THEIR OWN records. Whitelists only: internal notes and staff-only fields are never returned. */
-export const PORTAL_MAP: Record<string, { person: string; children: { entity: string; ref: string; fields: string[]; /** result fields stay hidden until the record reaches one of these statuses (a draft report is never shown) */ hideUnless?: { field: string; values: string[]; fields: string[] }; /** only rows whose field holds one of these values (drafts and internal notes never reach the client) */ show?: { field: string; values: unknown[] } }[] }> = {
+export const PORTAL_MAP: Record<string, { person: string; children: { entity: string; ref: string; fields: string[]; /** result fields stay hidden until the record reaches one of these statuses (a draft report is never shown) */ hideUnless?: { field: string; values: string[]; fields: string[] }; /** only rows whose field holds one of these values (drafts and internal notes never reach the client) */ show?: { field: string; values: unknown[] }; /** links shown by name: `<field>Title` is added (the unit's title instead of its id) */ names?: string[] }[] }> = {
   medical: { person: 'patient', children: [{ entity: 'appointment', ref: 'patientId', fields: ['doctorId', 'serviceId', 'date', 'startTime', 'durationMin', 'status'] },
     { entity: 'labRequest', ref: 'patientId', fields: ['test', 'status', 'results', 'resultText', 'resultedAt'], hideUnless: { field: 'status', values: ['resulted'], fields: ['results', 'resultText', 'resultedAt'] } },
     { entity: 'imagingRequest', ref: 'patientId', fields: ['modality', 'bodyPart', 'status', 'scheduledAt', 'reportText', 'reportedAt'], hideUnless: { field: 'status', values: ['reported'], fields: ['reportText', 'reportedAt'] } }] },
@@ -38,18 +38,25 @@ export const PORTAL_MAP: Record<string, { person: string; children: { entity: st
     { entity: 'progressClaim', ref: 'clientId', fields: ['projectId', 'no', 'periodTo', 'cumulativeValue', 'grossAmount', 'retentionAmount', 'deductions', 'netAmount', 'status', 'paidAt'], show: { field: 'status', values: ['submitted', 'approved', 'paid'] } },
     { entity: 'siteReport', ref: 'clientId', fields: ['projectId', 'date', 'notes', 'progressPct', 'photos'], show: { field: 'visibleToClient', values: [true] } } ] },
   business: { person: 'customer', children: [] }, // projects, approvals, contracts and messages come from /portal/business (portal-business.ts)
+  // Estate (plan 7.5): the client's units and deals, the quotes sent to them, rentals, and maintenance; the instalments are in the payments card
+  realestate: { person: 'client', children: [
+    { entity: 'saleDeal', ref: 'clientId', fields: ['propertyId', 'price', 'status', 'completedAt'], show: { field: 'status', values: ['reserved', 'contracted', 'completed'] }, names: ['propertyId'] },
+    { entity: 'priceQuote', ref: 'clientId', fields: ['propertyId', 'netPrice', 'downPayment', 'installmentsCount', 'everyMonths', 'installmentAmount', 'validUntil', 'status'], show: { field: 'status', values: ['sent', 'accepted'] }, names: ['propertyId'] },
+    { entity: 'rentalContract', ref: 'clientId', fields: ['propertyId', 'monthlyRent', 'startDate', 'endDate', 'status'], names: ['propertyId'] },
+    { entity: 'maintenanceRequest', ref: 'clientId', fields: ['propertyId', 'title', 'priority', 'status', 'reportedOn', 'completedAt'], names: ['propertyId'] } ] },
 };
 
 /** Templates a customer may see in their notification list (no verification / reset links, no business-internal notices). */
 const CUSTOMER_TEMPLATES = ['booking_created', 'appointment_confirmed', 'appointment_reminder', 'order_update', 'status_update', 'payment_confirmation'] as const;
 /** Where the money fields live per product, for the customer's payment history. `paid` omitted => paid in full only when status === 'paid'. */
-const PAYMENT_MAP: Record<string, { entity: string; ref: string; total: string; paid?: string; status: string; skip?: { field: string; values: string[] } }> = {
+const PAYMENT_MAP: Record<string, { entity: string; ref: string; total: string; paid?: string; status: string; skip?: { field: string; values: string[] }; /** shown as the row's date and listed by it (oldest first), e.g. an instalment's due date; default: when it was made */ date?: string }> = {
   medical: { entity: 'invoice', ref: 'patientId', total: 'total', paid: 'paidAmount', status: 'status', skip: { field: 'status', values: ['draft', 'cancelled'] } },
   booking: { entity: 'appointment', ref: 'customerId', total: 'price', paid: 'paidAmount', status: 'status', skip: { field: 'status', values: ['cancelled'] } },
   ecommerce: { entity: 'order', ref: 'customerId', total: 'total', status: 'paymentStatus', skip: { field: 'status', values: ['cancelled'] } },
   learning: { entity: 'enrollment', ref: 'studentId', total: 'price', paid: 'paidAmount', status: 'paymentStatus' },
   construction: { entity: 'invoice', ref: 'clientId', total: 'total', paid: 'paidAmount', status: 'status', skip: { field: 'status', values: ['draft', 'cancelled'] } },
   business: { entity: 'invoice', ref: 'customerId', total: 'total', paid: 'paidAmount', status: 'status', skip: { field: 'status', values: ['draft', 'cancelled'] } },
+  realestate: { entity: 'installment', ref: 'clientId', total: 'amount', paid: 'paidAmount', status: 'status', skip: { field: 'status', values: ['cancelled'] }, date: 'dueDate' },
 };
 
 const strongPw = password;
@@ -178,12 +185,13 @@ export function portalRouter(db: Db, o: PortalOpts) {
       const personDef = product.entities.find((e) => e.key === map.person)!;
       const person = listRecords(db, tenantId, personDef, { forced: { email: a.email }, page: 1, pageSize: 1, params: {} }).rows[0];
       if (!person) return void res.json({ data: { person: null, items: {}, supported: true, product: product.slug } });
-      const items: Record<string, unknown[]> = {};
+      const items: Record<string, unknown[]> = {}; const titles = new Map<string, string | null>();
+      const titleOf = (id: unknown) => { const k = String(id ?? ''); if (!k) return null; if (!titles.has(k)) { const x = getRecord(db, tenantId, k); const d = x && product.entities.find((e) => e.key === x.entityType); titles.set(k, x && d ? String(d.titleField === '$code' ? x.code : x.data[d.titleField] ?? x.code ?? '') : null); } return titles.get(k)!; };
       for (const c of map.children) {
         const def = product.entities.find((e) => e.key === c.entity)!;
         items[c.entity] = listRecords(db, tenantId, def, { forced: { [c.ref]: person.id }, page: 1, pageSize: 100, params: {}, sort: 'createdAt', dir: 'desc' }).rows
           .filter((row) => !c.show || c.show.values.includes(row.data[c.show.field] ?? null))
-          .map((row) => ({ id: row.id, code: row.code, createdAt: row.createdAt, ...Object.fromEntries(c.fields.filter((f) => f in row.data && !(c.hideUnless?.fields.includes(f) && !c.hideUnless.values.includes(String(row.data[c.hideUnless.field])))).map((f) => [f, row.data[f]])) }));
+          .map((row) => ({ id: row.id, code: row.code, createdAt: row.createdAt, ...Object.fromEntries((c.names ?? []).map((f) => [`${f.replace(/Id$/, '')}Title`, titleOf(row.data[f])])), ...Object.fromEntries(c.fields.filter((f) => f in row.data && !(c.hideUnless?.fields.includes(f) && !c.hideUnless.values.includes(String(row.data[c.hideUnless.field])))).map((f) => [f, row.data[f]])) }));
       }
       // the customer's own payment requests (InstaPay / Vodafone Cash): matched by the phone on their record; internal fields stay hidden
       const prDef = product.entities.find((e) => e.key === 'paymentRequest'); const phone = String(person.data.phone ?? '');
@@ -238,11 +246,11 @@ export function portalRouter(db: Db, o: PortalOpts) {
       const person = listRecords(db, tenantId, personDef, { forced: { email: a.email }, page: 1, pageSize: 1, params: {} }).rows[0];
       if (!person) return void res.json({ data: { supported: true, currency, rows: [] } });
       const def = product.entities.find((e) => e.key === pay.entity)!;
-      const rows = listRecords(db, tenantId, def, { forced: { [pay.ref]: person.id }, page: 1, pageSize: 100, params: {} }).rows
+      const rows = listRecords(db, tenantId, def, { forced: { [pay.ref]: person.id }, page: 1, pageSize: 100, params: {}, ...(pay.date ? { sort: pay.date, dir: 'asc' as const } : {}) }).rows
         .filter((row) => !pay.skip || !pay.skip.values.includes(String(row.data[pay.skip.field] ?? '')))
         .map((row) => { const total = Number(row.data[pay.total] ?? 0); const status = String(row.data[pay.status] ?? '');
           const paid = pay.paid ? Number(row.data[pay.paid] ?? 0) : status === 'paid' ? total : 0;
-          return { id: row.id, code: row.code, kind: pay.entity, date: row.createdAt, total, paid, balance: Math.max(0, total - paid), status }; });
+          return { id: row.id, code: row.code, kind: pay.entity, date: pay.date ? String(row.data[pay.date] ?? row.createdAt) : row.createdAt, total, paid, balance: Math.max(0, total - paid), status }; });
       res.json({ data: { supported: true, currency, rows } });
     } catch (e) { next(e); }
   });

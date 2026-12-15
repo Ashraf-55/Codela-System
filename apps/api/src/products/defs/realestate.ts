@@ -2,30 +2,43 @@ import { applyBasisPoints } from '@codela/shared';
 import { notifyTenant } from '../../notify';
 import { validateData, type EntityDef, type HookCtx, type ProductDef, type RecordRow } from '../framework';
 import { AMENITIES, REALESTATE_EXT_ENTITIES } from './realestate-ext';
+import { REALESTATE_MORE_ENTITIES, buyable, holdFor, releaseExpiredHolds } from './realestate-more';
+import { GOV_LABELS, GOV_VALUES } from '../../geo';
 
 const nameOnly = (key: string, module: string, en: string, ar: string, extra: EntityDef['fields'] = {}, pub = true): EntityDef => ({
   key, module, labelEn: en, labelAr: ar, titleField: 'name', searchFields: ['name'], fields: { name: { type: 'string', required: true, unique: true }, ...extra },
   ...(pub ? { public: { fields: ['name', ...Object.keys(extra)] } } : {}) });
 
 const propertyType = nameOnly('propertyType', 'propertyTypes', 'Property type', 'نوع العقار');
-const location = nameOnly('location', 'locations', 'Location', 'منطقة', { city: { type: 'string' } });
+// governorate -> city -> area: the area is the record (its name); the screens and the website pick a governorate, then a city, then the area
+const location: EntityDef = { ...nameOnly('location', 'locations', 'Location', 'منطقة', { governorate: { type: 'enum', values: GOV_VALUES, valueLabels: GOV_LABELS, essential: true }, city: { type: 'string', max: 80, essential: true } }),
+  filterable: ['governorate', 'city'], defaultSort: { field: 'name', dir: 'asc' } };
 const project: EntityDef = { key: 'project', module: 'projects', labelEn: 'Project', labelAr: 'مشروع', titleField: 'name', searchFields: ['name', 'developer'], filterable: ['locationId', 'status'],
-  fields: { name: { type: 'string', required: true, unique: true }, locationId: { type: 'ref', entity: 'location' }, developer: { type: 'string' }, description: { type: 'text' },
+  fields: { name: { type: 'string', required: true, unique: true }, locationId: { type: 'ref', entity: 'location' }, developerId: { type: 'ref', entity: 'developer' }, developer: { type: 'string', hidden: true }, description: { type: 'text' },
     status: { type: 'enum', values: ['planning', 'under_construction', 'ready', 'delivered'], default: 'planning' }, deliveryDate: { type: 'date' } },
-  public: { fields: ['name', 'locationId', 'developer', 'description', 'status', 'deliveryDate'], filterable: ['locationId', 'status'] } };
+  public: { fields: ['name', 'locationId', 'developerId', 'developer', 'description', 'status', 'deliveryDate'], filterable: ['locationId', 'status', 'developerId'] } };
 
-const AVAIL = ['available', 'inactive'];
+const AVAIL = ['available', 'inactive']; // the owner switches these; reserved / sold / rented come from deals and contracts, held from a timed hold
 const property: EntityDef = { key: 'property', module: 'properties', labelEn: 'Property', labelAr: 'عقار', titleField: 'title', subtitleField: '$code', autoCode: 'PR-', searchFields: ['title', 'description'],
-  filterable: ['purpose', 'status', 'typeId', 'locationId', 'projectId', 'brokerId', 'price', 'area', 'bedrooms', 'bathrooms', 'featured'],
-  fields: { title: { type: 'string', max: 160 }, purpose: { type: 'enum', values: ['sale', 'rent'], required: true }, typeId: { type: 'ref', entity: 'propertyType', required: true },
-    locationId: { type: 'ref', entity: 'location', required: true }, projectId: { type: 'ref', entity: 'project' }, brokerId: { type: 'ref', entity: 'broker' },
+  filterable: ['purpose', 'status', 'typeId', 'locationId', 'projectId', 'buildingId', 'phaseId', 'brokerId', 'price', 'area', 'bedrooms', 'bathrooms', 'featured', 'inProject'],
+  // one inventory: a resale flat and a unit in a developer's project are the same record (a unit has its project, building and unit number)
+  fields: { title: { type: 'string', max: 160 }, purpose: { type: 'enum', values: ['sale', 'rent'], required: true }, typeId: { type: 'ref', entity: 'propertyType', essential: true },
+    locationId: { type: 'ref', entity: 'location', essential: true }, projectId: { type: 'ref', entity: 'project', essential: true }, buildingId: { type: 'ref', entity: 'building' }, phaseId: { type: 'ref', entity: 'projectPhase' }, unitNumber: { type: 'string', max: 40 },
+    brokerId: { type: 'ref', entity: 'broker' }, inProject: { type: 'bool', readonly: true, hidden: true },
     price: { type: 'money', required: true }, area: { type: 'int', min: 0 }, bedrooms: { type: 'int', min: 0, max: 50 }, bathrooms: { type: 'int', min: 0, max: 50 }, floor: { type: 'int', min: -5, max: 200 }, finishing: { type: 'enum', values: ['core_shell', 'semi_finished', 'finished', 'super_lux'] },
     description: { type: 'text' }, features: { type: 'text' }, featured: { type: 'bool', default: false },
     amenities: { type: 'lines', max: 20, fields: { item: { type: 'enum', values: AMENITIES, required: true } } },
     address: { type: 'string' }, lat: { type: 'string', max: 20 }, lng: { type: 'string', max: 20 }, mapUrl: { type: 'url' }, mapEmbedUrl: { type: 'url' }, videoUrl: { type: 'url' },
     images: { type: 'lines', max: 40, fields: { url: { type: 'url', required: true }, caption: { type: 'string' } } },
-    status: { type: 'enum', values: ['available', 'reserved', 'sold', 'rented', 'inactive'], default: 'available' } },
+    status: { type: 'enum', values: ['available', 'held', 'reserved', 'sold', 'rented', 'inactive'], default: 'available', valueLabels: { held: ['محجوز مؤقتًا', 'On hold'] } } },
   beforeSave: (ctx, { action, data, existing }) => {
+    // a unit takes its area from its project, and its phase from its building; the building and phase must belong to the project
+    const proj = data.projectId ? ctx.get(String(data.projectId)) : undefined; if (data.projectId && proj?.entityType !== 'project') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown project');
+    if (!data.locationId && proj?.data.locationId) data = { ...data, locationId: proj.data.locationId };
+    if (data.buildingId) { const b = ctx.get(String(data.buildingId)); if (!proj || b?.data.projectId !== proj.id) ctx.fail(400, 'VALIDATION_ERROR', 'This building belongs to another project'); if (!data.phaseId && b?.data.phaseId) data = { ...data, phaseId: b.data.phaseId }; }
+    if (data.phaseId && ctx.get(String(data.phaseId))?.data.projectId !== proj?.id) ctx.fail(400, 'VALIDATION_ERROR', 'This phase belongs to another project');
+    if (!data.locationId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the area (or a project that has one)');
+    if (!data.typeId && !proj) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the property type');
     // coordinates are optional decimal degrees ("30.0444"); both or neither, inside the valid range
     const lat = String(data.lat ?? '').trim(), lng = String(data.lng ?? '').trim();
     if (lat || lng) {
@@ -35,10 +48,10 @@ const property: EntityDef = { key: 'property', module: 'properties', labelEn: 'P
       if (!ok(lng, 180)) ctx.fail(400, 'VALIDATION_ERROR', 'Longitude must be between -180 and 180');
     }
     // the advert title is built from type + area + place when left empty (the owner can still type their own); the map links come from the one map point
-    const out: Record<string, unknown> = { ...data };
+    const out: Record<string, unknown> = { ...data, inProject: !!proj };
     if (!String(data.title ?? '').trim()) {
-      const ty = ctx.get(String(data.typeId)), lo = ctx.get(String(data.locationId));
-      out.title = [ty?.data.name, data.area ? `${data.area} m²` : '', lo?.data.name].filter(Boolean).join(' ').slice(0, 160) || 'Property';
+      const ty = data.typeId ? ctx.get(String(data.typeId)) : undefined, lo = ctx.get(String(data.locationId));
+      out.title = (proj && data.unitNumber ? `${proj.data.name} — ${data.unitNumber}` : [ty?.data.name, data.area ? `${data.area} m²` : '', lo?.data.name].filter(Boolean).join(' ')).slice(0, 160) || 'Property';
     }
     if (lat && lng) { out.mapUrl = `https://www.google.com/maps?q=${lat},${lng}`; out.mapEmbedUrl = `https://maps.google.com/maps?q=${lat},${lng}&z=15&output=embed`; }
     const items = ((data.amenities as { item: string }[] | undefined) ?? []).map((a) => a.item);
@@ -48,25 +61,35 @@ const property: EntityDef = { key: 'property', module: 'properties', labelEn: 'P
     if (existing && st !== existing.data.status && !(AVAIL.includes(st) && AVAIL.includes(String(existing.data.status)))) ctx.fail(409, 'IMMUTABLE', 'Availability is managed by sales and rental contracts');
     return out;
   },
-  public: { fields: ['title', 'purpose', 'typeId', 'locationId', 'projectId', 'price', 'area', 'bedrooms', 'bathrooms', 'floor', 'finishing', 'description', 'features', 'amenities', 'images', 'featured', 'address', 'lat', 'lng', 'mapUrl', 'mapEmbedUrl', 'videoUrl'],
-    filter: { status: 'available' }, filterable: ['purpose', 'typeId', 'locationId', 'projectId', 'price', 'area', 'bedrooms', 'bathrooms', 'featured'] } };
+  public: { fields: ['title', 'purpose', 'typeId', 'locationId', 'projectId', 'buildingId', 'phaseId', 'unitNumber', 'price', 'area', 'bedrooms', 'bathrooms', 'floor', 'finishing', 'description', 'features', 'amenities', 'images', 'featured', 'address', 'lat', 'lng', 'mapUrl', 'mapEmbedUrl', 'videoUrl'],
+    filter: { status: 'available' }, filterable: ['purpose', 'typeId', 'locationId', 'projectId', 'buildingId', 'phaseId', 'price', 'area', 'bedrooms', 'bathrooms', 'featured'] } };
 
-const unit: EntityDef = { key: 'unit', module: 'units', labelEn: 'Unit', labelAr: 'وحدة', titleField: 'unitNumber', subtitleField: '$code', autoCode: 'UN-', searchFields: ['unitNumber'], filterable: ['projectId', 'status', 'bedrooms', 'price'],
+// Units are properties now (migration 0028 moved them, same ids). The definition stays so older links and exports keep working; new ones are not made here.
+const unit: EntityDef = { key: 'unit', module: 'units', labelEn: 'Unit', labelAr: 'وحدة', titleField: 'unitNumber', subtitleField: '$code', autoCode: 'UN-', noCreate: true, searchFields: ['unitNumber'], filterable: ['projectId', 'status', 'bedrooms', 'price'],
   fields: { projectId: { type: 'ref', entity: 'project', required: true }, unitNumber: { type: 'string', required: true }, floor: { type: 'int', min: -5, max: 200 }, area: { type: 'int', min: 0 },
     bedrooms: { type: 'int', min: 0, max: 50 }, bathrooms: { type: 'int', min: 0, max: 50 }, price: { type: 'money' }, status: { type: 'enum', values: ['available', 'reserved', 'sold'], default: 'available' } },
   beforeSave: (ctx, { action, data, existing }) => { if ((action === 'create' && data.status !== 'available') || (existing && data.status !== existing.data.status && existing.data.status !== 'available' && data.status !== 'available')) ctx.fail(409, 'IMMUTABLE', 'Unit availability is managed by sales'); },
   public: { fields: ['projectId', 'unitNumber', 'floor', 'area', 'bedrooms', 'bathrooms', 'price'], filter: { status: 'available' }, filterable: ['projectId', 'bedrooms', 'price', 'area'] } };
 
 const broker: EntityDef = { key: 'broker', module: 'brokers', labelEn: 'Broker', labelAr: 'وسيط', titleField: 'name', searchFields: ['name', 'phone', 'email'], filterable: ['active'],
-  fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, commissionBp: { type: 'int', min: 0, max: 10000, default: 250 }, active: { type: 'bool', default: true } },
+  fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, commissionBp: { type: 'int', min: 0, max: 10000, default: 250 }, active: { type: 'bool', default: true }, takesLeads: { type: 'bool', default: false } },
   public: { fields: ['name', 'phone', 'email'], filter: { active: true } } };
 const client: EntityDef = { key: 'client', module: 'clients', labelEn: 'Client', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CL-', searchFields: ['name', 'phone', 'email'], filterable: ['type'],
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, type: { type: 'enum', values: ['buyer', 'tenant', 'investor', 'seller', 'landlord'], default: 'buyer' }, notes: { type: 'text' },
     // what the client is looking for (customer requirements)
     wantsPurpose: { type: 'enum', values: ['sale', 'rent'] }, preferredLocationId: { type: 'ref', entity: 'location' }, preferredTypeId: { type: 'ref', entity: 'propertyType' },
     budgetMin: { type: 'money' }, budgetMax: { type: 'money' }, minBedrooms: { type: 'int', min: 0, max: 50 }, requirements: { type: 'text' } } };
+const OPEN_LEAD = ['new', 'contacted', 'viewing', 'negotiation'];
+/** A new lead with nobody on it goes to the active broker who takes leads and has the fewest open ones (ties: the one who had a lead longest ago). */
+function nextBroker(ctx: HookCtx): string | undefined {
+  const brokers = ctx.find('broker', { active: true }).filter((b) => b.data.takesLeads === true); if (!brokers.length) return undefined;
+  const load = brokers.map((b) => { const ls = ctx.find('lead', { brokerId: b.id }); return { id: b.id, open: ls.filter((l) => OPEN_LEAD.includes(String(l.data.stage))).length, last: ls.reduce((m, l) => (l.createdAt > m ? l.createdAt : m), '') }; });
+  load.sort((a, b) => a.open - b.open || a.last.localeCompare(b.last) || a.id.localeCompare(b.id)); return load[0].id;
+}
+const OWN = { roles: ['sales_rep', 'broker'], field: 'brokerId', from: 'broker' }; // a salesperson works their own leads, viewings and follow-ups (their broker record has their login e-mail)
 const lead: EntityDef = { key: 'lead', module: 'leads', labelEn: 'Lead', labelAr: 'عميل محتمل', titleField: 'name', subtitleField: '$code', autoCode: 'LD-', searchFields: ['name', 'phone', 'email'], filterable: ['stage', 'brokerId', 'source'],
-  immutableWhen: { field: 'stage', values: ['won', 'lost'] },
+  immutableWhen: { field: 'stage', values: ['won', 'lost'] }, ownRows: OWN,
+  beforeSave: (ctx, { action, data }) => { if (action === 'create' && !data.brokerId) { const b = nextBroker(ctx); if (b) return { ...data, brokerId: b }; } },
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, source: { type: 'enum', values: ['website', 'referral', 'walk_in', 'call', 'social', 'other'], default: 'other' },
     propertyId: { type: 'ref', entity: 'property' }, brokerId: { type: 'ref', entity: 'broker' }, stage: { type: 'enum', values: ['new', 'contacted', 'viewing', 'negotiation', 'won', 'lost'], default: 'new' }, budget: { type: 'money' }, notes: { type: 'text' } } };
 const inquiry: EntityDef = { key: 'inquiry', module: 'inquiries', labelEn: 'Inquiry', labelAr: 'استفسار', titleField: 'name', searchFields: ['name', 'phone', 'email', 'message'], filterable: ['status', 'propertyId'],
@@ -74,15 +97,15 @@ const inquiry: EntityDef = { key: 'inquiry', module: 'inquiries', labelEn: 'Inqu
 
 const VIEW_NEXT: Record<string, string[]> = { requested: ['scheduled', 'cancelled'], scheduled: ['done', 'no_show', 'cancelled'] };
 const viewing: EntityDef = { key: 'viewing', module: 'viewings', labelEn: 'Viewing', labelAr: 'معاينة', titleField: '$code', subtitleField: 'status', autoCode: 'VW-', searchFields: ['visitorName', 'visitorPhone'],
-  filterable: ['status', 'propertyId', 'unitId', 'brokerId', 'leadId', 'date'], immutableWhen: { field: 'status', values: ['done', 'cancelled', 'no_show'] },
+  filterable: ['status', 'propertyId', 'unitId', 'brokerId', 'leadId', 'date'], immutableWhen: { field: 'status', values: ['done', 'cancelled', 'no_show'] }, ownRows: OWN,
   fields: { propertyId: { type: 'ref', entity: 'property' }, unitId: { type: 'ref', entity: 'unit' }, leadId: { type: 'ref', entity: 'lead', required: true }, clientId: { type: 'ref', entity: 'client' }, brokerId: { type: 'ref', entity: 'broker' },
     date: { type: 'date', required: true }, startTime: { type: 'time' }, visitorName: { type: 'string' }, visitorPhone: { type: 'phone' }, notes: { type: 'text' },
     status: { type: 'enum', values: ['requested', 'scheduled', 'done', 'no_show', 'cancelled'], default: 'requested' } },
   beforeSave: (ctx, { action, data, existing }) => {
     if (action === 'create') {
       if (!!data.propertyId === !!data.unitId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of propertyId or unitId');
-      const t = ctx.get(String(data.propertyId ?? data.unitId))!;
-      if (t.data.status !== 'available') ctx.fail(409, 'NOT_AVAILABLE', 'This property/unit is not available for viewing');
+      const t = ctx.get(String(data.propertyId ?? data.unitId))!; if (t.entityType === 'property') releaseExpiredHolds(ctx, t.id);
+      if (!['available', 'held'].includes(String(ctx.get(t.id)!.data.status))) ctx.fail(409, 'NOT_AVAILABLE', 'This property/unit is not available for viewing');
       if (!['requested', 'scheduled'].includes(String(data.status ?? 'requested'))) ctx.fail(409, 'INVALID_TRANSITION', 'New viewings are requested or scheduled');
     } else {
       const prev = String(existing!.data.status), next = String(data.status);
@@ -100,8 +123,10 @@ const viewing: EntityDef = { key: 'viewing', module: 'viewings', labelEn: 'Viewi
     const lead = ctx.get(String(record.data.leadId)); if (lead && ['new', 'contacted'].includes(String(lead.data.stage))) ctx.patch(lead.id, { stage: 'viewing' });
   } };
 
-const followUp: EntityDef = { key: 'followUp', module: 'followUps', labelEn: 'Follow-up', labelAr: 'متابعة', titleField: 'type', subtitleField: 'nextActionDate', searchFields: ['note'], filterable: ['leadId', 'type'], noDelete: true,
-  fields: { leadId: { type: 'ref', entity: 'lead', required: true }, type: { type: 'enum', values: ['call', 'whatsapp', 'meeting', 'email', 'note'], required: true }, note: { type: 'text', required: true }, nextActionDate: { type: 'date' } } };
+const followUp: EntityDef = { key: 'followUp', module: 'followUps', labelEn: 'Follow-up', labelAr: 'متابعة', titleField: 'type', subtitleField: 'nextActionDate', searchFields: ['note'], filterable: ['leadId', 'type', 'brokerId'], noDelete: true, ownRows: OWN,
+  fields: { leadId: { type: 'ref', entity: 'lead', required: true }, type: { type: 'enum', values: ['call', 'whatsapp', 'meeting', 'email', 'note'], required: true }, note: { type: 'text', required: true }, nextActionDate: { type: 'date' },
+    brokerId: { type: 'ref', entity: 'broker', readonly: true, hidden: true } },
+  beforeSave: (ctx, { data }) => ({ ...data, brokerId: ctx.get(String(data.leadId))?.data.brokerId ?? data.brokerId }) }; // the follow-up belongs to whoever works the lead
 
 function target(ctx: HookCtx, d: Record<string, unknown>): RecordRow {
   const id = String(d.propertyId ?? d.unitId);
@@ -116,8 +141,8 @@ const saleDeal: EntityDef = { key: 'saleDeal', module: 'sales', labelEn: 'Sale d
     if (action === 'create') {
       if (!!data.propertyId === !!data.unitId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of propertyId or unitId');
       const t = target(ctx, data);
-      const ok = t.data.status === 'available' && (t.entityType === 'unit' || t.data.purpose === 'sale');
-      if (!ok) ctx.fail(409, 'NOT_AVAILABLE', 'This property/unit is not available for sale');
+      if (t.entityType === 'property') buyable(ctx, t.id, data.clientId); // available, or held for this same client
+      else if (t.data.status !== 'available') ctx.fail(409, 'NOT_AVAILABLE', 'This property/unit is not available for sale');
       return { ...data, status: 'reserved' };
     }
     const prev = String(existing!.data.status), next = String(data.status);
@@ -126,7 +151,7 @@ const saleDeal: EntityDef = { key: 'saleDeal', module: 'sales', labelEn: 'Sale d
   },
   afterSave: (ctx, { action, record, previous }) => {
     const t = target(ctx, record.data);
-    if (action === 'create') return void ctx.patch(t.id, { status: 'reserved' });
+    if (action === 'create') { const h = t.entityType === 'property' ? holdFor(ctx, t.id, record.data.clientId) : undefined; if (h) ctx.patch(h.id, { status: 'converted' }); return void ctx.patch(t.id, { status: 'reserved' }); }
     if (record.data.status === previous!.data.status) return;
     if (record.data.status === 'cancelled') ctx.patch(t.id, { status: 'available' });
     if (record.data.status === 'completed') {
@@ -159,7 +184,10 @@ const commission: EntityDef = { key: 'commission', module: 'commissions', labelE
   filterable: ['status', 'brokerId'], immutableWhen: { field: 'status', values: ['paid'] },
   fields: { dealId: { type: 'ref', entity: 'saleDeal', readonly: true }, brokerId: { type: 'ref', entity: 'broker', readonly: true }, amount: { type: 'money', readonly: true },
     status: { type: 'enum', values: ['pending', 'paid'], default: 'pending' }, paidAt: { type: 'datetime', readonly: true } },
-  beforeSave: (ctx, { data, existing }) => { if (data.status === 'paid' && existing!.data.status !== 'paid') return { ...data, paidAt: ctx.now.toISOString() }; } };
+  beforeSave: (ctx, { data, existing }) => { if (data.status === 'paid' && existing!.data.status !== 'paid') return { ...data, paidAt: ctx.now.toISOString() }; },
+  afterSave: (ctx, { record, previous }) => { // paying the broker is an office expense, written once
+    if (record.data.status === 'paid' && previous?.data.status !== 'paid' && !ctx.find('expense', { commissionId: record.id }).length) ctx.createFull('expense', { category: 'commission', amount: record.data.amount, commissionId: record.id, paidTo: ctx.get(String(record.data.brokerId))?.data.name, note: record.code });
+  } };
 
 const document: EntityDef = { key: 'document', module: 'documents', labelEn: 'Document', labelAr: 'مستند', titleField: 'title', searchFields: ['title'], filterable: ['type', 'dealId', 'clientId', 'propertyId'],
   fields: { title: { type: 'string', required: true }, type: { type: 'enum', values: ['contract', 'id', 'deed', 'other'], default: 'other' }, url: { type: 'url', required: true },
@@ -167,17 +195,17 @@ const document: EntityDef = { key: 'document', module: 'documents', labelEn: 'Do
 
 export const realestate: ProductDef = {
   slug: 'realestate',
-  entities: [propertyType, location, project, property, unit, broker, client, lead, followUp, inquiry, viewing, saleDeal, rentalContract, commission, document, ...REALESTATE_EXT_ENTITIES],
+  entities: [propertyType, location, project, property, unit, broker, client, lead, followUp, inquiry, viewing, saleDeal, rentalContract, commission, document, ...REALESTATE_EXT_ENTITIES, ...REALESTATE_MORE_ENTITIES],
   roles: {
-    sales_manager: { labelEn: 'Sales manager', labelAr: 'مدير مبيعات', modules: { properties: ['read', 'create', 'update'], units: ['read', 'create', 'update'], projects: ['read'], clients: ['read', 'create', 'update'], leads: ['read', 'create', 'update'], followUps: ['read', 'create'], inquiries: ['read', 'update'], viewings: ['read', 'create', 'update'], sales: ['read', 'create', 'update'], rentals: ['read', 'create', 'update'], commissions: ['read'], brokers: ['read', 'create', 'update'], documents: ['read', 'create'], installments: ['read'], reports: ['read'] } },
-    sales_rep: { labelEn: 'Sales representative', labelAr: 'مندوب مبيعات', modules: { properties: ['read'], units: ['read'], projects: ['read'], clients: ['read', 'create', 'update'], leads: ['read', 'create', 'update'], followUps: ['read', 'create'], inquiries: ['read', 'update'], viewings: ['read', 'create', 'update'], brokers: ['read'] } },
-    accountant: { labelEn: 'Accountant', labelAr: 'محاسب', modules: { installments: ['read', 'create', 'update'], sales: ['read'], rentals: ['read'], clients: ['read'], commissions: ['read', 'update'], properties: ['read'], units: ['read'], documents: ['read'], reports: ['read'] } },
+    sales_manager: { labelEn: 'Sales manager', labelAr: 'مدير مبيعات', modules: { properties: ['read', 'create', 'update'], units: ['read', 'create', 'update'], projects: ['read'], clients: ['read', 'create', 'update'], leads: ['read', 'create', 'update'], followUps: ['read', 'create'], inquiries: ['read', 'update'], viewings: ['read', 'create', 'update'], sales: ['read', 'create', 'update'], rentals: ['read', 'create', 'update'], commissions: ['read'], brokers: ['read', 'create', 'update'], documents: ['read', 'create'], installments: ['read'], reports: ['read'], holds: ['read', 'create', 'update'], quotes: ['read', 'create', 'update', 'approve'], expenses: ['read'] } },
+    sales_rep: { labelEn: 'Sales representative', labelAr: 'مندوب مبيعات', modules: { properties: ['read'], units: ['read'], projects: ['read'], clients: ['read', 'create', 'update'], leads: ['read', 'create', 'update'], followUps: ['read', 'create'], inquiries: ['read', 'update'], viewings: ['read', 'create', 'update'], brokers: ['read'], holds: ['read', 'create', 'update'], quotes: ['read', 'create', 'update'] } },
+    accountant: { labelEn: 'Accountant', labelAr: 'محاسب', modules: { installments: ['read', 'create', 'update'], sales: ['read'], rentals: ['read'], clients: ['read'], commissions: ['read', 'update'], properties: ['read'], units: ['read'], documents: ['read'], reports: ['read'], expenses: ['read', 'create'], quotes: ['read'] } },
     project_manager: { labelEn: 'Project manager', labelAr: 'مدير مشروع', modules: { projects: ['read', 'create', 'update'], units: ['read', 'create', 'update'], properties: ['read'], maintenance: ['read', 'create', 'update'], documents: ['read', 'create'], clients: ['read'] } },
-    broker: { labelEn: 'Broker', labelAr: 'وسيط', modules: { properties: ['read'], units: ['read'], projects: ['read'], leads: ['read', 'create', 'update'], followUps: ['read', 'create'], viewings: ['read', 'create'] } },
+    broker: { labelEn: 'Broker', labelAr: 'وسيط', modules: { properties: ['read'], units: ['read'], projects: ['read'], leads: ['read', 'create', 'update'], followUps: ['read', 'create'], viewings: ['read', 'create'], quotes: ['read', 'create'] } },
   },
   kpis: [
     { key: 'propertiesAvailable', labelEn: 'Available properties', labelAr: 'عقارات متاحة', entity: 'property', agg: 'count', where: { status: 'available' } },
-    { key: 'unitsAvailable', labelEn: 'Available units', labelAr: 'وحدات متاحة', entity: 'unit', agg: 'count', where: { status: 'available' } },
+    { key: 'unitsAvailable', labelEn: 'Available project units', labelAr: 'وحدات مشروعات متاحة', entity: 'property', agg: 'count', where: { status: 'available', inProject: true } },
     { key: 'leadsOpen', labelEn: 'Open leads', labelAr: 'عملاء محتملون', entity: 'lead', agg: 'count', where: { stage: ['new', 'contacted', 'viewing', 'negotiation'] } },
     { key: 'salesValueMonth', labelEn: 'Sales this month', labelAr: 'مبيعات الشهر', entity: 'saleDeal', agg: 'sum', field: 'price', where: { status: 'completed' }, period: 'month', dateField: 'completedAt', money: true },
     { key: 'rentalsActive', labelEn: 'Active rentals', labelAr: 'إيجارات سارية', entity: 'rentalContract', agg: 'count', where: { status: 'active' } },
@@ -216,5 +244,5 @@ export const realestate: ProductDef = {
     } },
   ],
   employeeModules: { properties: ['read', 'create', 'update'], units: ['read', 'create', 'update'], projects: ['read'], propertyTypes: ['read'], locations: ['read'], brokers: ['read'], clients: ['read', 'create', 'update'],
-    leads: ['read', 'create', 'update'], followUps: ['read', 'create', 'update'], viewings: ['read', 'create', 'update'], inquiries: ['read', 'update'], sales: ['read', 'create', 'update'], rentals: ['read', 'create', 'update'], documents: ['read', 'create'] },
+    leads: ['read', 'create', 'update'], followUps: ['read', 'create', 'update'], viewings: ['read', 'create', 'update'], inquiries: ['read', 'update'], sales: ['read', 'create', 'update'], rentals: ['read', 'create', 'update'], documents: ['read', 'create'], holds: ['read', 'create', 'update'], quotes: ['read', 'create', 'update'] },
 };

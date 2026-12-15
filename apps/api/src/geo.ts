@@ -10,3 +10,8 @@ export const GOVERNORATES: readonly (readonly [ar: string, en: string])[] = [
 export function formatAddress(a: { governorate?: string | null; city?: string | null; area?: string | null; street?: string | null; landmark?: string | null }): string {
   return [a.street, a.landmark && `بالقرب من ${a.landmark}`, a.area, a.city, a.governorate].filter((x) => !!x && String(x).trim()).join('، ');
 }
+
+/** The governorates as list values (a stable key each, e.g. "kafr_el_sheikh") with their Arabic and English names, for fields that choose one. */
+export const GOV_KEY = (en: string) => en.toLowerCase().replace(/[^a-z]+/g, '_');
+export const GOV_VALUES: string[] = GOVERNORATES.map(([, en]) => GOV_KEY(en));
+export const GOV_LABELS: Record<string, readonly [string, string]> = Object.fromEntries(GOVERNORATES.map(([ar, en]) => [GOV_KEY(en), [ar, en] as const]));

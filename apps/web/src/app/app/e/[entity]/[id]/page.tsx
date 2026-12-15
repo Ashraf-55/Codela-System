@@ -11,6 +11,7 @@ import { EmployeeRecord } from '@/components/app/EmployeeRecord';
 import { RouteStrip, type RouteRow } from '@/components/app/RouteStrip';
 import { ConvertRequest } from '@/components/app/ConvertRequest';
 import { Settlement } from '@/components/app/Settlement';
+import { InvoicePay } from '@/components/app/InvoicePay';
 import { Steps, orderSteps } from '@/components/Steps';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
@@ -40,6 +41,7 @@ export default function RecordPage() {
   const locked = !!def.lockedWhen && def.lockedWhen.values.includes(String(rec.data[def.lockedWhen.field]));
   const inRoute = entity === 'shipment' && Array.isArray(rec.data.route) && (rec.data.route as unknown[]).length > 0; // the route strip already shows the hub, next line and delivery branch
   const refShown = new Set(Object.entries(def.fields).filter(([k, f]) => f.type === 'ref' && rec.data[k]).map(([k, f]) => app.refTitle(f.entity, rec.data[k]))); // a text copy of a linked record's name (a city filled from its area) is not shown twice
+  const payPanel = entity === 'invoice' && !!app.entity('payment')?.fields.invoiceId && app.can('payments.read'); // the pay panel shows the total, what is paid and what is left
   const priced = Object.entries(def.fields).find(([k, f]) => f.type === 'lines' && f.readonly && Array.isArray(rec.data[k]) && (rec.data[k] as unknown[]).length)?.[0];
   return (
     <>
@@ -55,16 +57,28 @@ export default function RecordPage() {
       {editing ? <div className="card"><EntityForm def={def} record={rec} onSaved={() => { setEditing(false); setMsg({ ok: true, text: t('saved') }); res.reload(); }} /></div> : (
         <div className="card"><dl className="dl">
           {rec.code && <><dt>{t('code')}</dt><dd className="mono">{rec.code}</dd></>}
-          {Object.entries(def.fields).filter(([k, f]) => !f.hidden || (!!rec.data[k] && !rec.data[`${k}Id`])).filter(([k, f]) => !(f.type === 'string' && typeof rec.data[k] === 'string' && refShown.has(rec.data[k] as string))).filter(([k]) => !(inRoute && ROUTE_SHOWS.includes(k)) && !(entity === 'merchantSettlement' && SETTLEMENT_SHOWS.includes(k)) && !(entity === 'order' && app.me.tenant.productSlug === 'ecommerce' && (STORE_ORDER_HIDES.includes(k) || (k === 'reservedUntil' && !rec.data[k])))).filter(([k, f]) => !(priced && f.type === 'lines' && k !== priced)).map(([k, f]) => /* an older field still shows while its replacement is empty */ <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd>{entity === 'shipment' && k === 'route' ? <RouteStrip rows={(rec.data.route as RouteRow[] | undefined) ?? []} currentHubId={rec.data.currentHubId as string | undefined} destBranchId={rec.data.destBranchId as string | undefined} moving={rec.data.status === 'in_transit'} /> : <Cell field={f} value={rec.data[k]} name={k} />}</dd></div>)}
+          {Object.entries(def.fields).filter(([k, f]) => !f.hidden || (!!rec.data[k] && !rec.data[`${k}Id`])).filter(([k, f]) => !(f.type === 'string' && typeof rec.data[k] === 'string' && refShown.has(rec.data[k] as string))).filter(([k]) => !(inRoute && ROUTE_SHOWS.includes(k)) && !(entity === 'merchantSettlement' && SETTLEMENT_SHOWS.includes(k)) && !(k === stateKey && def.canUpdate && !def.noUpdate) && !(payPanel && ['total', 'paidAmount'].includes(k)) && !(entity === 'order' && app.me.tenant.productSlug === 'ecommerce' && (STORE_ORDER_HIDES.includes(k) || (k === 'reservedUntil' && !rec.data[k])))).filter(([k, f]) => !(priced && f.type === 'lines' && k !== priced)).map(([k, f]) => /* an older field still shows while its replacement is empty */ <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd>{entity === 'shipment' && k === 'route' ? <RouteStrip rows={(rec.data.route as RouteRow[] | undefined) ?? []} currentHubId={rec.data.currentHubId as string | undefined} destBranchId={rec.data.destBranchId as string | undefined} moving={rec.data.status === 'in_transit'} /> : <Cell field={f} value={rec.data[k]} name={k} />}</dd></div>)}
           <dt>{t('createdAt')}</dt><dd className="mono">{new Date(rec.createdAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</dd></dl>
           {readOnlyKeys.length > 0 && <p className="muted small">{locale === 'ar' ? 'الحقول المحسوبة تُدار بواسطة النظام.' : 'Computed fields are managed by the system.'}</p>}</div>)}
+      {entity === 'patient' && app.me.tenant.productSlug === 'medical' && !editing && <div className="card flat row between"><span>{locale === 'ar' ? 'الزيارات والملاحظات والروشتات والفواتير والمستندات والأسنان في ملف واحد.' : 'Visits, notes, prescriptions, invoices, documents and dental in one file.'}</span><Link className="btn primary" href={`/app/patient/${id}`}>📋 {locale === 'ar' ? 'ملف المريض' : 'Patient file'}</Link></div>}
+      {payPanel && !editing && <InvoicePay invoice={rec} onChanged={res.reload} />}
       {app.me.tenant.productSlug === 'business' && entity === 'employee' && !editing && <EmployeeRecord id={String(id)} />}
       {entity === 'shippingRequest' && rec.data.status === 'new' && app.entity('shipment')?.canCreate && !editing && <ConvertRequest id={String(id)} />}
       {entity === 'project' && app.me.tenant.productSlug === 'construction' && !editing && <div className="card flat row between"><span>{locale === 'ar' ? 'الإنجاز والميزانية والعقد والمستخلصات ومقاولو الباطن وصور الموقع في شاشة واحدة.' : 'Progress, budget, contract, claims, subcontractors and site photos on one screen.'}</span><Link className="btn primary" href={`/app/projects?id=${id}`}>🏗️ {locale === 'ar' ? 'لوحة المشروع' : 'Project cockpit'}</Link></div>}
+      {entity === 'property' && rec.data.status === 'held' && app.can('holds.read') && !editing && <HoldNote propertyId={String(id)} />}
       {entity === 'quoteRequest' && !rec.data.quotationId && ['new', 'contacted'].includes(String(rec.data.status)) && app.entity('quotation')?.canCreate && !editing && <ConvertRequest id={String(id)} to="quotation" />}
       {related.length > 0 && <div className="card flat"><h3>{locale === 'ar' ? 'سجلات مرتبطة' : 'Related'}</h3><div className="row">{related.map((o) => { const k = Object.entries(o.fields).find(([, f]) => f.type === 'ref' && f.entity === entity)![0]; return (
         <span key={o.key} className="row" style={{ gap: 6 }}>{o.filterable.includes(k) && <Link className="btn sm" href={`/app/e/${o.key}?${k}=${id}`}>{app.label(o)}</Link>}{o.canCreate && !o.noCreate && <Link className="btn sm primary" href={`/app/e/${o.key}/new?${k}=${id}`}>+ {app.label(o)}</Link>}</span>); })}</div></div>}
       <Attachments entity={entity} id={id} />
     </>
   );
+}
+
+/** Estate: on a held unit, who holds it and until when (the hold ends by itself at that time). */
+function HoldNote({ propertyId }: { propertyId: string }) {
+  const app = useApp(); const t = (ar: string, en: string) => (app.locale === 'ar' ? ar : en);
+  const res = useAsync(() => api<Rec[]>(`/tenant/p/unitHold?propertyId=${propertyId}&status=active&pageSize=1`).then((r) => r.data[0] ?? null), [propertyId]);
+  useEffect(() => { app.ensureRefs(['client']); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const h = res.data; if (!h) return null;
+  return <div className="alert info row between" role="status" data-testid="hold-note"><span>🔒 {t('محجوز مؤقتًا للعميل ', 'Held for ')}<b>{app.refTitle('client', h.data.clientId)}</b> {t('حتى ', 'until ')}<b className="mono">{String(h.data.expiresAt).slice(0, 16).replace('T', ' ')}</b></span><Link className="btn sm" href={`/app/e/unitHold/${h.id}`}>{h.code ?? t('الحجز', 'Hold')}</Link></div>;
 }

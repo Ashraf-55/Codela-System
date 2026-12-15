@@ -62,6 +62,10 @@ export const maintenanceRequest: EntityDef = { key: 'maintenanceRequest', module
     if (!MT_NEXT[String(existing!.data.status)]?.includes(st)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change maintenance request from ${existing!.data.status} to ${st}`);
     if (['assigned', 'in_progress', 'done'].includes(st) && !String(data.technician ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Assign a technician first');
     if (st === 'done') return { ...data, completedAt: ctx.now.toISOString() };
+  },
+  afterSave: (ctx, { record, previous }) => { // the repair's cost is an office expense, written once when the work is done
+    if (record.data.status === 'done' && previous?.data.status !== 'done' && Number(record.data.cost) > 0 && !ctx.find('expense', { maintenanceId: record.id }).length)
+      ctx.createFull('expense', { category: 'maintenance', amount: record.data.cost, maintenanceId: record.id, propertyId: record.data.propertyId, paidTo: record.data.technician, note: record.code });
   } };
 
 export const REALESTATE_EXT_ENTITIES: EntityDef[] = [installment, installmentPayment, maintenanceRequest];

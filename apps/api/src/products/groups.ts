@@ -36,7 +36,7 @@ const BY_KEY: Record<string, GroupKey> = {
   invoice: 'finance', payment: 'finance', paymentRequest: 'finance', refund: 'finance', returnRequest: 'finance', paymentAccount: 'finance', paymentMethod: 'finance', expense: 'finance', budgetLine: 'finance', ledgerEntry: 'finance',
   fleetExpense: 'finance', cashCollection: 'finance', cashHandover: 'finance', merchantSettlement: 'finance', supplierPayment: 'finance', orderPayment: 'finance',
   // team & staff
-  doctor: 'people', doctorSchedule: 'people', technician: 'people', instructor: 'people', staff: 'people', schedule: 'people', worker: 'people', driver: 'people', employee: 'people', teamMember: 'people', broker: 'people',
+  doctor: 'people', doctorSchedule: 'people', doctorLeave: 'people', technician: 'people', instructor: 'people', staff: 'people', schedule: 'people', worker: 'people', driver: 'people', employee: 'people', teamMember: 'people', broker: 'people',
   studentGroup: 'people', groupMember: 'people',
   // setup & content
   branch: 'setup', insuranceCompany: 'setup', location: 'setup', area: 'setup', transportLine: 'setup', restaurantTable: 'setup', fleetVehicle: 'setup', policy: 'setup', faq: 'setup', article: 'setup', document: 'setup', industry: 'setup', portfolioItem: 'setup', job: 'setup',
@@ -67,6 +67,23 @@ export const PRODUCT_GROUPS: Record<string, Record<string, { order: number; icon
     people: { order: 5, icon: '👷', ar: 'العمالة', en: 'Crew' },
     admin: { order: 6, icon: '🛠️', ar: 'الموقع الإلكتروني والإعداد', en: 'Website & setup' },
   },
+  // Estate (plan 7.5): lead -> viewing -> hold -> quote -> deal; one inventory of properties and project units; collections and expenses; the team and its targets
+  realestate: {
+    sales: { order: 1, icon: '🤝', ar: 'العملاء والمبيعات', en: 'Clients & sales' },
+    stock: { order: 2, icon: '🏢', ar: 'العقارات والمشروعات', en: 'Properties & projects' },
+    money: { order: 3, icon: '💰', ar: 'التحصيل والمالية', en: 'Collections & finance' },
+    team: { order: 4, icon: '👥', ar: 'الفريق والتارجت', en: 'Team & targets' },
+    admin: { order: 5, icon: '🛠️', ar: 'الإعداد', en: 'Setup' },
+  },
+};
+/** Estate: units live with properties now (one inventory); the old unit screen is kept for links only. */
+const ESTATE_GROUP_OF: Record<string, string> = {
+  lead: 'sales', client: 'sales', followUp: 'sales', inquiry: 'sales', viewing: 'sales', unitHold: 'sales', priceQuote: 'sales', saleDeal: 'sales', rentalContract: 'sales', document: 'sales',
+  property: 'stock', project: 'stock', projectPhase: 'stock', building: 'stock', developer: 'stock', maintenanceRequest: 'stock',
+  installment: 'money', installmentPayment: 'money', commission: 'money', expense: 'money',
+  broker: 'team', salesTarget: 'team',
+  propertyType: 'admin', location: 'admin',
+  unit: 'kept',
 };
 /** Build: where each entity sits. Older screens replaced by a newer one (inquiries -> requests, transfers and the raw ledger -> material movements) are kept but left out of the menu. */
 const BUILD_GROUP_OF: Record<string, string> = {
@@ -91,5 +108,6 @@ export const groupsFor = (product: string): Record<string, { order: number; icon
 export function groupOf(product: string, entity: string): string | undefined {
   if (product === 'business') { const g = BUSINESS_GROUP_OF[entity]; if (g) return g; const generic = BY_KEY[entity]; return generic ? ({ customers: 'sales', operations: 'projects', catalog: 'projects', inventory: 'stock', finance: 'finance', people: 'people', setup: 'admin' } as Record<string, string>)[generic] : undefined; } // platform-added entities (payment accounts and requests...) land in the matching section
   if (product === 'construction') return BUILD_GROUP_OF[entity];
+  if (product === 'realestate') return ESTATE_GROUP_OF[entity];
   return BY_PRODUCT[product]?.[entity] ?? BY_KEY[entity] ?? (entity === 'attendance' ? 'operations' : undefined);
 }

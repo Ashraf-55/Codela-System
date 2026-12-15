@@ -49,9 +49,11 @@ describe('properties', () => {
   it('projects and units: units belong to a project and track availability', async () => {
     const a = await agency(); const s = await seed(a);
     const proj = (await a.create('project', { name: 'Palm Towers', locationId: s.loc.id, developer: 'Dev Co', status: 'under_construction', deliveryDate: '2028-06-01' })).body.data;
-    const u = await a.create('unit', { projectId: proj.id, unitNumber: 'A-101', floor: 1, area: 120, bedrooms: 2, price: 150000000 });
-    expect(u.status).toBe(201); expect(u.body.data.data.status).toBe('available'); expect(u.body.data.code).toBe('UN-0001');
-    expect((await a.list('unit', `?projectId=${proj.id}`)).body.meta.total).toBe(1);
+    // a unit is a property in the project (one inventory): it takes the project's area, and its title from the project and unit number
+    expect((await a.create('unit', { projectId: proj.id, unitNumber: 'A-0' })).status).toBe(405); // the old unit screen only keeps older records
+    const u = await a.create('property', { purpose: 'sale', projectId: proj.id, unitNumber: 'A-101', floor: 1, area: 120, bedrooms: 2, price: 150000000 });
+    expect(u.status).toBe(201); expect(u.body.data.data).toMatchObject({ status: 'available', locationId: s.loc.id, inProject: true, title: 'Palm Towers — A-101' });
+    expect((await a.list('property', `?projectId=${proj.id}`)).body.meta.total).toBe(1);
     expect((await a.del('project', proj.id)).body.error.code).toBe('IN_USE');
   });
 });
@@ -90,11 +92,11 @@ describe('sales workflow & commissions', () => {
   it('units can be sold too', async () => {
     const a = await agency(); const s = await seed(a);
     const proj = (await a.create('project', { name: 'P', locationId: s.loc.id })).body.data;
-    const u = (await a.create('unit', { projectId: proj.id, unitNumber: 'B-1', price: 100000000 })).body.data;
-    const d = (await a.create('saleDeal', { unitId: u.id, clientId: s.client.id, brokerId: s.broker.id, price: 100000000 })).body.data;
-    expect((await a.get('unit', u.id)).body.data.data.status).toBe('reserved');
+    const u = (await a.create('property', { purpose: 'sale', projectId: proj.id, unitNumber: 'B-1', price: 100000000 })).body.data;
+    const d = (await a.create('saleDeal', { propertyId: u.id, clientId: s.client.id, brokerId: s.broker.id, price: 100000000 })).body.data;
+    expect((await a.get('property', u.id)).body.data.data.status).toBe('reserved');
     await a.patch('saleDeal', d.id, { status: 'contracted' }); await a.patch('saleDeal', d.id, { status: 'completed' });
-    expect((await a.get('unit', u.id)).body.data.data.status).toBe('sold');
+    expect((await a.get('property', u.id)).body.data.data.status).toBe('sold');
   });
   it('commissions are system-created; only payment status can change', async () => {
     const a = await agency(); const s = await seed(a); const d = (await a.create('saleDeal', D(s))).body.data;

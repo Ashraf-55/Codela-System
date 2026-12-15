@@ -323,6 +323,16 @@ export function newRecordsBetween(db: Db, tenantId: string, entity: string, from
 export function paymentsTotalBetween(db: Db, tenantId: string, from: string, dayAfterTo: string): number {
   return (db.get(sql`select coalesce(sum(json_extract(data, '$.amount')), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'payment' and json_extract(data, '$.paidAt') >= ${from} and json_extract(data, '$.paidAt') < ${dayAfterTo}`) as { n: number }).n;
 }
+/** Sum of a money field per value of another field, for one entity between two dates (a month's collections by method, expenses by category, deals by broker). Bounded by the date range and the (tenant, type) index. */
+export function sumByBetween(db: Db, tenantId: string, q: { entity: string; sum: string; by: string; dateField: string; from: string; dayAfterTo: string; where?: Record<string, string> }): { key: string | null; total: number; count: number }[] {
+  const conds = Object.entries(q.where ?? {}).map(([k, v]) => sql` and json_extract(data, ${'$.' + k}) = ${v}`);
+  return db.all(sql`select json_extract(data, ${'$.' + q.by}) as key, coalesce(sum(json_extract(data, ${'$.' + q.sum})), 0) as total, count(*) as count from records where tenant_id = ${tenantId} and entity_type = ${q.entity}
+    and json_extract(data, ${'$.' + q.dateField}) >= ${q.from} and json_extract(data, ${'$.' + q.dateField}) < ${q.dayAfterTo}${sql.join(conds, sql``)} group by 1 limit 500`) as { key: string | null; total: number; count: number }[];
+}
+/** Estate: active unit holds whose time is up, across all agencies (the hold sweeper), at most 500 a run. */
+export function expiredHolds(db: Db, nowIso: string): { t: string; p: string }[] {
+  return db.all(sql`select tenant_id as t, json_extract(data, '$.propertyId') as p from records where entity_type = 'unitHold' and json_extract(data, '$.status') = 'active' and json_extract(data, '$.expiresAt') <= ${nowIso} limit 500`) as { t: string; p: string }[];
+}
 export function unpaidInvoices(db: Db, tenantId: string): { count: number; amount: number } {
   return db.get(sql`select count(*) as count, coalesce(sum(json_extract(data, '$.total') - coalesce(json_extract(data, '$.paidAmount'), 0)), 0) as amount from records where tenant_id = ${tenantId} and entity_type = 'invoice' and json_extract(data, '$.status') in ('issued', 'partially_paid')`) as { count: number; amount: number };
 }

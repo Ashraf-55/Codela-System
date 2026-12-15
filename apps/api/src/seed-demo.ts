@@ -25,12 +25,19 @@ const SAMPLES: Record<string, [string, object][]> = {
     ['faq', { question: 'هل يمكن الحجز أونلاين؟', answer: 'نعم، احجز من الموقع وسيصلك تأكيد برسالة.', position: 1 }], ['faq', { question: 'هل تقبلون التأمين؟', answer: 'نتعامل مع شركات التأمين الكبرى، اسأل الاستقبال عن شركتك.', position: 2 }],
     ['article', { title: '5 عادات يومية لأسنان أقوى', summary: 'نصائح بسيطة تحمي أسنانك من التسوس', body: 'نظّف أسنانك مرتين يوميًا، واستخدم الخيط، وقلّل السكريات، وزر طبيبك كل 6 شهور.', published: true }],
     ['appointment', { patientId: '@patient#0', doctorId: '@doctor#0', date: '@d+1', startTime: '11:00' }], ['appointment', { patientId: '@patient#1', doctorId: '@doctor#1', date: '@d+1', startTime: '12:30' }]],
-  realestate: [['propertyType', { name: 'شقة' }], ['location', { name: 'التجمع الخامس', city: 'القاهرة' }], ['propertyType', { name: 'فيلا' }], ['location', { name: 'الشيخ زايد', city: 'الجيزة' }],
-    ['project', { name: 'كمبوند النخيل', locationId: '@location#0', developer: 'النخيل للتطوير', description: 'كمبوند متكامل بمساحات خضراء ونادي اجتماعي', status: 'under_construction' }],
-    ['broker', { name: 'محمود سامي', phone: '01012121212', email: 'broker@demo.local' }],
-    ['property', { title: 'شقة 165م بإطلالة على الحديقة', purpose: 'sale', typeId: '@propertyType#0', locationId: '@location#0', projectId: '@project#0', price: 450000000, area: 165, bedrooms: 3, bathrooms: 2, featured: true, description: 'تشطيب سوبر لوكس، قريبة من الخدمات' }],
+  realestate: [['propertyType', { name: 'شقة' }], ['location', { name: 'التجمع الخامس', governorate: 'cairo', city: 'القاهرة الجديدة' }], ['propertyType', { name: 'فيلا' }], ['location', { name: 'الشيخ زايد', governorate: 'giza', city: 'الشيخ زايد' }],
+    ['location', { name: 'مدينة نصر', governorate: 'cairo', city: 'القاهرة' }], ['location', { name: 'سموحة', governorate: 'alexandria', city: 'الإسكندرية' }],
+    ['developer', { name: 'النخيل للتطوير العقاري', phone: '0221234567', about: 'مطوّر عقاري بخبرة 15 عامًا في القاهرة الجديدة' }],
+    ['project', { name: 'كمبوند النخيل', locationId: '@location#0', developerId: '@developer#0', description: 'كمبوند متكامل بمساحات خضراء ونادي اجتماعي', status: 'under_construction' }],
+    ['projectPhase', { projectId: '@project#0', name: 'المرحلة الأولى', deliveryDate: '@d+300', status: 'under_construction' }],
+    ['building', { projectId: '@project#0', phaseId: '@projectPhase#0', name: 'عمارة A', floors: 8 }],
+    ['broker', { name: 'محمود سامي', phone: '01012121212', email: 'broker@demo.local', takesLeads: true }], ['broker', { name: 'منى عادل', phone: '01013131313', email: 'rep@demo.local', takesLeads: true }],
+    ['property', { purpose: 'sale', typeId: '@propertyType#0', projectId: '@project#0', buildingId: '@building#0', unitNumber: 'A-301', floor: 3, price: 450000000, area: 165, bedrooms: 3, bathrooms: 2, featured: true, description: 'تشطيب سوبر لوكس، إطلالة على الحديقة' }],
     ['property', { title: 'فيلا مستقلة بحمام سباحة', purpose: 'sale', typeId: '@propertyType#1', locationId: '@location#1', price: 1250000000, area: 420, bedrooms: 5, bathrooms: 4, featured: true, description: 'حديقة خاصة وحمام سباحة وجراج لسيارتين' }],
-    ['property', { title: 'شقة مفروشة للإيجار', purpose: 'rent', typeId: '@propertyType#0', locationId: '@location#1', price: 3500000, area: 120, bedrooms: 2, bathrooms: 2, description: 'مفروشة بالكامل، متاحة فورًا' }],
+    ['property', { title: 'شقة مفروشة للإيجار', purpose: 'rent', typeId: '@propertyType#0', locationId: '@location#2', price: 3500000, area: 120, bedrooms: 2, bathrooms: 2, description: 'مفروشة بالكامل، متاحة فورًا' }],
+    ['property', { purpose: 'sale', typeId: '@propertyType#0', projectId: '@project#0', buildingId: '@building#0', unitNumber: 'A-402', floor: 4, price: 520000000, area: 190, bedrooms: 3, bathrooms: 3, description: 'ركنية بثلاث واجهات' }],
+    ['property', { purpose: 'sale', typeId: '@propertyType#0', projectId: '@project#0', buildingId: '@building#0', unitNumber: 'A-105', floor: 1, price: 380000000, area: 140, bedrooms: 2, bathrooms: 2, description: 'دور أول بحديقة خاصة' }],
+    ['client', { name: 'خالد منصور', phone: '01022233344', email: 'client@demo.local', type: 'buyer' }],
     ['lead', { name: 'ياسمين فؤاد', phone: '01055566677' }]],
   ecommerce: [['category', { name: 'ملابس' }], ['category', { name: 'إكسسوارات' }],
     ['shippingMethod', { name: 'شحن عادي', fee: 5000, freeOver: 100000, etaDays: 3, active: true }], ['shippingMethod', { name: 'شحن سريع', fee: 9000, etaDays: 1, active: true }],
@@ -192,6 +199,36 @@ async function main() {
       if (pr.status === 201) await portal.post('/api/v1/public/portal/business/messages').set('Host', ph).set('x-csrf-token', pr.body.data.csrfToken).send({ body: 'ممتاز، متى نتوقع النسخة النهائية؟', projectId: pj });
       rows.push(`business: demo project + employee logins emp@demo.local, sara@demo.local, manager mona@demo.local + client portal client@demo.local (${pr.status === 201 ? 'created' : 'not created: ' + pr.status})`);
     }
+    if (p === 'medical' && made.doctor?.length && made.patient?.length) { // a conference leave on the calendar, and an X-ray kept on a tooth of the first patient
+      const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+      await agent.post('/api/v1/tenant/p/doctorLeave').set('x-csrf-token', csrf).send({ doctorId: made.doctor[0], fromDate: day(20), toDate: day(22), reason: 'conference', notes: 'مؤتمر طب الأسنان السنوي' });
+      const tooth = (await agent.post('/api/v1/tenant/p/toothRecord').set('x-csrf-token', csrf).send({ patientId: made.patient[0], tooth: '36', condition: 'caries', surfaces: [{ surface: 'occlusal' }], note: 'تسوس ظاهر في الأشعة' })).body.data?.id as string | undefined;
+      if (tooth) await agent.post(`/api/v1/tenant/files?purpose=medical&entityType=toothRecord&entityId=${tooth}`).set('x-csrf-token', csrf).set('content-type', 'application/octet-stream').set('x-file-name', 'xray-36.png').send(scenePng('xray', 320, 240));
+      const inv = (await agent.post('/api/v1/tenant/p/invoice').set('x-csrf-token', csrf).send({ patientId: made.patient[0], lines: [{ desc: 'كشف باطنة', qty: 1, unitPrice: 30000 }, { desc: 'تحليل صورة دم كاملة', qty: 1, unitPrice: 15000 }] })).body.data?.id as string | undefined;
+      if (inv) await agent.patch(`/api/v1/tenant/p/invoice/${inv}`).set('x-csrf-token', csrf).send({ status: 'issued' }); // an issued invoice to take payment on
+    }
+    if (p === 'realestate' && made.client?.length && made.property?.length > 4) { // a hold, an accepted quote that became a deal with its instalments, a sent quote, the month's money and targets, and the client's portal login
+      const mk = async (entity: string, body: object) => { const x = await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body); if (x.status !== 201) console.error(`[seed:demo] realestate.${entity} failed: ${x.status} ${x.body?.error?.message}`); return x.body.data?.id as string | undefined; };
+      const set = (entity: string, id: string | undefined, body: object) => (id ? agent.patch(`/api/v1/tenant/p/${entity}/${id}`).set('x-csrf-token', csrf).send(body) : null);
+      const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10); const month = day(0).slice(0, 7);
+      const client = made.client[0]; const [, broker2] = made.broker;
+      await mk('unitHold', { propertyId: made.property[3], clientId: client, hours: 48, note: 'ينتظر موافقة البنك على التمويل' });
+      const q1 = await mk('priceQuote', { propertyId: made.property[4], clientId: client, brokerId: made.broker[0], discount: 20000000, downPayment: 60000000, installmentsCount: 8, everyMonths: 3, firstDueDate: day(0) });
+      await set('priceQuote', q1, { status: 'sent' }); await set('priceQuote', q1, { status: 'accepted' });
+      const q2 = await mk('priceQuote', { propertyId: made.property[1], clientId: client, brokerId: broker2, discount: 50000000, downPayment: 300000000, installmentsCount: 12, everyMonths: 3, firstDueDate: day(30) }); await set('priceQuote', q2, { status: 'sent' });
+      const inst = (await agent.get(`/api/v1/tenant/p/installment?clientId=${client}&sort=dueDate&dir=asc&pageSize=3`)).body.data as { id: string; data: { amount: number } }[] | undefined;
+      if (inst?.[0]) await mk('installmentPayment', { installmentId: inst[0].id, amount: inst[0].data.amount, method: 'bank_transfer', note: 'تحويل بنكي — المقدم' });
+      await mk('expense', { date: day(0), category: 'marketing', amount: 2500000, paidTo: 'إعلانات فيسبوك', note: 'حملة كمبوند النخيل' });
+      await mk('expense', { date: day(0), category: 'office_rent', amount: 1500000, paidTo: 'مالك المكتب' });
+      await mk('salesTarget', { brokerId: made.broker[0], month, target: 500000000, dealsTarget: 2 }); await mk('salesTarget', { brokerId: broker2, month, target: 300000000, dealsTarget: 1 });
+      await mk('maintenanceRequest', { propertyId: made.property[4], clientId: client, title: 'تسريب مياه في الحمام', priority: 'high' });
+      const rep = await agent.post('/api/v1/tenant/employees').set('x-csrf-token', csrf).send({ name: 'منى عادل', email: 'rep@demo.local', password: PASSWORD, role: 'sales_rep' }); // sees only her own leads and viewings
+      if (rep.status !== 201) console.error(`[seed:demo] login rep@demo.local failed: ${rep.status} ${rep.body?.error?.message}`);
+      await mk('lead', { name: 'عمرو حسن', phone: '01066677788', brokerId: broker2, source: 'referral' });
+      const ph = `${slug}.${process.env.ROOT_DOMAIN ?? 'localhost'}`;
+      const pr = await request.agent(app).post('/api/v1/public/portal/register').set('Host', ph).send({ name: 'خالد منصور', email: 'client@demo.local', password: PASSWORD, locale: 'ar' });
+      rows.push(`realestate: project units, a 48h hold, an accepted quote with its instalments, a sent quote, expenses and targets; sales rep login rep@demo.local; client portal client@demo.local (${pr.status === 201 ? 'created' : 'not created: ' + pr.status})`);
+    }
     if (p === 'construction' && made.project?.length > 1) { // a running tower project with its whole cycle, photos for the portfolio and the portal, and the client's portal login
       const mk = async (entity: string, body: object) => (await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body)).body.data?.id as string;
       const put = (entity: string, id: string, body: object) => agent.patch(`/api/v1/tenant/p/${entity}/${id}`).set('x-csrf-token', csrf).send(body);
@@ -292,10 +329,15 @@ async function main() {
 main().catch((e) => { console.error('[seed:demo] failed:', (e as Error).message); process.exit(1); });
 
 /** Demo photos without downloading anything: small PNGs drawn here (sky, ground and a building at a stage of work). */
-type Scene = 'before' | 'after' | 'frame' | 'walls' | 'facade';
+type Scene = 'before' | 'after' | 'frame' | 'walls' | 'facade' | 'xray';
 function scenePng(kind: Scene, w = 480, h = 320): Buffer {
   const raw = Buffer.alloc((w * 3 + 1) * h);
   const px = (x: number, y: number): [number, number, number] => {
+    if (kind === 'xray') { // a periapical-style film: a pale molar crown with two roots on a dark background, a darker spot of decay
+      const cx = w / 2, inCrown = ((x - cx) / (w * 0.2)) ** 2 + ((y - h * 0.32) / (h * 0.2)) ** 2 < 1, inRoot = y > h * 0.35 && y < h * 0.9 && (Math.abs(x - (cx - w * 0.09)) < w * 0.045 * (1 - (y - h * 0.35) / (h * 0.7)) + 4 || Math.abs(x - (cx + w * 0.09)) < w * 0.045 * (1 - (y - h * 0.35) / (h * 0.7)) + 4);
+      const decay = ((x - cx - w * 0.06) / (w * 0.05)) ** 2 + ((y - h * 0.2) / (h * 0.06)) ** 2 < 1; const v = decay ? 70 : inCrown ? 225 : inRoot ? 185 : 28 + ((x * 7 + y * 3) % 11);
+      return [v, v, v];
+    }
     const sky: [number, number, number] = [150 + Math.round((y / h) * 70), 195 + Math.round((y / h) * 40), 240];
     if (y > h * 0.78) return kind === 'before' ? [176, 150, 112] : [120, 150, 90];                         // ground: sand before, garden after
     const bx0 = w * 0.25, bx1 = w * 0.75, top = { before: h, frame: h * 0.3, walls: h * 0.3, facade: h * 0.22, after: h * 0.22 }[kind];

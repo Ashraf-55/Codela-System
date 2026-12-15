@@ -1,7 +1,7 @@
 import type { Db } from '@codela/db';
 import type { EntityDef, KpiDef, ReportDef } from './framework';
 import type { RecordRow } from './framework';
-import { appointmentCounts, eachRecord, installmentsOpen, kpiValue, kpiValueAsync, listRecords, newRecordsBetween, patientsWithoutFollowUp, paymentsForInvoices, paymentsTotalBetween, reportGroups, reportGroupsAsync, stockBalances, toothHistory, unpaidInvoices, type ListQuery } from './store';
+import { appointmentCounts, eachRecord, installmentsOpen, kpiValue, kpiValueAsync, listRecords, newRecordsBetween, patientsWithoutFollowUp, paymentsForInvoices, paymentsTotalBetween, reportGroups, sumByBetween, reportGroupsAsync, stockBalances, toothHistory, unpaidInvoices, type ListQuery } from './store';
 
 // The ONE place the rest of the API reads business records through (plan 4.4, "isolated data-access layer").
 // Callers ask for lists, summaries and balances; only store.ts / perf.ts know that this is SQLite + JSON columns + FTS5.
@@ -22,6 +22,7 @@ export interface RecordsRepo {
   appointmentCounts(from: string, to: string): ReturnType<typeof appointmentCounts>;
   newRecordsBetween(entity: string, from: string, dayAfterTo: string): number;
   paymentsTotalBetween(from: string, dayAfterTo: string): number;
+  sumByBetween(q: Parameters<typeof sumByBetween>[2]): ReturnType<typeof sumByBetween>;
   unpaidInvoices(): ReturnType<typeof unpaidInvoices>;
   installmentsOpen(q: { before?: string; from?: string; to?: string }): ReturnType<typeof installmentsOpen>;
   patientsWithoutFollowUp(cutoff: string, today: string): ReturnType<typeof patientsWithoutFollowUp>;
@@ -41,6 +42,7 @@ export function sqliteRecordsRepo(db: Db, tenantId: string): RecordsRepo {
     appointmentCounts: (from, to) => appointmentCounts(db, tenantId, from, to),
     newRecordsBetween: (entity, from, to) => newRecordsBetween(db, tenantId, entity, from, to),
     paymentsTotalBetween: (from, to) => paymentsTotalBetween(db, tenantId, from, to),
+    sumByBetween: (q) => sumByBetween(db, tenantId, q),
     unpaidInvoices: () => unpaidInvoices(db, tenantId),
     installmentsOpen: (q) => installmentsOpen(db, tenantId, q),
     patientsWithoutFollowUp: (cutoff, today) => patientsWithoutFollowUp(db, tenantId, cutoff, today),

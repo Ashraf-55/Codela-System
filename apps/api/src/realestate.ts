@@ -1,23 +1,18 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
+import { releaseExpiredHolds } from './products/defs/realestate-more';
 import { hasPermission } from '@codela/shared';
 import type { Db } from '@codela/db';
 import { HttpError, forbidden, notFound } from './errors';
 import { productOf } from './products/routes';
 import { repoFor } from './products/repo';
-import { createRecord, getRecord, makeHookCtx, publicRow } from './products/store';
+import { createRecord, expiredHolds, getRecord, makeHookCtx, publicRow } from './products/store';
 import { tenantLocalNow, type RecordRow } from './products/framework';
 
 // Phase 2 (plan 7.5): building an instalment schedule for a sale deal or a rental contract, and the collections board (due / overdue).
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-/** Same day number n months later; a 31st falls on the last day of a shorter month (never rolls into the next month). */
-export function addMonths(d: string, n: number): string {
-  const [y, m, day] = d.split('-').map(Number); const t = (m - 1) + n; const yy = y + Math.floor(t / 12); const mm = ((t % 12) + 12) % 12;
-  const last = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
-  return `${String(yy).padStart(4, '0')}-${String(mm + 1).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`;
-}
-/** Split `total` into `n` parts in minor units; the first parts are equal and the last one absorbs the remainder, so the parts always add up exactly. */
-export function splitAmount(total: number, n: number): number[] { const base = Math.floor(total / n); return Array.from({ length: n }, (_, i) => (i === n - 1 ? total - base * (n - 1) : base)); }
+export { addMonths, splitAmount } from './products/defs/estate-math'; // kept here too: older imports use this path
+import { addMonths, splitAmount } from './products/defs/estate-math';
 
 const body = z.object({ dealId: z.string().optional(), contractId: z.string().optional(), downPayment: z.number().int().min(0).default(0), count: z.number().int().min(1).max(240).optional(), everyMonths: z.number().int().min(1).max(12).default(1), firstDueDate: z.string().regex(DATE).optional() });
 
@@ -68,5 +63,42 @@ export function realestateRouter(db: Db) {
         daysLate: scope === 'overdue' ? Math.round((Date.parse(today) - Date.parse(due)) / 86_400_000) : 0 }; });
     res.json({ data: { scope, today, items, total: items.reduce((a, i) => a + i.remaining, 0), capped: rows.length >= 200 } });
   } catch (e) { next(e); } });
+  /* ---- the month's money in one place: collected (by method), spent (by category), net; what is overdue and the commissions still owed ---- */
+  const month = (req: Request) => { const m = typeof req.query.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.month) ? req.query.month : tenantLocalNow({ db, tenantId: req.auth!.tenantId, now: new Date() }).date.slice(0, 7);
+    const [y, mo] = m.split('-').map(Number); return { m, from: `${m}-01`, next: mo === 12 ? `${y + 1}-01-01` : `${y}-${String(mo + 1).padStart(2, '0')}-01` }; };
+  r.get('/finance', (req, res, next) => { try {
+    const p = estate(req); void p; if (!can(req, 'installments.read') && !can(req, 'expenses.read')) throw forbidden();
+    const { m, from, next: to } = month(req); const repo = repoFor(db, req.auth!.tenantId); const today = tenantLocalNow({ db, tenantId: req.auth!.tenantId, now: new Date() }).date;
+    const collected = can(req, 'installments.read') ? repo.sumByBetween({ entity: 'installmentPayment', sum: 'amount', by: 'method', dateField: 'paidOn', from, dayAfterTo: to }) : [];
+    const spent = can(req, 'expenses.read') ? repo.sumByBetween({ entity: 'expense', sum: 'amount', by: 'category', dateField: 'date', from, dayAfterTo: to }) : [];
+    const overdue = can(req, 'installments.read') ? repo.installmentsOpen({ before: today }) : [];
+    const sum = (xs: { total: number }[]) => xs.reduce((a, x) => a + Number(x.total), 0);
+    const commissions = can(req, 'commissions.read') ? repo.kpi({ key: 'c', labelEn: '', labelAr: '', entity: 'commission', agg: 'sum', field: 'amount', where: { status: 'pending' }, money: true }) : null;
+    res.json({ data: { month: m, collected, spent, collectedTotal: sum(collected), spentTotal: sum(spent), net: sum(collected) - sum(spent),
+      overdueTotal: overdue.reduce((a, x) => a + Number(x.data.amount) - Number(x.data.paidAmount ?? 0), 0), overdueCount: overdue.length, commissionsPending: commissions } });
+  } catch (e) { next(e); } });
+
+  /* ---- monthly target per broker against completed deals of that month ---- */
+  r.get('/targets', (req, res, next) => { try {
+    const p = estate(req); need(req, 'brokers.read'); need(req, 'sales.read');
+    const { m, from, next: to } = month(req); const repo = repoFor(db, req.auth!.tenantId); const def = (k: string) => p.entities.find((e) => e.key === k)!;
+    const targets = repo.each(def('salesTarget'), { params: { month: m } }, 500); const brokers = repo.each(def('broker'), { params: { active: 'true' } }, 500);
+    const done = new Map(repo.sumByBetween({ entity: 'saleDeal', sum: 'price', by: 'brokerId', dateField: 'completedAt', from, dayAfterTo: to, where: { status: 'completed' } }).map((x) => [x.key, x]));
+    const rows = brokers.map((b) => { const t = targets.find((x) => x.data.brokerId === b.id); const d = done.get(b.id); const target = Number(t?.data.target ?? 0); const achieved = Number(d?.total ?? 0);
+      return { brokerId: b.id, name: b.data.name, target, dealsTarget: t?.data.dealsTarget ?? null, achieved, deals: d?.count ?? 0, pct: target ? Math.round((achieved / target) * 100) : null, targetId: t?.id ?? null }; })
+      .sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || b.achieved - a.achieved);
+    const target = rows.reduce((a, x) => a + x.target, 0), achieved = rows.reduce((a, x) => a + x.achieved, 0);
+    res.json({ data: { month: m, rows, target, achieved, pct: target ? Math.round((achieved / target) * 100) : null } });
+  } catch (e) { next(e); } });
   return r;
+}
+
+/** Ends unit holds whose time is up across all agencies (every few minutes), so a held unit is back on the website without anyone touching it. */
+export function startHoldSweeper(db: Db, everyMs = 5 * 60_000) {
+  const tick = () => { try {
+    const due = expiredHolds(db, new Date().toISOString());
+    for (const { t, p } of due) { const product = productOf(db, t); if (product.slug !== 'realestate') continue;
+      db.transaction((tx) => releaseExpiredHolds(makeHookCtx({ db: tx as unknown as Db, tenantId: t, userId: null, product }, tx as unknown as Db), p)); }
+  } catch (e) { console.error('[holds]', (e as Error).message); } };
+  tick(); const t = setInterval(tick, everyMs); t.unref?.(); return t;
 }

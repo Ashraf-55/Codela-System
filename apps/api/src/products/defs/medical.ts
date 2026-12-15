@@ -25,6 +25,24 @@ const doctorSchedule: EntityDef = { key: 'doctorSchedule', module: 'schedules', 
   public: { fields: ['doctorId', 'branchId', 'weekday', 'from', 'to'], filterable: ['doctorId'] }, // working days/hours are shown on the doctor's public profile
   beforeSave: (ctx, { data }) => { if (hm(String(data.from)) >= hm(String(data.to))) ctx.fail(400, 'VALIDATION_ERROR', 'from must be before to'); } };
 
+const dayAdd = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** The doctor's leave covering a date, if any (a doctor has few leave entries, so they are read whole). */
+const leaveOn = (ctx: HookCtx, doctorId: unknown, date: unknown): RecordRow | undefined => ctx.find('doctorLeave', { doctorId: String(doctorId ?? '') }).find((l) => String(l.data.fromDate) <= String(date) && String(date) <= String(l.data.toDate));
+// A day off, a holiday or a conference: no appointment can be booked in it (staff screens and the website), and a leave cannot be saved over booked patients.
+const doctorLeave: EntityDef = { key: 'doctorLeave', module: 'schedules', labelEn: 'Doctor leave', labelAr: 'إجازة طبيب', titleField: 'fromDate', subtitleField: 'doctorId', filterable: ['doctorId', 'reason'], defaultSort: { field: 'fromDate', dir: 'desc' },
+  fields: { doctorId: { type: 'ref', entity: 'doctor', required: true, essential: true }, fromDate: { type: 'date', required: true, essential: true }, toDate: { type: 'date', required: true, essential: true },
+    reason: { type: 'enum', values: ['annual', 'sick', 'conference', 'holiday', 'other'], default: 'annual' }, notes: { type: 'text', max: 500 } },
+  beforeSave: (ctx, { data, existing }) => {
+    const from = String(data.fromDate), to = String(data.toDate);
+    if (to < from) ctx.fail(400, 'VALIDATION_ERROR', 'The leave must end on or after its first day');
+    if (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 92 * 86_400_000) ctx.fail(400, 'VALIDATION_ERROR', 'A leave is at most 93 days; add another one for longer');
+    const other = ctx.find('doctorLeave', { doctorId: String(data.doctorId) }).find((l) => l.id !== existing?.id && String(l.data.fromDate) <= to && from <= String(l.data.toDate));
+    if (other) ctx.fail(409, 'LEAVE_OVERLAP', `This doctor already has a leave from ${other.data.fromDate} to ${other.data.toDate}`);
+    const booked: string[] = [];
+    for (let d = from; d <= to; d = dayAdd(d, 1)) for (const a of ctx.find('appointment', { doctorId: String(data.doctorId), date: d })) if (!INACTIVE_APPT.includes(String(a.data.status)) && a.data.status !== 'completed') booked.push(String(a.code ?? a.id));
+    if (booked.length) ctx.fail(409, 'LEAVE_CONFLICT', `${booked.length} appointment(s) fall in this leave: ${booked.slice(0, 10).join(', ')}. Move or cancel them first`);
+  } };
+
 const service: EntityDef = { key: 'service', module: 'services', labelEn: 'Medical service', labelAr: 'خدمة طبية', titleField: 'name', searchFields: ['name'], filterable: ['specialtyId', 'active'],
   fields: { name: { type: 'string', required: true, unique: true }, specialtyId: { type: 'ref', entity: 'specialty' }, price: { type: 'money', required: true }, durationMin: { type: 'int', min: 5, max: 480, default: 30 }, description: { type: 'text' }, active: { type: 'bool', default: true } },
   public: { fields: ['name', 'description', 'price', 'durationMin', 'specialtyId'], filter: { active: true } } };
@@ -59,6 +77,7 @@ function checkAppointment(ctx: HookCtx, data: Record<string, unknown>, existing?
     if (capacity > 1 && o.data.appointmentTypeId === data.appointmentTypeId && os === start && ++members < capacity) continue;
     ctx.fail(409, 'SLOT_TAKEN', 'The doctor already has an appointment in this time slot');
   }
+  const off = leaveOn(ctx, data.doctorId, data.date); if (off) ctx.fail(409, 'DOCTOR_ON_LEAVE', `The doctor is on leave from ${off.data.fromDate} to ${off.data.toDate}`);
   const sched = ctx.find('doctorSchedule', { doctorId: data.doctorId });
   if (sched.length) {
     const wd = new Date(`${data.date}T00:00:00Z`).getUTCDay();
@@ -113,7 +132,7 @@ const SLOT_STEP = 15;
 function doctorSlots(ctx: HookCtx, doctorId: string, date: string, durationMin: number, excludeId?: string): Map<string, string | null> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00Z`).getTime())) ctx.fail(400, 'VALIDATION_ERROR', 'date must be YYYY-MM-DD');
   const wd = new Date(`${date}T00:00:00Z`).getUTCDay();
-  const windows = ctx.find('doctorSchedule', { doctorId }).filter((x) => Number(x.data.weekday) === wd);
+  const windows = leaveOn(ctx, doctorId, date) ? [] : ctx.find('doctorSchedule', { doctorId }).filter((x) => Number(x.data.weekday) === wd); // no free time on a leave day
   const busy = ctx.find('appointment', { doctorId, date }).filter((a) => a.id !== excludeId && !INACTIVE_APPT.includes(String(a.data.status))).map((a) => [hm(String(a.data.startTime)), hm(String(a.data.startTime)) + Number(a.data.durationMin ?? 30)] as const);
   const out = new Map<string, string | null>();
   for (const w of windows) for (let t = hm(String(w.data.from)); t + durationMin <= hm(String(w.data.to)); t += SLOT_STEP) {
@@ -262,7 +281,7 @@ const appointmentRequest: EntityDef = { key: 'appointmentRequest', module: 'appo
 
 export const medical: ProductDef = {
   slug: 'medical',
-  entities: [specialty, branch, doctor, doctorSchedule, service, patient, appointment, medicalRecord, medicalHistory, prescription, labTest, labRequest, imagingRequest, medication, medicationMovement, dispense, invoice, payment, faq, article, inquiry, appointmentRequest, ...MEDICAL_EXT_ENTITIES],
+  entities: [specialty, branch, doctor, doctorSchedule, doctorLeave, service, patient, appointment, medicalRecord, medicalHistory, prescription, labTest, labRequest, imagingRequest, medication, medicationMovement, dispense, invoice, payment, faq, article, inquiry, appointmentRequest, ...MEDICAL_EXT_ENTITIES],
   kpis: [
     { key: 'pharmacySalesMonth', labelEn: 'Pharmacy sales (month)', labelAr: 'مبيعات الصيدلية (الشهر)', entity: 'dispense', agg: 'sum', field: 'total', where: { status: 'dispensed' }, period: 'month', dateField: 'at', money: true },
     { key: 'openImaging', labelEn: 'Open imaging requests', labelAr: 'طلبات أشعة مفتوحة', entity: 'imagingRequest', agg: 'count', where: { status: ['requested', 'scheduled', 'performed'] } },

@@ -29,7 +29,7 @@ export default function EntityList() {
   const goNext = () => { if (meta?.nextCursor) setCursors((c) => { const n = c.slice(0, page - 1); n[page - 1] = meta.nextCursor!; return n; }); setPage(page + 1); };
   return (
     <>
-      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{app.label(def)}</h1><div className="row">{def.canExport && (['xlsx', 'csv'] as const).map((fmt) => <a key={fmt} className="btn" href={`/api/v1/tenant/p/${entity}/export.${fmt}?${new URLSearchParams([...(dq ? [['q', dq]] : []), ...Object.entries(filters).filter(([, v]) => v), ['lang', locale]]).toString()}`} download>{fmt === 'xlsx' ? (locale === 'ar' ? '📊 تصدير Excel' : '📊 Export Excel') : 'CSV'}</a>)}{def.canCreate && <Link className="btn primary" href={`/app/e/${entity}/new`}>{t('create')}</Link>}</div></div>
+      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{app.label(def)}</h1><div className="row">{def.canExport && (['xlsx', 'csv'] as const).map((fmt) => <a key={fmt} className="btn" href={`/api/v1/tenant/p/${entity}/export.${fmt}?${new URLSearchParams([...(dq ? [['q', dq]] : []), ...Object.entries(filters).filter(([, v]) => v), ['lang', locale]]).toString()}`} download>{fmt === 'xlsx' ? (locale === 'ar' ? '📊 تصدير Excel' : '📊 Export Excel') : 'CSV'}</a>)}{entity === 'noteTemplate' && app.me.tenant.productSlug === 'medical' && def.canCreate && <ReadyTemplates onDone={res.reload} />}{def.canCreate && <Link className="btn primary" href={`/app/e/${entity}/new`}>{t('create')}</Link>}</div></div>
       <div className="row">
         <input type="search" className="grow" style={{ maxWidth: 360 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} aria-label={t('search')} />
         {def.filterable.filter((k) => ['enum', 'bool', 'ref'].includes(def.fields[k]?.type) && !def.fields[k]?.hidden).map((k) => { const f = def.fields[k]; return (
@@ -52,4 +52,11 @@ export default function EntityList() {
         <div className="row"><button className="btn sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>{t('previous')}</button><span className="small">{page}{capped ? '' : ` ${t('of')} ${Math.max(1, Math.ceil(total / PAGE))}`}</span><button className="btn sm" disabled={!hasNext} onClick={goNext}>{t('next')}</button></div></div>
     </>
   );
+}
+
+/** Clinic: add the ready note templates (general, internal medicine, paediatrics, physiotherapy, dental) in one press; ones that already exist are skipped. */
+function ReadyTemplates({ onDone }: { onDone: () => void }) {
+  const app = useApp(); const ar = app.locale === 'ar'; const [note, setNote] = useState('');
+  async function add() { setNote(''); try { const r = await api<{ created: number }>('/tenant/medical/note-templates/defaults', { method: 'POST', body: {} }); setNote(r.data.created ? (ar ? `أُضيفت القوالب الجاهزة (${r.data.created})` : `${r.data.created} added`) : (ar ? 'القوالب موجودة بالفعل' : 'Already there')); onDone(); } catch (e) { setNote((e as Error).message); } }
+  return <><button className="btn" onClick={add}>✨ {ar ? 'القوالب الجاهزة' : 'Ready templates'}</button>{note && <span className="small muted" role="status">{note}</span>}</>;
 }
