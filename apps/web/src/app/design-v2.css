@@ -202,3 +202,10 @@ details.more-details { border: 1px dashed var(--border); border-radius: calc(var
 .route-leg { font-size: .78rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--color-primary) 10%, transparent); white-space: nowrap; }
 .route-leg.live { background: var(--color-primary); color: #fff; animation: route-pulse 1.6s ease-in-out infinite; }
 @keyframes route-pulse { 50% { opacity: .65; } } @media (prefers-reduced-motion: reduce) { .route-leg.live { animation: none; } }
+/* fleet smart dispatch (phase 8 step 4) */
+.dispatch-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dispatch-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(220px, 1.2fr) 2fr; gap: 6px 14px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); }
+.dispatch-row.off { opacity: .5; } .dispatch-pick { display: flex; gap: 10px; align-items: center; } .dispatch-pick select { flex: 1; min-width: 0; }
+.score { --s: 0%; inline-size: 40px; block-size: 40px; border-radius: 50%; flex: none; display: grid; place-items: center; background: conic-gradient(var(--color-primary) var(--s), color-mix(in srgb, var(--color-primary) 14%, transparent) 0); }
+.score > span { inline-size: 30px; block-size: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface, #fff); font-size: .78rem; font-weight: 800; }
+@media (max-width: 760px) { .dispatch-row { grid-template-columns: 1fr; } }

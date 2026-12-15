@@ -6,12 +6,13 @@ import { and, eq } from 'drizzle-orm';
 import { files, memberships, roles, rolePermissions, users, type Db } from '@codela/db';
 import { z } from 'zod';
 import { HttpError, badRequest, conflict, notFound } from './errors';
-import { assertWritable } from './entitlements';
+import { assertWithinLimit, assertWritable } from './entitlements';
 import { requirePermission } from './auth';
 import { detectFile } from './file-validation';
 import { absPath, send } from './uploads';
 import { productOf } from './products/routes';
 import { createRecord, getRecord, listRecords, makeHookCtx, updateRecord } from './products/store';
+import { suggest } from './products/defs/fleet-dispatch';
 
 /**
  * Driver portal API (fleet). A driver is a normal login whose role has ONLY the `driver.use` permission, so no generic dashboard/API module is reachable;
@@ -97,6 +98,27 @@ export function fleetDriverRoutes(r: Router, db: Db, d: FleetDriverDeps) {
       const found = c.find('customer', { phone })[0]; const cust = p.entities.find((e) => e.key === 'customer')!;
       const customerId = found?.id ?? createRecord({ db, tenantId: a.tenantId, userId: a.userId, product: p }, cust, { name: rq.data.name, phone, address: rq.data.pickupAddress }).id;
       res.json({ data: { customerId, prefill: { requestId: rq.id, senderId: customerId, recipientAddress: rq.data.dropAddress, weightGrams: rq.data.weightGrams, serviceType: rq.data.serviceType, description: rq.data.description } } });
+    } catch (e) { next(e); }
+  });
+  // smart dispatch (plan 8.3): the system suggests a driver per waiting shipment with a score and a reason; the dispatcher approves or changes each one
+  r.get('/tenant/fleet/dispatch/suggest', requirePermission('dispatch.create'), (req, res, next) => {
+    try {
+      const a = req.auth!; const p = fleetOnly(a.tenantId); const c = makeHookCtx({ db, tenantId: a.tenantId, userId: a.userId, product: p }, db);
+      const t0 = performance.now(); const out = suggest(c); res.json({ data: { ...out, ms: Math.round(performance.now() - t0) } });
+    } catch (e) { next(e); }
+  });
+  const applyBody = z.object({ items: z.array(z.object({ shipmentId: z.string().min(1).max(64), driverId: z.string().min(1).max(64) })).min(1).max(200) });
+  r.post('/tenant/fleet/dispatch/apply', requirePermission('dispatch.create'), (req, res, next) => {
+    try {
+      const a = req.auth!; const p = fleetOnly(a.tenantId); assertWritable(db, a.tenantId); const { items } = applyBody.parse(req.body); const def = p.entities.find((e) => e.key === 'assignment')!;
+      // each one on its own: a shipment someone else just assigned is reported, the rest still go through
+      const done: string[] = []; const failed: { shipmentId: string; error: string }[] = [];
+      for (const it of items) {
+        try { assertWithinLimit(db, a.tenantId, 'maxRecords'); createRecord({ db, tenantId: a.tenantId, userId: a.userId, product: p }, def, it); done.push(it.shipmentId); } // its own transaction, all the assignment rules apply
+        catch (e) { if (e instanceof HttpError) failed.push({ shipmentId: it.shipmentId, error: e.message }); else throw e; }
+      }
+      d.audit('fleet.dispatch.applied', a.tenantId, a.userId, 'assignment', String(done.length));
+      res.json({ data: { assigned: done.length, failed } });
     } catch (e) { next(e); }
   });
   r.post('/tenant/fleet/driver-accounts', requirePermission('employees.manage'), async (req, res, next) => {

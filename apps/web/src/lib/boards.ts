@@ -2,7 +2,7 @@
  *  `next` lists the statuses a card can move to from each column; the API still enforces the real transition rules and payment/dispatch guards. */
 export interface BoardCfg {
   entity: string; statusField?: string; /* default 'status' */ title: { ar: string; en: string }; today?: boolean; /* only records dated today */
-  columns: { status: string; next: string[]; /** show only records whose field equals value (e.g. delivered orders still unpaid) */ only?: { field: string; value: string }; hint?: { ar: string; en: string } }[];
+  columns: { status: string; next: string[]; /** show only records whose field equals value (e.g. delivered orders still unpaid) */ only?: { field: string; value: string }; /** no move buttons while this field is set (a shipment still travelling to its delivery hub) */ waitWhile?: string; hint?: { ar: string; en: string } }[];
   refs: [field: string, entity: string][]; timeField?: string; extra?: string[];
   /** a one-click "record payment" action on cards that are still unpaid (the API still enforces unpaid -> paid only) */
   payable?: { field: string; from: string; to: string; record?: { entity: string; amountField: string; methodRefField?: string } };
@@ -23,9 +23,9 @@ export const BOARDS: Record<string, BoardCfg> = {
     // returns are handled through return requests (API rule), so a shipped order can only move to delivered here
     columns: [{ status: 'pending', next: ['confirmed', 'cancelled'] }, { status: 'confirmed', next: ['processing', 'cancelled'] }, { status: 'processing', next: ['cancelled'] }, { status: 'shipped', next: ['delivered'] },
       { status: 'delivered', next: [], only: { field: 'paymentStatus', value: 'unpaid' }, hint: { ar: 'تم التسليم ولم يُحصَّل — سجّل الدفع', en: 'Delivered but unpaid — record the payment' } }] },
-  fleet: { entity: 'shipment', title: { ar: 'لوحة الشحنات', en: 'Shipment board' }, refs: [['areaId', 'area'], ['nextLineId', 'transportLine']], extra: ['cod'],
+  fleet: { entity: 'shipment', title: { ar: 'لوحة الشحنات', en: 'Shipment board' }, refs: [['areaId', 'area'], ['nextLineId', 'transportLine'], ['driverId', 'driver']], extra: ['cod'],
     // in transit between hubs: moved by the line trip (departed / arrived), not by hand
-    columns: [{ status: 'created', next: ['picked_up', 'cancelled'] }, { status: 'picked_up', next: ['at_hub'] }, { status: 'at_hub', next: ['out_for_delivery'] }, { status: 'in_transit', next: [] }, { status: 'out_for_delivery', next: ['delivered', 'failed_attempt'] }] },
+    columns: [{ status: 'created', next: ['picked_up', 'cancelled'] }, { status: 'picked_up', next: ['at_hub'] }, { status: 'at_hub', next: ['out_for_delivery'], waitWhile: 'nextLineId' }, { status: 'in_transit', next: [] }, { status: 'out_for_delivery', next: ['delivered', 'failed_attempt'] }] },
   automotive: { entity: 'workOrder', title: { ar: 'لوحة الورشة', en: 'Workshop board' }, refs: [['vehicleId', 'vehicle']], extra: ['total'],
     columns: [{ status: 'open', next: ['diagnosing', 'cancelled'] }, { status: 'diagnosing', next: ['awaiting_parts', 'in_progress'] }, { status: 'awaiting_parts', next: ['in_progress'] }, { status: 'in_progress', next: ['ready'] }, { status: 'ready', next: ['delivered'] }] },
   'automotive:requests': { entity: 'bookingRequest', title: { ar: 'طلبات الحجز وعروض الأسعار', en: 'Booking & quote requests' }, refs: [['serviceId', 'service'], ['partId', 'sparePart']], extra: ['kind', 'plate', 'phone', 'preferredDate'],

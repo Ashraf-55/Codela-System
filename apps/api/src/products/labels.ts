@@ -8,7 +8,7 @@ export const FIELD_LABELS: Record<string, Bi> = {
   hubId: ['مركز الفرز التابع له', 'Sorting hub'], dailyCapacity: ['السعة اليومية (شحنة)', 'Daily capacity (parcels)'], fromHubId: ['من مركز', 'From hub'], toHubId: ['إلى مركز', 'To hub'], departureTime: ['ميعاد المغادرة', 'Departure time'],
   costPerTrip: ['تكلفة الرحلة', 'Cost per trip'], lineId: ['خط النقل', 'Transport line'], delayMinutes: ['التأخير (دقيقة)', 'Delay (minutes)'], shipmentCount: ['عدد الشحنات', 'Shipments'], loadGrams: ['الحمولة (جرام)', 'Load (grams)'],
   departedAt: ['وقت المغادرة', 'Departed at'], destBranchId: ['فرع التسليم', 'Delivery branch'], currentHubId: ['المركز الحالي', 'Current hub'], nextLineId: ['الخط التالي', 'Next line'], tripId: ['رحلة النقل', 'Line trip'],
-  route: ['المسار', 'Route'], eta: ['يوصل يوم', 'Arrives on'], etaTime: ['الساعة', 'At'],
+  route: ['المسار', 'Route'], shiftStart: ['بداية الوردية', 'Shift starts'], shiftEnd: ['نهاية الوردية', 'Shift ends'], zones: ['مناطق التوصيل', 'Delivery zones'], costPerKm: ['التكلفة لكل كيلومتر', 'Cost per km'], eta: ['يوصل يوم', 'Arrives on'], etaTime: ['الساعة', 'At'],
   areaId: ['منطقة التوصيل', 'Delivery area'], requestId: ['طلب الشحن', 'Shipping request'], expectedDate: ['التسليم المتوقع', 'Expected delivery'], targetDays: ['الزمن المستهدف (أيام)', 'Target time (days)'],
   // generic
   name: ['الاسم', 'Name'], phone: ['الهاتف', 'Phone'], email: ['البريد الإلكتروني', 'Email'], address: ['العنوان', 'Address'], notes: ['ملاحظات', 'Notes'], note: ['ملاحظة', 'Note'],
@@ -233,6 +233,8 @@ export const FIELD_LABELS: Record<string, Bi> = {
 // Per-entity overrides for keys that mean different things in different places (plan 4.1 last bullet / 3.2: title vs address).
 export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
   area: { branchId: ['فرع التسليم', 'Delivery branch'] },
+  driver: { vehicleId: ['المركبة المعتادة', 'Usual vehicle'] },
+  assignment: { score: ['درجة الملاءمة', 'Fit score'], reason: ['سبب الاختيار', 'Why this driver'] },
   route: { hubId: ['المحطة', 'Stop'], lineId: ['يغادر على خط', 'Leaves on line'] },
   shipment: { deliveredAt: ['وقت التسليم', 'Delivered at'], createdDate: ['يوم التسجيل', 'Booked on'] },
   property: { title: ['عنوان الإعلان', 'Listing title'], address: ['العنوان التفصيلي', 'Street address'] },

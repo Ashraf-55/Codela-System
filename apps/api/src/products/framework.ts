@@ -58,6 +58,14 @@ export interface ProductDef {
   employeeModules: Record<string, ModuleAction[]>;
   /** job-specific staff roles (e.g. sales / warehouse / accountant): name -> label + module permissions. Created per tenant on demand; the API enforces them like any role. */
   roles?: Record<string, { labelEn: string; labelAr: string; modules: Record<string, ModuleAction[]> }>;
+  /** the system's own whole-number settings (Settings page), e.g. dispatch weights; stored per tenant, defaults apply until changed */
+  settings?: Record<string, ProductSetting>;
+}
+export interface ProductSetting { labelAr: string; labelEn: string; hintAr?: string; hintEn?: string; min: number; max: number; default: number; groupAr: string; groupEn: string }
+/** A tenant's value for one of its product's settings (the default until the owner changes it). */
+export function productSetting(ctx: Pick<HookCtx, 'db' | 'tenantId'>, defs: Record<string, ProductSetting>, key: string): number {
+  const own = ctx.db.select({ s: tenantsTable.productSettings }).from(tenantsTable).where(eqOp(tenantsTable.id, ctx.tenantId)).get()?.s?.[key];
+  return typeof own === 'number' ? own : defs[key].default;
 }
 
 const ARABIC = '٠١٢٣٤٥٦٧٨٩', PERSIAN = '۰۱۲۳۴۵۶۷۸۹';

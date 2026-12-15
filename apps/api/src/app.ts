@@ -214,15 +214,23 @@ export function createApp(opts: AppOptions) {
   const zones = new Set(Intl.supportedValuesOf('timeZone'));
   authed.get('/tenant/settings', requirePermission('tenant.settings'), (req, res) => {
     const t = db.select().from(tenants).where(eq(tenants.id, req.auth!.tenantId)).get()!;
-    res.json({ data: { name: t.name, currency: t.currency, locale: t.locale, timezone: t.timezone, taxBp: t.taxBp, productSlug: t.productSlug, slug: t.slug, notifyPrefs: t.notifyPrefs } });
+    const defs = getProduct(t.productSlug)?.settings ?? {}; // the system's own settings, each with its label, limits and default
+    res.json({ data: { name: t.name, currency: t.currency, locale: t.locale, timezone: t.timezone, taxBp: t.taxBp, productSlug: t.productSlug, slug: t.slug, notifyPrefs: t.notifyPrefs,
+      productSettings: Object.fromEntries(Object.entries(defs).map(([k, d]) => [k, typeof t.productSettings?.[k] === 'number' ? t.productSettings[k] : d.default])), productSettingDefs: defs } });
   });
   authed.patch('/tenant/settings', requirePermission('tenant.settings'), (req, res, next) => {
     try {
       const b = z.object({ name: z.string().trim().min(2).max(120), currency: z.enum(CURRENCIES as [string, ...string[]]), locale: z.enum(['ar', 'en']), taxBp: z.number().int().min(0).max(10000),
         timezone: z.string().refine((z_) => zones.has(z_), 'unknown time zone'),
-        notifyPrefs: z.object({ email: z.boolean(), sms: z.boolean(), whatsapp: z.boolean(), reminders: z.boolean(), orders: z.boolean() }).partial().strict() }).partial().strict().parse(req.body);
+        notifyPrefs: z.object({ email: z.boolean(), sms: z.boolean(), whatsapp: z.boolean(), reminders: z.boolean(), orders: z.boolean() }).partial().strict(),
+        productSettings: z.record(z.string(), z.number().int()) }).partial().strict().parse(req.body);
       if (!Object.keys(b).length) throw badRequest('No fields to update');
       const tenantId = req.auth!.tenantId; const cur = db.select().from(tenants).where(eq(tenants.id, tenantId)).get()!;
+      if (b.productSettings) { // only the product's own settings, each within its limits; the rest of the stored values stay
+        const defs = getProduct(cur.productSlug)?.settings ?? {};
+        for (const [k, v] of Object.entries(b.productSettings)) { const d = defs[k]; if (!d) throw badRequest('Unknown setting'); if (v < d.min || v > d.max) throw badRequest('A setting value is outside its allowed range'); }
+        b.productSettings = { ...(cur.productSettings ?? {}), ...b.productSettings };
+      }
       if (b.currency && b.currency !== cur.currency) {
         const hasData = (db.get(sql`select (select count(*) from records where tenant_id = ${tenantId}) + (select count(*) from customers where tenant_id = ${tenantId}) + (select count(*) from billing_invoices where tenant_id = ${tenantId}) as c`) as { c: number }).c > 0;
         if (hasData) throw new HttpError(409, 'CURRENCY_LOCKED', 'The currency cannot change once financial data exists');

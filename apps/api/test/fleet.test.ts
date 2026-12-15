@@ -212,3 +212,36 @@ describe('phase 8 step 3: hubs, transport lines and automatic routing', () => {
     await assign(f, s.id, x); await walk(f, s.id, 'picked_up', 'at_hub', 'out_for_delivery');
   });
 });
+
+describe('phase 8 step 4: smart dispatch', () => {
+  it('suggests the best driver per shipment (zone, tasks, vehicle room, shift) with a reason; settings weigh it; the dispatcher approves or changes it', async () => {
+    const f = await fleet(); const x = await seed(f);
+    const settings = (b: object) => f.agent.patch('/api/v1/tenant/settings').set('x-csrf-token', f.csrf).send(b);
+    const nasr = (await f.create('area', { name: 'Nasr' })).body.data; const giza = (await f.create('area', { name: 'Giza Area' })).body.data;
+    await f.patch('driver', x.driver.id, { zones: [{ areaId: nasr.id }], vehicleId: x.van.id });
+    const bike = (await f.create('fleetVehicle', { plate: 'bk 1', type: 'bike', capacityKg: 10, costPerKm: 150 })).body.data;
+    const ali = (await f.create('driver', { name: 'Ali', phone: '01222222222', zones: [{ areaId: giza.id }], vehicleId: bike.id, shiftStart: '00:00', shiftEnd: '23:59' })).body.data;
+    await f.create('driver', { name: 'Old Licence', phone: '01233333333', licenseExpiry: '2001-01-01' });
+    const mk = async (over: object) => (await f.create('shipment', ship(x, { recipientCity: undefined, ...over }))).body.data;
+    const s1 = await mk({ areaId: nasr.id, priority: 'urgent' }); const s2 = await mk({ areaId: giza.id }); const s3 = await mk({ areaId: giza.id, weightGrams: 20000 });
+    const sug = (await f.agent.get('/api/v1/tenant/fleet/dispatch/suggest')).body.data; const by = (id: string) => sug.items.find((i: { shipmentId: string }) => i.shipmentId === id);
+    expect(sug.items[0].shipmentId).toBe(s1.id); // urgent first
+    expect(by(s1.id)).toMatchObject({ driverId: x.driver.id, vehicleId: x.van.id }); expect(by(s1.id).reason).toMatch(/منطقته|zone/);
+    expect(by(s2.id).driverId).toBe(ali.id); expect(by(s3.id).driverId).toBe(x.driver.id); // 20 kg does not fit the 10 kg bike
+    expect(sug.items.every((i: { score: number }) => i.score > 0 && i.score <= 100)).toBe(true);
+    // the owner's weights: out of range and unknown keys are refused, the defaults are listed with their labels
+    expect((await settings({ productSettings: { dispatchZoneWeight: 500 } })).status).toBe(400); expect((await settings({ productSettings: { nope: 1 } })).status).toBe(400);
+    const st = (await f.agent.get('/api/v1/tenant/settings')).body.data; expect(st.productSettings.dispatchZoneWeight).toBe(40); expect(st.productSettingDefs.dispatchMaxTasks.labelAr).toBeTruthy();
+    // the dispatcher changes one (s2 to Karim) and approves all in one go: each assignment keeps the chosen driver's score and reason, and the driver's vehicle
+    const ap = (await f.post('/api/v1/tenant/fleet/dispatch/apply', { items: [{ shipmentId: s1.id, driverId: x.driver.id }, { shipmentId: s2.id, driverId: x.driver.id }, { shipmentId: s3.id, driverId: x.driver.id }] })).body.data;
+    expect(ap).toMatchObject({ assigned: 3, failed: [] });
+    const as = (await f.list('assignment', `?shipmentId=${s2.id}`)).body.data[0].data; expect(as).toMatchObject({ driverId: x.driver.id, vehicleId: x.van.id }); expect(as.reason).toMatch(/خارج منطقته|outside/);
+    expect((await f.post('/api/v1/tenant/fleet/dispatch/apply', { items: [{ shipmentId: s1.id, driverId: ali.id }] })).body.data.failed).toHaveLength(1); // already assigned
+    expect((await settings({ productSettings: { dispatchMaxTasks: 1 } })).status).toBe(200);
+    const s4 = await mk({ areaId: nasr.id }); const again = (await f.agent.get('/api/v1/tenant/fleet/dispatch/suggest')).body.data;
+    expect(again.items.find((i: { shipmentId: string }) => i.shipmentId === s4.id).driverId).toBe(ali.id); // Karim holds 3 tasks now, over the limit of 1
+    await f.post('/api/v1/tenant/fleet/dispatch/apply', { items: [{ shipmentId: s4.id, driverId: ali.id }] }); const s5 = await mk({ areaId: nasr.id });
+    expect((await f.agent.get('/api/v1/tenant/fleet/dispatch/suggest')).body.data.none.map((n: { shipmentId: string }) => n.shipmentId)).toEqual([s5.id]); // nobody left
+    const emp = await employeeAgent(ctx.app, f, 'alpha'); expect((await emp.agent.get('/api/v1/tenant/fleet/dispatch/suggest')).status).toBe(200); // staff dispatch
+  });
+});

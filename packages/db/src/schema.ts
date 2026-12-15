@@ -28,6 +28,7 @@ export const tenants = sqliteTable('tenants', {
   taxBp: integer('tax_bp').notNull().default(0), // default tax in basis points for online orders
   // Outgoing-message opt-outs set by the business: a key set to false disables that channel/kind (missing = enabled).
   notifyPrefs: text('notify_prefs', { mode: 'json' }).$type<{ email?: boolean; sms?: boolean; whatsapp?: boolean; reminders?: boolean; orders?: boolean }>().notNull().default({}),
+  productSettings: text('product_settings', { mode: 'json' }).$type<Record<string, number>>().notNull().default({}),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('tenants_slug_uq').on(t.slug)]);
 

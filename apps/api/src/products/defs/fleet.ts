@@ -1,5 +1,6 @@
 import { applyBasisPoints } from '@codela/shared';
 import { latinDigits, type EntityDef, type HookCtx, type ProductDef } from '../framework';
+import { DISPATCH_SETTINGS, currentPool, dispatchEnv, evaluate } from './fleet-dispatch';
 import { boardNextTrip, event, hubOf, lineTrip, planRoute, transportLine, type RouteRow } from './fleet-network';
 
 const normPhone = (p: unknown) => latinDigits(String(p ?? '')).replace(/[\s\-().]/g, '');
@@ -20,10 +21,12 @@ const customer: EntityDef = { key: 'customer', module: 'fleetCustomers', labelEn
   fields: { name: { type: 'string', required: true }, company: { type: 'string' }, phone: { type: 'phone', required: true, unique: true }, email: { type: 'email' }, address: { type: 'string' } } };
 const driver: EntityDef = { key: 'driver', module: 'drivers', labelEn: 'Driver', labelAr: 'سائق', titleField: 'name', searchFields: ['name', 'phone', 'licenseNo'], filterable: ['active', 'branchId'],
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, licenseNo: { type: 'string', max: 40 }, licenseExpiry: { type: 'date' }, branchId: { type: 'ref', entity: 'branch' }, active: { type: 'bool', default: true },
+    // smart dispatch: the driver's usual vehicle, the areas they cover and their daily shift
+    vehicleId: { type: 'ref', entity: 'fleetVehicle' }, shiftStart: { type: 'time' }, shiftEnd: { type: 'time' }, zones: { type: 'lines', max: 30, fields: { areaId: { type: 'ref', entity: 'area', required: true } } },
     userId: { type: 'string', readonly: true } } }; // login account (driver portal), set by the owner through /tenant/fleet/driver-accounts
 const fleetVehicle: EntityDef = { key: 'fleetVehicle', module: 'fleetVehicles', labelEn: 'Vehicle', labelAr: 'مركبة', titleField: 'plate', searchFields: ['plate', 'plateSearch'], filterable: ['status', 'type'],
   fields: { plate: { type: 'string', required: true, unique: true, max: 20 }, plateSearch: { type: 'string', readonly: true }, type: { type: 'enum', values: ['bike', 'car', 'van', 'truck'], required: true }, capacityKg: { type: 'int', min: 1, max: 100000, required: true },
-    status: { type: 'enum', values: ['active', 'maintenance', 'retired'], default: 'active' } },
+    costPerKm: { type: 'money' }, status: { type: 'enum', values: ['active', 'maintenance', 'retired'], default: 'active' } },
   beforeSave: (_c, { data }) => { const plate = String(data.plate).trim().replace(/\s+/g, ' ').toUpperCase(); return { ...data, plate, plateSearch: plate.replace(/\s+/g, '').toLowerCase() }; } };
 
 const shippingFeeRule: EntityDef = { key: 'shippingFeeRule', module: 'rates', labelEn: 'Shipping rate', labelAr: 'تعرفة شحن', titleField: 'name', searchFields: ['name'], filterable: ['serviceType', 'active'],
@@ -115,13 +118,14 @@ const A_NEXT: Record<string, string[]> = { assigned: ['accepted', 'cancelled'], 
 const assignment: EntityDef = { key: 'assignment', module: 'dispatch', labelEn: 'Dispatch assignment', labelAr: 'تكليف توصيل', titleField: '$code', subtitleField: 'status', autoCode: 'AS-', noDelete: true, filterable: ['shipmentId', 'driverId', 'vehicleId', 'status'],
   immutableWhen: { field: 'status', values: ['completed', 'cancelled'] },
   fields: { shipmentId: { type: 'ref', entity: 'shipment', required: true }, driverId: { type: 'ref', entity: 'driver', required: true }, vehicleId: { type: 'ref', entity: 'fleetVehicle' },
-    status: { type: 'enum', values: ['assigned', 'accepted', 'completed', 'cancelled'], default: 'assigned' } },
+    status: { type: 'enum', values: ['assigned', 'accepted', 'completed', 'cancelled'], default: 'assigned' },
+    score: { type: 'int', readonly: true }, reason: { type: 'string', readonly: true } }, // how well the chosen driver fits (0-100) and why, written when assigned
   beforeSave: (ctx, { action, data, existing }) => {
     if (action === 'create') {
       const s = ctx.get(String(data.shipmentId))!;
       if (!['created', 'picked_up', 'at_hub', 'failed_attempt'].includes(String(s.data.status))) ctx.fail(409, 'NOT_DISPATCHABLE', 'This shipment cannot be dispatched in its current state');
       if (activeAssignments(ctx, s.id).length) ctx.fail(409, 'ALREADY_ASSIGNED', 'The shipment already has an active assignment');
-      const d = ctx.get(String(data.driverId))!;
+      const d = ctx.get(String(data.driverId))!; if (!data.vehicleId && d.data.vehicleId) data = { ...data, vehicleId: d.data.vehicleId }; // the driver's usual vehicle
       if (d.data.active === false) ctx.fail(409, 'DRIVER_INACTIVE', 'The driver is not active');
       if (d.data.licenseExpiry && String(d.data.licenseExpiry) < today(ctx)) ctx.fail(409, 'LICENSE_EXPIRED', "The driver's licence has expired");
       if (data.vehicleId) {
@@ -129,7 +133,8 @@ const assignment: EntityDef = { key: 'assignment', module: 'dispatch', labelEn: 
         const load = ctx.find('assignment', { vehicleId: v.id }).filter((a) => ACTIVE_A.includes(String(a.data.status))).reduce((t, a) => t + Number(ctx.get(String(a.data.shipmentId))!.data.weightGrams), 0);
         if (load + Number(s.data.weightGrams) > Number(v.data.capacityKg) * 1000) ctx.fail(409, 'OVER_CAPACITY', 'The vehicle capacity would be exceeded');
       }
-      return { ...data, status: 'assigned' };
+      const fit = evaluate(ctx, dispatchEnv(ctx), s, d, currentPool(ctx));
+      return { ...data, status: 'assigned', ...(fit.ok ? { score: fit.score, reason: fit.reason } : { score: 0, reason: fit.why }) };
     }
     const next = String(data.status); const prev = String(existing!.data.status);
     if (next !== prev) {
@@ -221,6 +226,7 @@ export const fleet: ProductDef = {
       return { code: s!.code, status: s!.data.status, serviceType: s!.data.serviceType, recipientCity: s!.data.recipientCity, createdDate: s!.data.createdDate, expectedDate: s!.data.expectedDate ?? null, deliveredAt: s!.data.deliveredAt ?? null, timeline };
     } },
   ],
+  settings: DISPATCH_SETTINGS,
   employeeModules: { shipments: ['read', 'create', 'update'], fleetCustomers: ['read', 'create', 'update'], drivers: ['read'], fleetVehicles: ['read'], dispatch: ['read', 'create', 'update'], tracking: ['read'], collections: ['read'],
     shippingRequests: ['read', 'update'], inquiries: ['read', 'update'], branches: ['read'], network: ['read'], lineTrips: ['read', 'create', 'update'], rates: ['read'], areas: ['read'], invoices: ['read'] },
 };

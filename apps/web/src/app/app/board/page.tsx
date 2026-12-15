@@ -6,6 +6,7 @@ import { ApiError, api } from '@/lib/api';
 import { BOARDS } from '@/lib/boards';
 import { enumLabel, fieldLabel } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
+import { SmartDispatch } from '@/components/app/SmartDispatch';
 
 export default function Board() {
   const app = useApp(); const { locale } = app; const which = useSearchParams().get('b'); const cfg = (which && BOARDS[`${app.me.tenant.productSlug}:${which}`]) || BOARDS[app.me.tenant.productSlug];
@@ -46,6 +47,7 @@ export default function Board() {
       <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{cfg.title[locale]}</h1>
         <div className="row"><span className="muted small">{cfg.today ? today : ''}</span><button className="btn sm" onClick={res.reload}>{locale === 'ar' ? 'تحديث' : 'Refresh'}</button><Link className="btn sm" href={`/app/e/${cfg.entity}`}>{locale === 'ar' ? 'كل السجلات' : 'All records'}</Link></div></div>
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
+      {app.me.tenant.productSlug === 'fleet' && !which && app.can('dispatch.create') && <SmartDispatch onDone={res.reload} />}
       <div className="grid" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(240px, 1fr))`, alignItems: 'start' }}>
         {cfg.columns.map((col) => {
           const items = rows.filter((r) => r.data[cfg.statusField ?? 'status'] === col.status && (!col.only || r.data[col.only.field] === col.only.value));
@@ -64,7 +66,7 @@ export default function Board() {
                     <input className="ltr" aria-label={fieldLabel('trackingNumber', locale, def?.fields['trackingNumber'])} placeholder={fieldLabel('trackingNumber', locale, def?.fields['trackingNumber'])} value={shipOf(r.id).tracking} onChange={(e) => setShip((m) => ({ ...m, [r.id]: { ...shipOf(r.id), tracking: e.target.value } }))} />
                     <button className="btn sm primary" disabled={busy === r.id} onClick={() => move(r, cfg.shipping!.to, { ...(shipOf(r.id).carrier.trim() ? { carrier: shipOf(r.id).carrier.trim() } : {}), ...(shipOf(r.id).tracking.trim() ? { trackingNumber: shipOf(r.id).tracking.trim() } : {}) })}>{enumLabel(cfg.shipping.to, locale, sf)}</button></div>}
                   {canUpdate && cfg.payable && r.data[cfg.payable.field] === cfg.payable.from && !['cancelled', 'returned'].includes(String(r.data.status)) && <button className="btn sm" disabled={busy === r.id} onClick={() => markPaid(r)}>{locale === 'ar' ? 'تسجيل الدفع' : 'Record payment'}</button>}
-                  {canUpdate && col.next.length > 0 && <div className="row">{col.next.map((s) => <button key={s} className={`btn sm${['cancelled', 'no_show', 'returned', 'failed_attempt'].includes(s) ? ' danger' : ' primary'}`} disabled={busy === r.id} onClick={() => move(r, s)}>{enumLabel(s, locale, sf)}</button>)}</div>}
+                  {canUpdate && col.next.length > 0 && !(col.waitWhile && r.data[col.waitWhile]) && <div className="row">{col.next.map((s) => <button key={s} className={`btn sm${['cancelled', 'no_show', 'returned', 'failed_attempt'].includes(s) ? ' danger' : ' primary'}`} disabled={busy === r.id} onClick={() => move(r, s)}>{enumLabel(s, locale, sf)}</button>)}</div>}
                 </article>
               ))}
             </section>

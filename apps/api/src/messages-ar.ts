@@ -459,6 +459,7 @@ export const MESSAGE_AR: Record<string, string> = {
   "Unknown service": "خدمة غير معروفة",
   "Unknown setting key": "مفتاح إعداد غير معروف",
   "Unknown setting": "إعداد غير معروف",
+  "A setting value is outside its allowed range": "قيمة أحد الإعدادات خارج الحدود المسموحة",
   "Unknown shipping method": "طريقة شحن غير معروفة",
   "Unknown template": "قالب غير معروف",
   "Unknown transaction": "عملية غير معروفة",
