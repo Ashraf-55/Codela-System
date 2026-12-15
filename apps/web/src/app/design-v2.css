@@ -191,3 +191,4 @@ details.more-details { border: 1px dashed var(--border); border-radius: calc(var
 @media (max-width: 640px) { .ins-chart { padding-inline-start: 0; gap: 4px; } .ins-grid span { display: none; } }
 .ins, .ins .grid > *, .ins .ins-kpis > * { min-width: 0; } /* wide tables scroll inside their card instead of widening the page on phones */
 .pos-wide { grid-column: span 2; } @media (max-width: 760px) { .pos-wide { grid-column: auto; } } /* the menu takes two columns only where two fit */
+.mytask { flex-wrap: wrap; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); } .mytask:last-child { border-bottom: 0; } .mytask > .row { flex-wrap: wrap; }

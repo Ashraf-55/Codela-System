@@ -18,6 +18,8 @@ export function Cell({ field, value, name }: { field?: FieldMeta; value: unknown
   if (type === 'phone' || type === 'email' || type === 'time') return <span className="mono">{String(value)}</span>;
   if (Array.isArray(value)) return <LinesView rows={value as Record<string, unknown>[]} meta={field?.fields} />;
   if (typeof value === 'object') return <span className="mono small">{JSON.stringify(value)}</span>;
+  if (!type && typeof value === 'number') return <span className="mono">{numFmt(value, locale)}</span>; // computed line values (qty) read in the user's digits
+  if (!type && (name === 'type' || name === 'kind') && typeof value === 'string') return <>{enumLabel(value, locale)}</>; // computed line kind: product / service / part
   return <>{String(value)}</>;
 }
 export function LinesView({ rows, meta }: { rows: Record<string, unknown>[]; meta?: Record<string, FieldMeta> }) {

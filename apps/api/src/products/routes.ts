@@ -51,10 +51,12 @@ export function productTenantRouter(db: Db) {
   r.get('/p-meta', (req, res, next) => {
     try {
       const p = productOf(db, req.auth!.tenantId);
-      const entities = p.entities.filter((e) => hasPermission(req.auth!.permissions, `${e.module}.read`)).map((e) => ({
+      // `auto`: the server fills this field for this user, so forms do not ask for it (an employee's own name on their leave request; the approval status for someone who cannot approve)
+      const autoOf = (e: EntityDef) => { const own = e.ownRows ? ownScope(req, p, e) : null; const set = new Set<string>(); if (own && !own.team) set.add(own.field); if (e.approvals && !hasPermission(req.auth!.permissions, `${e.module}.approve`)) set.add(e.approvals.field); return set; };
+      const entities = p.entities.filter((e) => hasPermission(req.auth!.permissions, `${e.module}.read`)).map((e) => ({ auto: autoOf(e), e })).map(({ auto, e }) => ({
         key: e.key, module: e.module, group: groupOf(p.slug, e.key) ?? 'setup', noCreate: !!e.noCreate, partyRole: PARTY_ROLE_BY_ENTITY[e.key], labelEn: e.labelEn, labelAr: e.labelAr, titleField: e.titleField, filterable: e.filterable ?? [], noDelete: !!e.noDelete, noUpdate: !!e.noUpdate,
-        autoCode: !!e.autoCode, canCreate: hasPermission(req.auth!.permissions, `${e.module}.create`), canUpdate: hasPermission(req.auth!.permissions, `${e.module}.update`), canDelete: hasPermission(req.auth!.permissions, `${e.module}.delete`), canApprove: hasPermission(req.auth!.permissions, `${e.module}.approve`), canExport: hasPermission(req.auth!.permissions, `${e.module}.export`),
-        fields: Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, { type: f.type, required: !!f.required, readonly: !!f.readonly, hidden: !!f.hidden, values: f.values, entity: f.entity, default: f.default, fields: f.fields, labelAr: f.labelAr, labelEn: f.labelEn, valueLabels: f.valueLabels }])) }));
+        autoCode: !!e.autoCode, canCreate: hasPermission(req.auth!.permissions, `${e.module}.create`), canUpdate: hasPermission(req.auth!.permissions, `${e.module}.update`), canDelete: hasPermission(req.auth!.permissions, `${e.module}.delete`), canApprove: hasPermission(req.auth!.permissions, `${e.module}.approve`), approvalValues: e.approvals?.values ?? [], lockedWhen: e.immutableWhen ?? null, canExport: hasPermission(req.auth!.permissions, `${e.module}.export`),
+        fields: Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, { type: f.type, required: !!f.required, readonly: !!f.readonly, hidden: !!f.hidden, auto: auto.has(k), values: f.values, entity: f.entity, default: f.default, fields: f.fields, labelAr: f.labelAr, labelEn: f.labelEn, valueLabels: f.valueLabels }])) }));
       res.json({ data: { product: p.slug, entities, groups: groupsFor(p.slug) } });
     } catch (e) { next(e); }
   });
@@ -118,6 +120,9 @@ export function productTenantRouter(db: Db) {
     try {
       const p = productOf(db, req.auth!.tenantId); const kpis: Record<string, number> = {}; const labels: Record<string, { en: string; ar: string; money: boolean }> = {};
       const byKey = new Map(p.kpis.map((x) => [x.key, x] as const));
+      // a user who sees only some rows of a table (their own tasks, their department's leaves) gets no company-wide totals built on it
+      const scopedCache = new Map<string, boolean>(); const scoped = (entity: string) => { if (!scopedCache.has(entity)) scopedCache.set(entity, !!ownScope(req, p, entityOf(p, entity))); return scopedCache.get(entity)!; };
+      const kpiScoped = (k: (typeof p.kpis)[number]): boolean => scoped(k.entity) || [...(k.derived?.plus ?? []), ...(k.derived?.minus ?? [])].some((x) => kpiScoped(byKey.get(x)!));
       const repo = repoFor(db, req.auth!.tenantId); // cache misses are computed in a worker thread (plan 4.4)
       const val = async (k: (typeof p.kpis)[number]): Promise<number> => {
         if (!k.derived) return repo.kpiAsync(k);
@@ -127,17 +132,18 @@ export function productTenantRouter(db: Db) {
         if (k.hidden) continue; // building blocks of derived KPIs
         const def = entityOf(p, k.entity);
         if (!hasPermission(req.auth!.permissions, k.permission ?? `${def.module}.read`)) continue;
+        if (kpiScoped(k)) continue;
         kpis[k.key] = await val(k); labels[k.key] = { en: k.labelEn, ar: k.labelAr, money: !!k.money };
       }
-      const reports = p.reports.filter((x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`)).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum' && entityOf(p, x.entity).fields[x.field ?? '']?.type === 'money', ...((f) => ({ groupRef: f?.type === 'ref' ? f.entity ?? null : null, valueLabels: f?.type === 'enum' ? f.valueLabels : undefined }))(entityOf(p, x.entity).fields[x.groupBy]) }));
-      res.json({ data: { kpis, labels, reports } });
+      const reports = p.reports.filter((x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`) && !scoped(x.entity)).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum' && entityOf(p, x.entity).fields[x.field ?? '']?.type === 'money', ...((f) => ({ groupRef: f?.type === 'ref' ? f.entity ?? null : null, valueLabels: f?.type === 'enum' ? f.valueLabels : undefined }))(entityOf(p, x.entity).fields[x.groupBy]) }));
+      res.json({ data: { kpis, labels, reports, scoped: p.entities.filter((e) => e.ownRows && hasPermission(req.auth!.permissions, `${e.module}.read`) && scoped(e.key)).map((e) => e.key) } }); // tables this user sees only their own rows of
     } catch (e) { next(e); }
   });
   r.get('/reports/:key', async (req, res, next) => {
     try {
       const p = productOf(db, req.auth!.tenantId); const rep = p.reports.find((x) => x.key === req.params.key);
       if (!rep) throw notFound('Unknown report');
-      need(req, entityOf(p, rep.entity), 'read');
+      need(req, entityOf(p, rep.entity), 'read'); if (ownScope(req, p, entityOf(p, rep.entity))) throw forbidden(); // company-wide totals over rows this user may not see
       res.json({ data: await repoFor(db, req.auth!.tenantId).reportAsync(rep) });
     } catch (e) { next(e); }
   });
@@ -406,6 +412,20 @@ export function productTenantRouter(db: Db) {
     const staff = depIds.length && src ? repo.each(src, { forced: { departmentId: depIds } }, 5_000).map((x) => x.id) : [];
     return { field: o.field, self, team, ids: [...new Set([...self, ...staff])] };
   };
+  /** Names of what these rows point at, for targets this user may not list (an employee's own name on their leave request): the row is visible, so its references may be named. Same text as the app's own titles. */
+  const refTitles = (req: Request, p: ProductDef, def: EntityDef, rows: { data: unknown }[]) => {
+    const out: Record<string, Record<string, string>> = {};
+    for (const [k, f] of Object.entries(def.fields)) {
+      const target = f.type === 'ref' && f.entity ? p.entities.find((e) => e.key === f.entity) : undefined;
+      if (!target || hasPermission(req.auth!.permissions, `${target.module}.read`)) continue;
+      for (const id of [...new Set(rows.map((r) => (r.data as Record<string, unknown>)[k]).filter((x): x is string => typeof x === 'string'))].slice(0, 200)) {
+        const t = getRecord(db, req.auth!.tenantId, id); if (!t || t.entityType !== target.key) continue;
+        const base = target.titleField === '$code' ? t.code : (t.data as Record<string, unknown>)[target.titleField];
+        (out[target.key] ??= {})[id] = [base ?? id.slice(0, 8), target.titleField !== '$code' && t.code ? `· ${t.code}` : ''].filter(Boolean).join(' ');
+      }
+    }
+    return out;
+  };
   r.get('/p/:entity', (req, res, next) => {
     try {
       const p = productOf(db, req.auth!.tenantId); const def = entityOf(p, String(req.params.entity)); need(req, def, 'read');
@@ -413,7 +433,7 @@ export function productTenantRouter(db: Db) {
       const params = Object.fromEntries(Object.entries(req.query).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
       const own = ownScope(req, p, def); if (own && !own.ids.length) { res.json({ data: [], meta: { total: 0, page: q.page, pageSize: q.pageSize, capped: false, hasMore: false } }); return; }
       const { rows, total, capped, hasMore, nextCursor } = repoFor(db, req.auth!.tenantId).list(def, { q: q.q, page: q.page, pageSize: q.pageSize, sort: q.sort, dir: q.dir, params, forced: own ? { [own.field]: own.ids } : undefined, cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined });
-      res.json({ data: rows.map(publicRow), meta: { total, page: q.page, pageSize: q.pageSize, capped, hasMore, nextCursor } });
+      res.json({ data: rows.map(publicRow), meta: { total, page: q.page, pageSize: q.pageSize, capped, hasMore, nextCursor, refTitles: refTitles(req, p, def, rows) } });
     } catch (e) { next(e); }
   });
   /** Business: stock per warehouse (product x warehouse), computed from the movement ledger. */
@@ -455,7 +475,7 @@ export function productTenantRouter(db: Db) {
       if (!rec || rec.entityType !== def.key) throw notFound(`${def.labelEn} not found`);
       const own = ownScope(req, p, def); if (own && !own.ids.includes(String((rec.data as Record<string, unknown>)[own.field]))) throw notFound(`${def.labelEn} not found`); // somebody else's row looks like a missing one
       if (def.sensitive) db.insert(auditLogs).values({ action: 'record.read', tenantId: req.auth!.tenantId, actorId: req.auth!.userId, entity: def.key, entityId: rec.id }).run();
-      res.json({ data: publicRow(rec) });
+      res.json({ data: publicRow(rec), meta: { refTitles: refTitles(req, p, def, [rec]) } });
     } catch (e) { next(e); }
   });
   r.post('/p/:entity', (req, res, next) => {

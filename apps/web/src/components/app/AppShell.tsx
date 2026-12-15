@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { themeToCssVars, type ProductSlug } from '@codela/design';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, onRefTitles } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
 import { BOARDS } from '@/lib/boards';
 import { fontsHref } from '@/lib/fonts';
@@ -11,9 +11,9 @@ import { LocaleSwitch, ThemeToggle, useI18n } from '../Providers';
 import { QuickAdd } from './QuickAdd';
 import { Tour } from './Tour';
 
-export interface FieldMeta { type: string; required: boolean; readonly: boolean; hidden?: boolean; values?: string[]; entity?: string; default?: unknown; fields?: Record<string, FieldMeta>; labelAr?: string; labelEn?: string; valueLabels?: Record<string, [string, string]> }
+export interface FieldMeta { type: string; required: boolean; readonly: boolean; hidden?: boolean; auto?: boolean; values?: string[]; entity?: string; default?: unknown; fields?: Record<string, FieldMeta>; labelAr?: string; labelEn?: string; valueLabels?: Record<string, [string, string]> }
 export interface GroupMeta { order: number; icon: string; ar: string; en: string }
-export interface EntityMeta { key: string; module: string; group?: string; partyRole?: string; noCreate?: boolean; labelEn: string; labelAr: string; titleField: string; filterable: string[]; noDelete: boolean; noUpdate: boolean; autoCode: boolean; canExport?: boolean; canApprove?: boolean; canCreate: boolean; canUpdate: boolean; canDelete: boolean; fields: Record<string, FieldMeta> }
+export interface EntityMeta { key: string; module: string; group?: string; partyRole?: string; noCreate?: boolean; labelEn: string; labelAr: string; titleField: string; filterable: string[]; noDelete: boolean; noUpdate: boolean; autoCode: boolean; canExport?: boolean; canApprove?: boolean; approvalValues?: string[]; lockedWhen?: { field: string; values: string[] } | null; canCreate: boolean; canUpdate: boolean; canDelete: boolean; fields: Record<string, FieldMeta> }
 export interface Me { user: { id: string; email: string; name: string }; tenant: { id: string; slug: string; name: string; productSlug: string; currency: string }; role: string; permissions: string[] }
 export interface Rec { id: string; code: string | null; entityType: string; data: Record<string, any>; createdAt: string; updatedAt: string }
 interface Ctx {
@@ -52,6 +52,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [router]);
   useEffect(() => { if (!state) return; api<any[]>('/tenant/notifications').then((r) => setUnread(r.data.filter((n) => !n.readAt).length)).catch(() => {}); api<any>('/tenant/subscription').then((r) => setAccess(r.data)).catch(() => {}); api<any[]>('/tenant/announcements').then((r) => setAnns(r.data)).catch(() => {}); }, [state, path]);
 
+  useEffect(() => { onRefTitles((titles) => setRefs((p) => { const n = { ...p }; for (const [k, m] of Object.entries(titles)) { const have = new Set((n[k] ?? []).map((x) => x.id)); n[k] = [...(n[k] ?? []), ...Object.entries(m).filter(([id]) => !have.has(id)).map(([id, title]) => ({ id, title }))]; } return n; }));
+    return () => onRefTitles(null); }, []);
   const ensureRefs = useCallback((keys: (string | undefined)[]) => {
     for (const k of keys) {
       if (!k || asked.current.has(k) || !state?.entities.some((e) => e.key === k)) continue; asked.current.add(k);

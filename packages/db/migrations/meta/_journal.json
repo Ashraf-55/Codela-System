@@ -155,6 +155,13 @@
       "when": 1795400000000,
       "tag": "0021_search_fts_rollups",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1795500000000,
+      "tag": "0022_real_updated_at",
+      "breakpoints": true
     }
   ]
 }

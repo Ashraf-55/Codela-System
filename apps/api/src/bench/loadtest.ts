@@ -39,7 +39,7 @@ async function main() {
     // ---- fill one business with RECORDS records (patients 40%, appointments 40%, invoices 10%, payments 10%) ----
     const t0 = Date.now(); const db = new Database(file); db.pragma('busy_timeout = 20000'); db.pragma('journal_mode = WAL'); db.pragma('synchronous = OFF');
     db.exec("update plans set limits = json_set(limits, '$.maxRecords', 5000000)"); // the throw-away database only: the benchmark business must be allowed to hold and add this many records
-    const insR = db.prepare('insert into records (id, tenant_id, entity_type, code, unique_key, data, created_by, created_at) values (?,?,?,?,?,?,null,?)');
+    const insR = db.prepare('insert into records (id, tenant_id, entity_type, code, unique_key, data, created_by, created_at, updated_at) values (?,?,?,?,?,?,null,?,?)'); const insRec = (...a: unknown[]) => insR.run(...a, a[6]); // updated_at starts equal to created_at
     const insS = db.prepare('insert into search_index (id, tenant_id, entity_type, entity_id, title, subtitle, keywords, permission_key) values (?,?,?,?,?,?,?,?)');
     const nP = Math.floor(RECORDS * 0.4), nA = Math.floor(RECORDS * 0.4), nI = Math.floor(RECORDS * 0.1), nPay = RECORDS - nP - nA - nI;
     const patientIds: string[] = []; const doctorIds = Array.from({ length: 12 }, () => randomUUID()); const invoiceIds: string[] = [];
@@ -47,13 +47,13 @@ async function main() {
       const ts = (i: number) => new Date(Date.UTC(2025, 0, 1) + i * 40000).toISOString();
       for (let i = 0; i < nP; i++) { const id = randomUUID(); patientIds.push(id); const name = `${pick(FIRST, ri(1000))} ${pick(LAST, ri(1000))} ${pick(LAST, i)}`; const phone = `010${String(10000000 + i).slice(-8)}`;
         const data = { name, phone, email: i % 3 === 0 ? `p${i}@mail.test` : null, gender: i % 2 ? 'male' : 'female', birthDate: `19${60 + (i % 40)}-0${1 + (i % 9)}-1${i % 9}` }; const code = `PAT-${String(i + 1).padStart(6, '0')}`;
-        insR.run(id, tenantId, 'patient', code, null, JSON.stringify(data), ts(i)); insS.run(randomUUID(), tenantId, 'patient', id, name, code, normalize([name, code, id, phone, data.email].filter(Boolean).join(' ')), 'patients.read'); }
+        insRec(id, tenantId, 'patient', code, null, JSON.stringify(data), ts(i)); insS.run(randomUUID(), tenantId, 'patient', id, name, code, normalize([name, code, id, phone, data.email].filter(Boolean).join(' ')), 'patients.read'); }
       for (let i = 0; i < nA; i++) { const id = randomUUID(); const date = day(ri(700)); const code = `APT-${String(i + 1).padStart(6, '0')}`;
-        const data = { patientId: pick(patientIds, ri(nP)), doctorId: pick(doctorIds, i), date, startTime: `${9 + (i % 8)}:00`, status: pick(statuses, ri(4)), notes: null }; insR.run(id, tenantId, 'appointment', code, null, JSON.stringify(data), ts(nP + i));
+        const data = { patientId: pick(patientIds, ri(nP)), doctorId: pick(doctorIds, i), date, startTime: `${9 + (i % 8)}:00`, status: pick(statuses, ri(4)), notes: null }; insRec(id, tenantId, 'appointment', code, null, JSON.stringify(data), ts(nP + i));
         insS.run(randomUUID(), tenantId, 'appointment', id, code, code, normalize([code, id, date].join(' ')), 'appointments.read'); }
       for (let i = 0; i < nI; i++) { const id = randomUUID(); invoiceIds.push(id); const total = 10000 + ri(90000); const paid = i % 3 === 0 ? total : 0; const data = { patientId: pick(patientIds, ri(nP)), status: paid ? 'paid' : 'issued', total, paidAmount: paid, balance: total - paid, lines: [] };
-        insR.run(id, tenantId, 'invoice', `INV-${String(i + 1).padStart(6, '0')}`, null, JSON.stringify(data), ts(i)); }
-      for (let i = 0; i < nPay; i++) { const data = { invoiceId: pick(invoiceIds, ri(nI)), amount: 5000 + ri(50000), method: pick(['cash', 'card', 'transfer', 'instapay'], i), date: day(ri(700)) }; insR.run(randomUUID(), tenantId, 'payment', `PAY-${String(i + 1).padStart(6, '0')}`, null, JSON.stringify(data), ts(i)); }
+        insRec(id, tenantId, 'invoice', `INV-${String(i + 1).padStart(6, '0')}`, null, JSON.stringify(data), ts(i)); }
+      for (let i = 0; i < nPay; i++) { const data = { invoiceId: pick(invoiceIds, ri(nI)), amount: 5000 + ri(50000), method: pick(['cash', 'card', 'transfer', 'instapay'], i), date: day(ri(700)) }; insRec(randomUUID(), tenantId, 'payment', `PAY-${String(i + 1).padStart(6, '0')}`, null, JSON.stringify(data), ts(i)); }
     })();
     db.close(); const seedSec = ((Date.now() - t0) / 1000).toFixed(1);
     const sample = ((await (await sfetch(`${base}/tenant/p/patient?pageSize=1&sort=createdAt&dir=asc`, { headers: { cookie } })).json()) as { data: { data: { name: string } }[] }).data?.[0];

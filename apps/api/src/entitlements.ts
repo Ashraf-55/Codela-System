@@ -61,10 +61,18 @@ export function assertWritable(db: Db, tenantId: string) {
   const e = getEntitlements(db, tenantId, new Date(), 'maxBranches'); // access check only: no usage counting
   if (e.access !== 'full') throw new HttpError(402, 'SUBSCRIPTION_INACTIVE', 'Subscription is not active; your data is safe and read-only until you renew');
 }
+/** Records used per business, between exact counts: every passed check adds to it, so it never runs behind this process's own writes.
+ *  Counting every record of a big business on each write was the largest cost of a write (plan 4.4); near the limit, or after 30s, it is counted exactly again. */
+const recordEstimate = new Map<string, { n: number; at: number }>();
+const ESTIMATE_MS = 30_000; const NEAR = 0.95;
 export function assertWithinLimit(db: Db, tenantId: string, key: 'maxEmployees' | 'maxRecords' | 'maxBranches', adding = 1) {
-  const e = getEntitlements(db, tenantId, new Date(), key);
+  const e = getEntitlements(db, tenantId, new Date(), 'maxBranches'); // limits only; the count below is the one that matters
   const limit = e.limits[key];
-  if (typeof limit === 'number' && e.usage[key] + adding > limit)
-    throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', `Plan limit reached for ${key} (${limit}). Upgrade your plan or add an add-on.`);
+  if (typeof limit !== 'number') return;
+  const est = key === 'maxRecords' ? recordEstimate.get(tenantId) : undefined; const now = Date.now();
+  if (est && now - est.at < ESTIMATE_MS && est.n + adding <= limit * NEAR) { est.n += adding; return; }
+  const used = usage(db, tenantId, key)[key];
+  if (used + adding > limit) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', `Plan limit reached for ${key} (${limit}). Upgrade your plan or add an add-on.`);
+  if (key === 'maxRecords') recordEstimate.set(tenantId, { n: used + adding, at: now });
 }
 export const tenantProduct = (db: Db, tenantId: string) => db.select({ p: tenants.productSlug }).from(tenants).where(eq(tenants.id, tenantId)).get()?.p;

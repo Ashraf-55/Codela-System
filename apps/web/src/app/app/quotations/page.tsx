@@ -16,7 +16,7 @@ export default function Quotations() {
   const app = useApp(); const { locale } = useI18n(); const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const qs = useAsync(() => api<Rec[]>('/tenant/p/quotation?pageSize=100&sort=createdAt&dir=desc').then((r) => r.data), []);
   const customers = useAsync(() => api<Rec[]>('/tenant/p/customer?pageSize=100').then((r) => r.data).catch(() => [] as Rec[]), []);
-  const deals = useAsync(() => api<Rec[]>('/tenant/p/deal?pageSize=100').then((r) => r.data).catch(() => [] as Rec[]), []);
+  const deals = useAsync(() => (app.entity('deal') ? api<Rec[]>('/tenant/p/deal?pageSize=100').then((r) => r.data).catch(() => [] as Rec[]) : Promise.resolve([] as Rec[])), []); // only for users who may read deals
   const [f, setF] = useState<ReturnType<typeof blank> | null>(null); const [view, setView] = useState(''); const [status, setStatus] = useState(''); const [q, setQ] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const [busy, setBusy] = useState(false);
   const cname = useMemo(() => new Map((customers.data ?? []).map((c) => [c.id, String(c.data.name)])), [customers.data]);
@@ -57,7 +57,7 @@ export default function Quotations() {
         <h2 style={{ margin: 0 }}>{f.id ? t('تعديل عرض السعر', 'Edit quotation') : t('عرض سعر جديد', 'New quotation')}</h2>
         <div className="grid g3">
           <label className="field">{t('العميل', 'Customer')}<select value={f.customerId} onChange={(e) => setF({ ...f, customerId: e.target.value, dealId: '' })}><option value="">—</option>{(customers.data ?? []).map((c) => <option key={c.id} value={c.id}>{String(c.data.name)}</option>)}</select></label>
-          <label className="field">{t('الصفقة (اختياري)', 'Deal (optional)')}<select value={f.dealId} onChange={(e) => setF({ ...f, dealId: e.target.value })}><option value="">—</option>{(deals.data ?? []).filter((d) => d.data.customerId === f.customerId).map((d) => <option key={d.id} value={d.id}>{String(d.data.title ?? d.code)}</option>)}</select></label>
+          {app.entity('deal') && <label className="field">{t('الصفقة (اختياري)', 'Deal (optional)')}<select value={f.dealId} onChange={(e) => setF({ ...f, dealId: e.target.value })}><option value="">—</option>{(deals.data ?? []).filter((d) => d.data.customerId === f.customerId).map((d) => <option key={d.id} value={d.id}>{String(d.data.title ?? d.code)}</option>)}</select></label>}
           <label className="field">{t('عنوان العرض', 'Title')}<input maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
           <label className="field">{t('صالح حتى', 'Valid until')}<input type="date" value={f.validUntil} onChange={(e) => setF({ ...f, validUntil: e.target.value })} /></label>
           <label className="field">{t('الخصم', 'Discount')}<input type="number" min={0} step="0.01" value={f.discount} onChange={(e) => setF({ ...f, discount: e.target.value })} /></label>

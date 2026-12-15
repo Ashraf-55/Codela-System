@@ -4,9 +4,10 @@ import { api } from '@/lib/api';
 import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
 import { ReportCard, num, type ReportMeta } from '@/components/app/ReportCard';
+import { MyTasks } from '@/components/app/MyTasks';
 import { useEffect, useState } from 'react';
 
-interface Dash { kpis: Record<string, number>; labels: Record<string, { en: string; ar: string; money: boolean }>; reports: ReportMeta[] }
+interface Dash { kpis: Record<string, number>; labels: Record<string, { en: string; ar: string; money: boolean }>; reports: ReportMeta[]; scoped?: string[] }
 
 const QUICK: Record<string, { href: string; ar: string; en: string }[]> = {
   booking: [{ href: '/app/calendar', ar: 'التقويم', en: 'Calendar' }, { href: '/app/e/appointment/new', ar: 'حجز جديد', en: 'New booking' }],
@@ -44,10 +45,11 @@ export default function Dashboard() {
       <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('dashboard')} · {app.me.tenant.name}</h1>
         <div className="row">{(QUICK[app.me.tenant.productSlug] ?? []).filter((q) => !q.href.includes('/e/') || app.entity(q.href.split('/')[3])?.canCreate).map((q, i) => <Link key={q.href} className={`btn sm${i === 0 ? ' primary' : ''}`} href={q.href}>{locale === 'ar' ? q.ar : q.en}</Link>)}
           {!QUICK[app.me.tenant.productSlug] && app.entities.filter((e) => e.canCreate).slice(0, 3).map((e) => <Link key={e.key} className="btn sm primary" href={`/app/e/${e.key}/new`}>+ {app.label(e)}</Link>)}</div></div>
-      <GettingStarted />
+      {app.can('tenant.settings') && <GettingStarted />}
+      {d.scoped?.includes('task') && <MyTasks />}
       <div className="grid g4">{Object.entries(d.kpis).map(([k, v]) => <div key={k} className="card kpi"><span>{d.labels[k][locale]}</span><b className="mono">{d.labels[k].money ? app.money(v) : num(v, locale)}</b></div>)}</div>
-      <h2 style={{ fontSize: '1.2rem', margin: 0 }}>{t('reports')}</h2>
-      <div className="grid g2" style={{ alignItems: 'start' }}>{d.reports.map((r) => <ReportCard key={r.key} r={r} />)}</div>
+      {d.reports.length > 0 && <><h2 style={{ fontSize: '1.2rem', margin: 0 }}>{t('reports')}</h2>
+      <div className="grid g2" style={{ alignItems: 'start' }}>{d.reports.map((r) => <ReportCard key={r.key} r={r} />)}</div></>}
     </>
   );
 }

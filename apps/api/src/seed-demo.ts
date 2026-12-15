@@ -150,6 +150,7 @@ async function main() {
       // step 6: departments, salaries, attendance, leave, a payroll draft, a review, and the automations (a service's standard tasks; an accepted offer opens its project and contract)
       const put = (entity: string, id: string, body: object) => agent.patch(`/api/v1/tenant/p/${entity}/${id}`).set('x-csrf-token', csrf).send(body);
       await login('منى (مدير المشروع)', 'mona@demo.local', 'project_manager'); // a department manager: sees her departments only
+      await login('هاني (محاسب)', 'acc@demo.local', 'accountant'); // the accountant: invoices, payments, expenses and ledgers only
       const dDesign = await mk('department', { name: 'التصميم والمحتوى', managerId: mona }); const dDev = await mk('department', { name: 'البرمجة', managerId: mona });
       await put('employee', mona, { departmentId: dDev, position: 'مدير مشاريع', salary: 2200000, hireDate: '2023-02-01' }); await put('employee', emp, { departmentId: dDev, position: 'مطور', salary: 1500000, hireDate: '2024-06-15' });
       await put('employee', des, { departmentId: dDesign, position: 'مصممة جرافيك', salary: 1300000, hireDate: '2024-09-01' }); await mk('employee', { name: 'كريم (مصور مستقل)', kind: 'freelancer', position: 'مصور', departmentId: dDesign });
@@ -181,10 +182,10 @@ async function main() {
     if (!t) rows.push('bulk: demo-medical not found'); else {
       raw.exec("update plans set limits = json_set(limits, '$.maxRecords', 5000000)"); // local demo database only
       const first = ['محمد', 'أحمد', 'علي', 'عمر', 'خالد', 'منى', 'سارة', 'نور'], last = ['سالم', 'حسين', 'منصور', 'جابر', 'نصار', 'فؤاد', 'رمضان', 'عثمان'];
-      const insR = raw.prepare('insert into records (id, tenant_id, entity_type, code, unique_key, data, created_by, created_at) values (?,?,?,?,null,?,null,?)');
+      const insR = raw.prepare('insert into records (id, tenant_id, entity_type, code, unique_key, data, created_by, created_at, updated_at) values (?,?,?,?,null,?,null,?,?)');
       const insS = raw.prepare('insert into search_index (id, tenant_id, entity_type, entity_id, title, subtitle, keywords, permission_key) values (?,?,?,?,?,?,?,?)');
       raw.transaction(() => { for (let i = 0; i < bulk; i++) { const id = randomUUID(); const name = `${first[i % 8]} ${last[(i >> 3) % 8]} ${i + 1}`; const code = `PT-B${i + 1}`;
-        insR.run(id, t, 'patient', code, JSON.stringify({ name, phone: `0102${String(1000000 + i)}`, gender: i % 2 ? 'male' : 'female', birthDate: '1990-05-01' }), new Date(Date.UTC(2025, 0, 1) + i * 60000).toISOString());
+        insR.run(id, t, 'patient', code, JSON.stringify({ name, phone: `0102${String(1000000 + i)}`, gender: i % 2 ? 'male' : 'female', birthDate: '1990-05-01' }), ...Array(2).fill(new Date(Date.UTC(2025, 0, 1) + i * 60000).toISOString()));
         insS.run(randomUUID(), t, 'patient', id, name, code, `${name} ${code}`.toLowerCase(), 'patients.read'); } })();
       rows.push(`bulk: ${bulk} patients added to demo-medical`);
     }

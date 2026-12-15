@@ -14,7 +14,11 @@ export function toApiError(status: number, json: ErrBody | undefined, fallback: 
 export type Scope = 'tenant' | 'platform' | 'portal';
 const cookie = (name: string) => (typeof document === 'undefined' ? '' : document.cookie.split('; ').find((c) => c.startsWith(name + '='))?.split('=')[1] ?? '');
 
-export interface Res<T> { data: T; meta?: { total: number; page: number; pageSize: number } }
+export type RefTitles = Record<string, Record<string, string>>;
+export interface Res<T> { data: T; meta?: { total: number; page: number; pageSize: number; refTitles?: RefTitles } }
+/** The app shell listens here: names the server sends for references this user cannot list themselves (so they are never shown as raw ids). */
+let refTitlesListener: ((t: RefTitles) => void) | null = null;
+export const onRefTitles = (fn: ((t: RefTitles) => void) | null) => { refTitlesListener = fn; };
 /** Browser API client. All calls go through the same-origin proxy (/api/v1/*), which forwards cookies and the tenant host. */
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; scope?: Scope; site?: string } = {}): Promise<Res<T>> {
   const method = opts.method ?? 'GET';
@@ -25,6 +29,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   const res = await fetch(`/api/v1${path}`, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body), credentials: 'same-origin', cache: 'no-store' });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw toApiError(res.status, json, res.statusText);
+  const titles = (json as Res<T>).meta?.refTitles; if (titles && refTitlesListener && Object.keys(titles).length) refTitlesListener(titles);
   return json as Res<T>;
 }
 

@@ -25,7 +25,22 @@ export function createDb(file: string): Db {
     sqlite.pragma('wal_autocheckpoint = 1000');
     sqlite.pragma('journal_size_limit = 67108864');
   }
+  cachePrepared(sqlite);
   const db = drizzle(sqlite, { schema });
   migrate(db, { migrationsFolder: MIGRATIONS });
   return db;
+}
+
+/** Reuse prepared statements by their SQL text: drizzle prepares every query again, which was about a fifth of a request (plan 4.4).
+ *  A statement still being iterated is never handed out twice, and its output mode (raw/pluck/expand) is reset because callers set it per call. */
+const PREPARED_MAX = 2000;
+function cachePrepared(sqlite: Database.Database) {
+  const prepare = sqlite.prepare.bind(sqlite); const cache = new Map<string, Database.Statement>();
+  sqlite.prepare = ((source: string) => {
+    const hit = cache.get(source);
+    if (hit && !hit.busy) { if (hit.reader) { hit.raw(false); hit.pluck(false); hit.expand(false); } return hit; }
+    const stmt = prepare(source);
+    if (!hit) { if (cache.size >= PREPARED_MAX) cache.clear(); cache.set(source, stmt); }
+    return stmt;
+  }) as typeof sqlite.prepare;
 }

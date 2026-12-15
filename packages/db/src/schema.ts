@@ -3,6 +3,8 @@ import { sql } from 'drizzle-orm';
 
 const id = () => text('id').primaryKey().$defaultFn(() => crypto.randomUUID());
 const createdAt = () => text('created_at').notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`);
+/** Its own column, set on insert and on every drizzle update (until migration 0022 it was mapped onto created_at by mistake, so edits overwrote the creation date). */
+const updatedAt = () => text('updated_at').notNull().$defaultFn(() => new Date().toISOString()).$onUpdateFn(() => new Date().toISOString());
 
 // ---------- Platform / identity ----------
 export const products = sqliteTable('products', {
@@ -210,7 +212,7 @@ export const searchIndex = sqliteTable('search_index', {
   subtitle: text('subtitle'),
   keywords: text('keywords').notNull(), // normalized, space separated
   permissionKey: text('permission_key').notNull(),
-  updatedAt: createdAt(),
+  updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('search_entity_uq').on(t.tenantId, t.entityType, t.entityId), index('search_tenant_ix').on(t.tenantId)]);
 
 export const notifications = sqliteTable('notifications', {
@@ -231,7 +233,7 @@ export const tenantSites = sqliteTable('tenant_sites', {
   draft: text('draft', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
   published: text('published', { mode: 'json' }).$type<Record<string, unknown> | null>(),
   publishedAt: text('published_at'),
-  updatedAt: createdAt(),
+  updatedAt: updatedAt(),
 });
 
 export const domains = sqliteTable('domains', {
@@ -267,7 +269,7 @@ export const leads = sqliteTable('leads', {
   ownerId: text('owner_id').references(() => users.id, { onDelete: 'set null' }),
   notes: text('notes'),
   createdAt: createdAt(),
-  updatedAt: createdAt(),
+  updatedAt: updatedAt(),
 }, (t) => [index('leads_stage_ix').on(t.stage), index('leads_created_ix').on(t.createdAt), index('leads_owner_ix').on(t.ownerId)]);
 
 export const internalTasks = sqliteTable('internal_tasks', {
@@ -285,7 +287,7 @@ export const internalTasks = sqliteTable('internal_tasks', {
 export const platformSettings = sqliteTable('platform_settings', {
   key: text('key').primaryKey(),
   value: text('value', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
-  updatedAt: createdAt(),
+  updatedAt: updatedAt(),
 });
 
 // ---------- Generic product records (declarative entities) ----------
@@ -300,9 +302,10 @@ export const records = sqliteTable('records', {
   data: text('data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
   createdBy: text('created_by'),
   createdAt: createdAt(),
-  updatedAt: createdAt(),
+  updatedAt: updatedAt(),
 }, (t) => [
   index('records_tenant_type_ix').on(t.tenantId, t.entityType, t.createdAt),
+  index('records_tenant_type_upd_ix').on(t.tenantId, t.entityType, t.updatedAt),
   uniqueIndex('records_code_uq').on(t.tenantId, t.entityType, t.code),
   uniqueIndex('records_unique_uq').on(t.tenantId, t.entityType, t.uniqueKey),
 ]);

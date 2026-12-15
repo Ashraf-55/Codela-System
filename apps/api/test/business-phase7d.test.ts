@@ -228,3 +228,48 @@ describe('department managers, the lead-to-deal step and the achievements record
     const emp = await employeeAgent(app, g, 'alpha'); expect((await emp.agent.get(`/api/v1/tenant/business/employee/${e.id}/record`)).status).toBe(403);
   });
 });
+
+describe('editing keeps the creation date (migration 0022)', () => {
+  it('a record edit moves updatedAt only', async () => {
+    const { app, db } = setup(); const c = await tenantClient(app, 'upd-keep', 'business');
+    const id = (await c.create('customer', { name: 'Old Customer', phone: '01011112222' })).body.data.id as string;
+    db.$client.prepare("update records set created_at = '2020-01-01T00:00:00.000Z', updated_at = '2020-01-01T00:00:00.000Z' where id = ?").run(id);
+    expect((await c.patch('customer', id, { name: 'Renamed Customer' })).status).toBe(200);
+    const row = (await c.get('customer', id)).body.data;
+    expect(row.createdAt).toBe('2020-01-01T00:00:00.000Z');
+    expect(row.updatedAt > '2025').toBe(true);
+  });
+});
+
+describe('no company-wide totals over rows a user may not see', () => {
+  it('an employee limited to their own tasks and leaves gets no task or leave totals, and is told which tables are theirs only', async () => {
+    const { app } = setup(); const g = await tenantClient(app, 'alpha', 'business'); const x = await staff(g); const emp = await employeeAgent(app, g, 'alpha');
+    await g.create('task', { title: 'Theirs', assigneeId: x.b.id }); await g.create('leaveRequest', { employeeId: x.b.id, type: 'sick', fromDate: '2026-03-01', toDate: '2026-03-02', status: 'approved' });
+    const d = (await emp.agent.get('/api/v1/tenant/dashboard')).body.data as { reports: { key: string }[]; kpis: Record<string, number>; scoped: string[] };
+    expect(d.reports.map((r) => r.key)).not.toContain('tasksByEmployee'); expect(d.reports.map((r) => r.key)).not.toContain('leaveDaysByType');
+    expect(d.kpis).not.toHaveProperty('leavesPending'); expect(d.scoped).toEqual(expect.arrayContaining(['task', 'leaveRequest']));
+    expect((await emp.agent.get('/api/v1/tenant/reports/leaveDaysByType')).status).toBe(403);
+    const owner = (await g.agent.get('/api/v1/tenant/dashboard')).body.data as { reports: { key: string }[]; scoped: string[] };
+    expect(owner.reports.map((r) => r.key)).toContain('leaveDaysByType'); expect(owner.scoped).toEqual([]);
+  });
+});
+
+describe('forms do not ask what the server fills', () => {
+  it('an employee is not asked whose leave it is, nor its approval status; the owner is', async () => {
+    const { app } = setup(); const g = await tenantClient(app, 'alpha', 'business'); await staff(g); const emp = await employeeAgent(app, g, 'alpha');
+    const f = (m: { entities: { key: string; fields: Record<string, { auto: boolean }> }[] }) => m.entities.find((e) => e.key === 'leaveRequest')!.fields;
+    const mine = f((await emp.agent.get('/api/v1/tenant/p-meta')).body.data); expect(mine.employeeId.auto).toBe(true); expect(mine.status.auto).toBe(true); expect(mine.type.auto).toBe(false);
+    const own = f((await g.agent.get('/api/v1/tenant/p-meta')).body.data); expect(own.employeeId.auto).toBe(false); expect(own.status.auto).toBe(false);
+  });
+});
+
+describe('references are named, never shown as ids', () => {
+  it('an employee who cannot list employees still gets their own name on their leave request', async () => {
+    const { app } = setup(); const g = await tenantClient(app, 'alpha', 'business'); const x = await staff(g); const emp = await employeeAgent(app, g, 'alpha');
+    const lv = await emp.agent.post('/api/v1/tenant/p/leaveRequest').set('x-csrf-token', emp.csrf).send({ type: 'annual', fromDate: '2027-02-01', toDate: '2027-02-02' }); expect(lv.status).toBe(201);
+    const one = (await emp.agent.get(`/api/v1/tenant/p/leaveRequest/${lv.body.data.id}`)).body; expect(one.meta.refTitles.employee[x.a.id]).toMatch(/^Aya · EM-/);
+    const list = (await emp.agent.get('/api/v1/tenant/p/leaveRequest')).body; expect(Object.keys(list.meta.refTitles.employee)).toEqual([x.a.id]);
+    expect((await g.agent.get('/api/v1/tenant/p/leaveRequest')).body.meta.refTitles).toEqual({}); // the owner lists employees anyway
+    const meta = (await emp.agent.get('/api/v1/tenant/p-meta')).body.data.entities.find((e: { key: string }) => e.key === 'leaveRequest'); expect(meta.canApprove).toBe(false); expect(meta.approvalValues).toEqual(expect.arrayContaining(['approved', 'rejected']));
+  });
+});
