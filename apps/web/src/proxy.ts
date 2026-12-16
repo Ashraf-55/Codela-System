@@ -23,4 +23,4 @@ export function proxy(req: NextRequest) {
   const url = req.nextUrl.clone(); url.pathname = p === '/portal' || p.startsWith('/portal/') || p.startsWith('/doctors/') || p.startsWith('/properties/') || /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(p) ? `/sites/_host${p}` : '/sites/_host';
   return done(NextResponse.rewrite(url, { request: { headers } }));
 }
-export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.svg).*)'] };

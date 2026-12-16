@@ -26,7 +26,7 @@ describe('global rate limit', () => {
   it('returns 429 with a JSON error after the limit', async () => {
     const db = createDb(':memory:'); seedPlatform(db); const app = createApp({ db, secureCookies: false, globalRateLimitMax: 5 });
     const codes: number[] = []; for (let i = 0; i < 8; i++) codes.push((await request(app).get('/api/v1/public/products')).status);
-    expect(codes.slice(0, 5).every((c) => c === 200)).toBe(true); expect(codes.at(-1)).toBe(429); expect((await request(app).get('/api/v1/public/products')).body.error.code).toBe('RATE_LIMITED');
+    expect(codes.slice(0, 5).every((c) => c === 200)).toBe(true); expect(codes.at(-1)).toBe(429); const lim = (await request(app).get('/api/v1/public/products')).body.error; expect(lim.code).toBe('RATE_LIMITED'); expect(lim.messageAr).toMatch(/طلبات كثيرة/); // the Arabic page shows Arabic
   });
 });
 

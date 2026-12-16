@@ -72,12 +72,12 @@ export function createApp(opts: AppOptions) {
   const gateways = resolveGateways(opts.paymentProvider, opts.webhookSecrets); const billing = billingRouters(db, gateways);
   app.use('/api/v1/webhooks', deliveryWebhooks(db)); // before the payment-gateway catch-all (`/:gateway`)
   app.use('/api/v1/webhooks', billing.webhook);
-  app.use('/api/v1', rateLimit({ windowMs: 60_000, limit: opts.globalRateLimitMax ?? 600, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, slow down' } } }));
+  app.use('/api/v1', rateLimit({ windowMs: 60_000, limit: opts.globalRateLimitMax ?? 600, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, slow down', messageAr: translateMessage('Too many requests, slow down') } } }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
   const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: opts.authRateLimitMax ?? 30, standardHeaders: true, legacyHeaders: false,
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many attempts, try again later' } } });
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many attempts, try again later', messageAr: translateMessage('Too many attempts, try again later') } } });
 
   function startSession(res: Response, userId: string, tenantId: string) {
     const token = newToken();
@@ -281,7 +281,7 @@ export function createApp(opts: AppOptions) {
 
   const site = siteRouters(db, { rootDomain: opts.rootDomain ?? process.env.ROOT_DOMAIN ?? 'localhost', resolveTxt: opts.resolveTxt ?? defaultResolveTxt, secret: csrfSecret });
   const formLimiter = rateLimit({ windowMs: 15 * 60_000, limit: opts.publicFormRateLimitMax ?? 20, standardHeaders: true, legacyHeaders: false,
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, try again later' } } });
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, try again later', messageAr: translateMessage('Too many requests, try again later') } } });
   site.pub.post('/leads', formLimiter, (req, res, next) => {
     try {
       const b = z.object({ kind: z.enum(['demo_request', 'contact']), name: z.string().trim().min(1).max(200), email: z.string().trim().toLowerCase().email().optional(),

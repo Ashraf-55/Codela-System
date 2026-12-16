@@ -58,7 +58,7 @@ export default function Board() {
               {items.length === 0 && <p className="muted small">{locale === 'ar' ? 'لا شيء هنا.' : 'Nothing here.'}</p>}
               {items.map((r) => (
                 <article key={r.id} className="card stack" style={{ padding: 12, gap: 6 }}>
-                  <div className="row between"><Link href={`/app/e/${cfg.entity}/${r.id}`}><b className="mono">{r.code ?? r.id.slice(0, 8)}</b></Link>{cfg.timeField && <span className="mono">{String(r.data[cfg.timeField] ?? '')}</span>}</div>
+                  <div className="row between"><Link href={`/app/e/${cfg.entity}/${r.id}`} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 32 }}>{r.code ? <b className="mono">{r.code}</b> : <b>{app.recTitle(def, r)}</b>}</Link>{cfg.timeField && <span className="mono">{String(r.data[cfg.timeField] ?? '')}</span>}</div>
                   {cfg.refs.filter(([f]) => r.data[f]).map(([f, e]) => <div key={f} className="small">{fieldLabel(f, locale, def?.fields[f])}: {app.refTitle(e, r.data[f])}</div>)}
                   {(cfg.extra ?? []).filter((f) => r.data[f] !== undefined && r.data[f] !== null).map((f) => <div key={f} className="small muted">{fieldLabel(f, locale, def?.fields[f])}: {typeof r.data[f] === 'number' && ['total', 'cod', 'value'].includes(f) ? app.money(r.data[f]) : String(r.data[f])}</div>)}
                   {canUpdate && cfg.shipping && cfg.shipping.from === col.status && <div className="stack" style={{ gap: 6 }}>

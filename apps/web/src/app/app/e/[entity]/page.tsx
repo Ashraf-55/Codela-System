@@ -30,8 +30,8 @@ export default function EntityList() {
   return (
     <>
       <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{app.label(def)}</h1><div className="row">{def.canExport && (['xlsx', 'csv'] as const).map((fmt) => <a key={fmt} className="btn" href={`/api/v1/tenant/p/${entity}/export.${fmt}?${new URLSearchParams([...(dq ? [['q', dq]] : []), ...Object.entries(filters).filter(([, v]) => v), ['lang', locale]]).toString()}`} download>{fmt === 'xlsx' ? (locale === 'ar' ? '📊 تصدير Excel' : '📊 Export Excel') : 'CSV'}</a>)}{entity === 'noteTemplate' && app.me.tenant.productSlug === 'medical' && def.canCreate && <ReadyTemplates onDone={res.reload} />}{def.canCreate && <Link className="btn primary" href={`/app/e/${entity}/new`}>{t('create')}</Link>}</div></div>
-      <div className="row">
-        <input type="search" className="grow" style={{ maxWidth: 360 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} aria-label={t('search')} />
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <input type="search" className="grow" style={{ maxWidth: 360, minWidth: 'min(100%, 220px)' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} aria-label={t('search')} />
         {def.filterable.filter((k) => ['enum', 'bool', 'ref'].includes(def.fields[k]?.type) && !def.fields[k]?.hidden).map((k) => { const f = def.fields[k]; return (
           <select key={k} aria-label={fieldLabel(k, locale, f)} value={filters[k] ?? ''} onChange={(e) => { setFilters((p) => ({ ...p, [k]: e.target.value })); setPage(1); }} style={{ width: 'auto' }}>
             <option value="">{fieldLabel(k, locale, f)}: {t('all')}</option>

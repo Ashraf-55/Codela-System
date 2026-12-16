@@ -141,9 +141,9 @@ function ForecastCard({ f, error, ar }: { f: Forecast | null; error: ApiError | 
         </svg>
         {hover !== null && bars[hover] && <div className="or-tip" style={{ insetInlineStart: `clamp(0px, calc(${(ar ? 100 - (hover + 0.5) * W : (hover + 0.5) * W)}% - 70px), calc(100% - 140px))` }} role="status">
           <b>{day(bars[hover].date)}</b><div>{bars[hover].future ? `${t('متوقع', 'Expected')} ${bars[hover].v} (${bars[hover].lo}–${bars[hover].hi})` : `${t('فعلي', 'Actual')} ${bars[hover].v}`}</div></div>}
-        <div className="row between muted" style={{ fontSize: '.72rem', marginTop: 4 }}><span>{day(bars[0].date)}</span><span>{t('اليوم', 'Today')}: {day(f.days[0].date)}</span><span>{day(bars[bars.length - 1].date)}</span></div>
+        <div className="row between muted" style={{ fontSize: '.75rem', marginTop: 4 }}><span>{day(bars[0].date)}</span><span>{t('اليوم', 'Today')}: {day(f.days[0].date)}</span><span>{day(bars[bars.length - 1].date)}</span></div>
       </div>
-      <details><summary className="small">{t('عرض كجدول', 'Show as a table')}</summary>
+      <details><summary className="small" style={{ padding: '8px 0', cursor: 'pointer' }}>{t('عرض كجدول', 'Show as a table')}</summary>
         <div className="table-wrap" style={{ marginTop: 8 }}><table><thead><tr><th>{t('اليوم', 'Day')}</th><th>{t('المتوقع', 'Expected')}</th><th>{t('المدى المحتمل', 'Likely range')}</th></tr></thead>
           <tbody>{f.days.map((d) => <tr key={d.date}><td>{day(d.date)}</td><td className="mono">{d.expected}</td><td className="mono">{d.low} – {d.high}</td></tr>)}</tbody></table></div></details>
     </section>

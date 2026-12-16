@@ -39,7 +39,7 @@ export default function Finance() {
       </div>
       <section className="card" style={{ display: 'grid', gap: 8 }}>
         <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}><h3 style={{ margin: 0 }}>{t('كشف حساب', 'Account statement')}</h3>
-          <div className="row" style={{ gap: 6 }}><select value={kind} onChange={(e) => { setKind(e.target.value as 'customer' | 'supplier'); setParty(''); }}><option value="customer">{t('عميل', 'Customer')}</option><option value="supplier">{t('مورد', 'Supplier')}</option></select>
+          <div className="row" style={{ gap: 6 }}><select value={kind} onChange={(e) => { setKind(e.target.value as 'customer' | 'supplier'); setParty(''); }} aria-label={t('نوع الطرف', 'Party type')}><option value="customer">{t('عميل', 'Customer')}</option><option value="supplier">{t('مورد', 'Supplier')}</option></select>
             <select value={party} onChange={(e) => setParty(e.target.value)} aria-label={t('الطرف', 'Party')}><option value="">—</option>{app.refOptions(kind).map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>{stmt.data && <button className="btn small" onClick={() => window.print()}>🖨️</button>}</div></div>
         {stmt.data && <><b>{stmt.data.party.name} — {kind === 'customer' ? t('المستحق على العميل', 'Owed by the customer') : t('المستحق للمورد', 'Owed to the supplier')}: <span className="mono">{m(stmt.data.balance)}</span></b>
           <div style={{ overflowX: 'auto' }}><table className="table"><thead><tr><th>{t('التاريخ', 'Date')}</th><th>{t('البيان', 'Type')}</th><th>{t('المرجع', 'Ref')}</th><th>{t('مدين', 'Debit')}</th><th>{t('دائن', 'Credit')}</th><th>{t('الرصيد', 'Balance')}</th></tr></thead>
