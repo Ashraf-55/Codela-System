@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, lte, or } from 'drizzle-orm';
 import { notificationOutbox, tenants, type Db } from '@codela/db';
 import { HttpError, conflict, notFound } from './errors';
 import { getEntitlements } from './entitlements';
@@ -17,6 +17,8 @@ export interface Message { to: string; subject?: string; body: string }
 export interface NotificationProvider { send(m: Message): Promise<void | { id?: string }> }
 export type Providers = Partial<Record<Channel, NotificationProvider>>;
 export const MAX_ATTEMPTS = 3;
+/** At most this many messages per worker pass or per request dispatch; the rest wait for the next minute (P0-4). */
+export const RETRY_BATCH = 200;
 const ENTITLEMENT: Record<Channel, string | null> = { email: null, sms: 'sms', whatsapp: 'whatsapp' };
 
 /** Queue a message (safe inside a transaction). Delivery happens afterwards via dispatchQueued. */
@@ -42,16 +44,15 @@ async function deliver(db: Db, providers: Providers, row: typeof notificationOut
   catch (e) { db.update(notificationOutbox).set({ status: 'failed', attempts: row.attempts + 1, lastError: String((e as Error).message).slice(0, 300) }).where(eq(notificationOutbox.id, row.id)).run(); }
 }
 export async function dispatchQueued(db: Db, providers: Providers, tenantId: string) {
-  for (const row of db.select().from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, tenantId), eq(notificationOutbox.status, 'queued'))).all()) await deliver(db, providers, row);
+  for (const row of db.select().from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, tenantId), eq(notificationOutbox.status, 'queued'))).orderBy(asc(notificationOutbox.createdAt)).limit(RETRY_BATCH).all()) await deliver(db, providers, row);
 }
-/** Worker pass: delivers every queued message (any tenant) and re-sends failed ones that have attempts left, with back-off of 2^attempts minutes from creation. */
+/** Worker pass: delivers queued messages (any tenant) and re-sends failed ones that have attempts left, with back-off of 2^attempts minutes from creation.
+ *  The choice is made in SQL on outbox_status_ix, oldest first, RETRY_BATCH at a time: exhausted messages are never read again (P0-4). */
 export async function retryDue(db: Db, providers: Providers, now = new Date()) {
-  let n = 0;
-  for (const row of db.select().from(notificationOutbox).where(inArray(notificationOutbox.status, ['queued', 'failed'])).all()) {
-    if (row.status === 'failed' && (row.attempts >= MAX_ATTEMPTS || now.getTime() - Date.parse(row.createdAt) < 2 ** row.attempts * 60_000)) continue;
-    await deliver(db, providers, row); n++;
-  }
-  return n;
+  const due = Array.from({ length: MAX_ATTEMPTS }, (_, a) => and(eq(notificationOutbox.status, 'failed'), eq(notificationOutbox.attempts, a), lte(notificationOutbox.createdAt, new Date(now.getTime() - 2 ** a * 60_000).toISOString())));
+  const rows = db.select().from(notificationOutbox).where(or(eq(notificationOutbox.status, 'queued'), ...due)).orderBy(asc(notificationOutbox.createdAt)).limit(RETRY_BATCH).all();
+  for (const row of rows) await deliver(db, providers, row);
+  return rows.length;
 }
 export function startOutboxWorker(db: Db, providers: Providers, everyMs = 60_000) {
   let lastReminders = 0;

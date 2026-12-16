@@ -405,7 +405,7 @@ export const notificationOutbox = sqliteTable('notification_outbox', {
   sentAt: text('sent_at'),
   providerId: text('provider_id'), // message id returned by the provider; delivery receipts are matched on it
   createdAt: createdAt(),
-}, (t) => [index('outbox_tenant_ix').on(t.tenantId, t.createdAt), index('outbox_provider_ix').on(t.providerId)]);
+}, (t) => [index('outbox_tenant_ix').on(t.tenantId, t.createdAt), index('outbox_provider_ix').on(t.providerId), index('outbox_status_ix').on(t.status, t.createdAt)]);
 
 // ---------- End-customer / student PORTAL accounts (distinct from CRM `customers` records and from staff `users`; scoped to ONE tenant) ----------
 export const portalAccounts = sqliteTable('portal_accounts', {
