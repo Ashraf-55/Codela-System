@@ -13,7 +13,7 @@
 | P0-6 اختبارات Playwright | ✅ | e2e/tests: all-products، medical-journey، platform-features، site-builder، lesson-media، quotations، manual-payment، helpers.ts (notice)؛ apps/web/src/components/StoreSite.tsx (id="offers") | الأسباب: (1) `main, body` بيطابق عنصرين → اتبدّل بفحص `main#main` وعنوان الصفحة (أقوى). (2) موقع الصالون بيعرض خدماته الحقيقية بدل القائمة العامة → الاختبار بيتأكد إن رابط «ماذا نقدّم» يوصل لكروت فعلية. (3) رابط «العروض» في المتجر ماكانش له هدف → زرار العروض بقى id="offers". (4) الاختبار المتذبذب: Next.js بيحط عنصر مخفي role=alert في كل صفحة، فـ getByRole('alert') كان بيتطابق فورًا من غير ما يستنى النشر → helper `notice()` بيستبعده، والانتظار بقى على نص «تم النشر/تم الحفظ». (5) اختبار الدفع اليدوي كان مكتوب بـ testid مش موجودة → اتكتب بالتسميات الظاهرة. (6) حساب أدمن بـ `npm run create-admin` بكلمة سر عشوائية خارج الريبو. النتيجة: الحزمة كلها 105 نجح، 0 فشل، 0 متخطى، من غير إعادة محاولة (كان 84/6/1/2)، وsite-builder اتشغّل 5 مرات متتالية 15/15 |
 | P0-7 نقل فحوصات المتصفح للريبو | ⏳ | | |
 | P0-8 `npm run verify` + CI | ⏳ | | |
-| P0-9 الاختبار المعماري | ⏳ | | |
+| P0-9 اختبار المعمارية | ✅ | apps/api/test/architecture.test.ts (جديد)، apps/api/src/reminders.ts، apps/api/src/products/store.ts (appointmentsOn) | 3 قواعد: (1) JSON جدول records بيتقري في store.ts بس (وperf.ts للفهارس) — الاختبار فشل قبل الإصلاح على reminders.ts:29، والقراءة اتنقلت لـ store.ts. (2) منتج ما يستوردش كود منتج تاني؛ الوحدات المشتركة اللي لسه شايلة اسم منتج (automotive-books، loyalty، estate-math، eta) مكتوبة بالاسم في الاختبار لحد P1-8. (3) الويب ما يستوردش كود الـ API. تكرار أسماء وروابط القائمة بيتفحص في المتصفح (navigation.spec). Vitest كله 905/905 |
 
 ## الخطوة الجاية بالظبط
 P0-7.

@@ -331,6 +331,10 @@ export function newRecordsBetween(db: Db, tenantId: string, entity: string, from
   if (!SAFE_NAME.test(entity)) throw new Error(`bad entity key ${entity}`);
   return (db.get(sql`select count(*) as n from records where tenant_id = ${tenantId} and entity_type = ${entity} and created_at >= ${from} and created_at < ${dayAfterTo}`) as { n: number }).n;
 }
+/** A day's appointments of one tenant (the reminder sweep): the date is read here, where the records table's JSON is read (P0-9). */
+export function appointmentsOn(db: Db, tenantId: string, date: string) {
+  return db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, 'appointment'), sql`json_extract(${records.data}, '$.date') = ${date}`)).all();
+}
 /** Cash taken by a restaurant since a moment (a cashier shift's opening): paid, cash orders with paidAt at or after `since`. One SQL sum, so the shift closes in the same time after years of orders (P0-1). */
 export function cashOrdersTotalSince(db: Db, tenantId: string, since: string): number {
   return (db.get(sql`select coalesce(sum(json_extract(data, '$.total')), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'order' and json_extract(data, '$.paymentStatus') = 'paid' and json_extract(data, '$.paymentMethod') = 'cash' and json_extract(data, '$.paidAt') >= ${since}`) as { n: number }).n;

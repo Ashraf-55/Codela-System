@@ -3,6 +3,7 @@ import { notificationOutbox, records, subscriptions, tenants, type Db } from '@c
 import { enqueue } from './outbox';
 import { ownerEmail } from './owner';
 import { toE164 } from './phone';
+import { appointmentsOn } from './products/store';
 
 /** Product -> appointment entity, the person entity it points at, and which statuses are still upcoming. */
 const CONFIG: Record<string, { person: string; ref: string; open: string[] }> = {
@@ -26,7 +27,7 @@ export function queueAppointmentReminders(db: Db, now = new Date()): number {
   for (const t of db.select().from(tenants).where(eq(tenants.status, 'active')).all()) {
     const cfg = CONFIG[t.productSlug]; if (!cfg) continue;
     const date = tomorrowIn(t.timezone, now);
-    const appts = db.select().from(records).where(and(eq(records.tenantId, t.id), eq(records.entityType, 'appointment'), sql`json_extract(${records.data}, '$.date') = ${date}`)).all()
+    const appts = appointmentsOn(db, t.id, date)
       .filter((a) => cfg.open.includes(String(a.data.status)));
     for (const a of appts) {
       const done = db.select({ id: notificationOutbox.id }).from(notificationOutbox)
