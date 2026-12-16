@@ -113,11 +113,12 @@ describe('job roles', () => {
     for (const e of ['staffCommission', 'commissionRule', 'bookingRule', 'stockMovement']) expect(await r.get(e)).toBe(403);
     expect(await r.create('room', { name: 'X' })).toBe(403);
   });
-  it('service staff update the visit but cannot create bookings or see payments; the accountant sees money but cannot book', async () => {
+  it('service staff update the visit but cannot create bookings or see payments (only their own commissions); the accountant sees money but cannot book', async () => {
     const s = await salon(); const x = await seed(s); const a = (await s.create('appointment', bk(x, { serviceId: x.cut.id }))).body.data;
+    await s.patch('staff', x.nora.id, { email: `service_staff@${s.tenantId.slice(0, 6)}.test` }); // the login is Nora's: staff work only their own bookings
     const st = await staffAs(s, 'service_staff');
     expect(await st.get('appointment')).toBe(200); expect(await st.patch('appointment', a.id, { status: 'confirmed' })).toBe(200);
-    expect(await st.create('appointment', bk(x, { serviceId: x.cut.id, startTime: '12:00' }))).toBe(403); expect(await st.get('payment')).toBe(403); expect(await st.get('staffCommission')).toBe(403);
+    expect(await st.create('appointment', bk(x, { serviceId: x.cut.id, startTime: '12:00' }))).toBe(403); expect(await st.get('payment')).toBe(403); expect(await st.get('staffCommission')).toBe(200); // their own commissions only (own rows)
     const ac = await staffAs(s, 'accountant');
     expect(await ac.get('payment')).toBe(200); expect(await ac.get('staffCommission')).toBe(200); expect(await ac.get('stockMovement')).toBe(200);
     expect(await ac.create('appointment', bk(x, { serviceId: x.cut.id, startTime: '13:00' }))).toBe(403);

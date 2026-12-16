@@ -7,6 +7,7 @@ type P = Record<string, unknown>;
 const bi = (ar: string, en: string) => `${en}\n\n${ar}`;
 /** Bilingual transactional templates. Payload keys are documented per template; missing keys render as empty text, never "undefined". */
 export const TEMPLATES: Record<string, (p: P) => Message> = {
+  campaign: (p) => ({ to: '', subject: 'عرض خاص / Special offer', body: `${s(p.name)}، ${s(p.message)}${p.coupon ? `\n\nكود الخصم / Coupon: ${s(p.coupon)}` : ''}` }), // a salon's own offer, in the words it wrote
   booking_created: (p) => ({ to: '', subject: `Booking ${p.code}`, body: `Hi ${p.name}, your booking ${p.code} on ${p.date} at ${p.time} was received. / تم استلام حجزك ${p.code} بتاريخ ${p.date} الساعة ${p.time}.` }),
   booking_slot_free: (p) => ({ to: '', subject: 'A place may be free / قد يتوفر موعد', body: bi(`مرحبًا ${s(p.name)}، قد يتوفر موعد بتاريخ ${s(p.date)} الساعة ${s(p.time)}. سارع بالحجز قبل أن يُشغل.`, `Hi ${s(p.name)}, a place may have opened up on ${s(p.date)} at ${s(p.time)}. Book soon before it is taken.`) }),
   appointment_confirmed: (p) => ({ to: '', subject: `Appointment confirmed ${p.code ?? ''} / تأكيد الموعد`, body: bi(`مرحبًا ${s(p.name)}، تم تأكيد موعدك ${s(p.code)} بتاريخ ${s(p.date)} الساعة ${s(p.time)}${p.provider ? ` مع ${s(p.provider)}` : ''}.`, `Hi ${s(p.name)}, your appointment ${s(p.code)} is confirmed for ${s(p.date)} at ${s(p.time)}${p.provider ? ` with ${s(p.provider)}` : ''}.`) }),
@@ -31,6 +32,7 @@ function st(v: unknown, i: 0 | 1): string { return ENUM_LABELS[s(v)]?.[i] ?? s(v
 
 /** Variables each template may use in an owner/Super-Admin edited version, written {{name}}. Anything else is rejected at save time. */
 export const TEMPLATE_VARS: Record<string, { vars: string[]; required?: string[] }> = {
+  campaign: { vars: ['name', 'message', 'coupon'] },
   booking_created: { vars: ['name', 'code', 'date', 'time'] },
   booking_slot_free: { vars: ['name', 'date', 'time'] },
   appointment_confirmed: { vars: ['name', 'code', 'date', 'time', 'provider'] },
@@ -47,7 +49,7 @@ export const TEMPLATE_VARS: Record<string, { vars: string[]; required?: string[]
   verify_email: { vars: ['link'], required: ['link'] },
   password_reset: { vars: ['link'], required: ['link'] },
 };
-export const TEMPLATE_SAMPLE: Record<string, string> = { name: 'Sara', code: 'BK-0042', date: '2027-01-15', time: '17:00', provider: 'Dr. Ahmed', status: 'ready', messageEn: 'Your add-on renews on 2027-02-01.', messageAr: 'تتجدد إضافتك في 2027-02-01.', invoice: 'INV-0007', amount: '149.00', currency: 'EGP', link: 'https://example.com/verify?token=sample' };
+export const TEMPLATE_SAMPLE: Record<string, string> = { name: 'Sara', code: 'BK-0042', date: '2027-01-15', time: '17:00', provider: 'Dr. Ahmed', status: 'ready', messageEn: 'Your add-on renews on 2027-02-01.', messageAr: 'تتجدد إضافتك في 2027-02-01.', invoice: 'INV-0007', amount: '149.00', currency: 'EGP', link: 'https://example.com/verify?token=sample', message: 'خصم 20% على كل الخدمات هذا الأسبوع.', coupon: 'WEEK20' };
 const VAR = /\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g;
 /** {{vars}} found in a text. */
 export const varsIn = (t: string) => [...t.matchAll(VAR)].map((m) => m[1]);

@@ -143,6 +143,10 @@ export function updateRecord(c: Ctx, def: EntityDef, id: string, input: unknown)
       const merged = clean({ ...existing.data, ...data, ...Object.fromEntries(Object.entries(data).filter(([, v]) => v === null)) });
       const ctx = hookCtx(c, db);
       const finalData = clean(def.beforeSave?.(ctx, { action: 'update', data: merged, existing }) ?? merged);
+      // a status may only move along the entity's flow (the same map its detail page offers as buttons). The entity's own hook speaks first (its message is more
+      // precise); this catches any move it did not check. Hooks moving a status themselves (ctx.patch) are not limited.
+      if (def.flow && finalData.status !== existing.data.status && !def.flow[String(existing.data.status)]?.includes(String(finalData.status)))
+        throw new HttpError(409, 'INVALID_TRANSITION', `Cannot change ${def.labelEn.toLowerCase()} from ${existing.data.status} to ${finalData.status}`);
       db.update(records).set({ data: finalData, uniqueKey: uniqueKeyOf(def, finalData), updatedAt: new Date().toISOString() })
         .where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))).run(); bumpTenant(c.tenantId);
       const rec = getRecord(db, c.tenantId, id)!; reindex(db, c.tenantId, def, rec);
@@ -332,6 +336,17 @@ export function sumByBetween(db: Db, tenantId: string, q: { entity: string; sum:
 /** Estate: active unit holds whose time is up, across all agencies (the hold sweeper), at most 500 a run. */
 export function expiredHolds(db: Db, nowIso: string): { t: string; p: string }[] {
   return db.all(sql`select tenant_id as t, json_extract(data, '$.propertyId') as p from records where entity_type = 'unitHold' and json_extract(data, '$.status') = 'active' and json_extract(data, '$.expiresAt') <= ${nowIso} limit 500`) as { t: string; p: string }[];
+}
+/** Salon: per customer, completed visits, what they paid for them and the last visit date (segments and campaigns). */
+export function customerVisitStats(db: Db, tenantId: string): { customerId: string; visits: number; spend: number; lastDate: string }[] {
+  return db.all(sql`select json_extract(data, '$.customerId') as customerId, count(*) as visits, coalesce(sum(json_extract(data, '$.price')), 0) as spend, max(json_extract(data, '$.date')) as lastDate
+    from records where tenant_id = ${tenantId} and entity_type = 'appointment' and json_extract(data, '$.status') = 'completed' group by 1 limit 20000`) as { customerId: string; visits: number; spend: number; lastDate: string }[];
+}
+/** Stock per product and branch from the stock ledger (in/adjust_up add, everything else takes away); rows without a branch are the main store. */
+export function stockByBranch(db: Db, tenantId: string, productId?: string): { productId: string; branchId: string | null; qty: number }[] {
+  return db.all(sql`select json_extract(data, '$.productId') as productId, json_extract(data, '$.branchId') as branchId,
+    sum(case when json_extract(data, '$.type') in ('in', 'adjust_up') then json_extract(data, '$.qty') else -json_extract(data, '$.qty') end) as qty
+    from records where tenant_id = ${tenantId} and entity_type = 'stockMovement'${productId ? sql` and json_extract(data, '$.productId') = ${productId}` : sql``} group by 1, 2 limit 5000`) as { productId: string; branchId: string | null; qty: number }[];
 }
 export function unpaidInvoices(db: Db, tenantId: string): { count: number; amount: number } {
   return db.get(sql`select count(*) as count, coalesce(sum(json_extract(data, '$.total') - coalesce(json_extract(data, '$.paidAmount'), 0)), 0) as amount from records where tenant_id = ${tenantId} and entity_type = 'invoice' and json_extract(data, '$.status') in ('issued', 'partially_paid')`) as { count: number; amount: number };

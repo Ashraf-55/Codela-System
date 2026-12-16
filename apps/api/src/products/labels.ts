@@ -4,6 +4,9 @@
 export type Bi = readonly [ar: string, en: string];
 
 export const FIELD_LABELS: Record<string, Bi> = {
+  acceptsMarketing: ['يقبل العروض والرسائل', 'Accepts offers'], memberDiscount: ['خصم العضوية', 'Membership discount'], membershipId: ['العضوية', 'Membership'], monthlyPrice: ['السعر الشهري', 'Monthly price'],
+  discountBp: ['الخصم (نقطة أساس: 1000 = 10%)', 'Discount (basis points: 1000 = 10%)'], visitedWithinDays: ['زار خلال (يوم)', 'Visited within (days)'], notVisitedForDays: ['لم يزر منذ (يوم)', 'Not visited for (days)'], minVisits: ['أقل عدد زيارات', 'Minimum visits'],
+  minSpend: ['أقل إنفاق', 'Minimum spend'], membership: ['العضوية', 'Membership'], segmentId: ['الشريحة', 'Segment'], sentCount: ['أُرسلت إلى', 'Sent to'], skippedCount: ['لم تُرسل إلى', 'Skipped'], sentAt: ['تاريخ الإرسال', 'Sent at'], expectedOn: ['موعد التوريد المتوقع', 'Expected on'],
   developerId: ['المطوّر', 'Developer'], buildingId: ['المبنى', 'Building'], phaseId: ['المرحلة', 'Phase'], inProject: ['وحدة في مشروع', 'Project unit'], takesLeads: ['يستلم عملاء جددًا', 'Takes new leads'],
   website: ['الموقع الإلكتروني', 'Website'], logoUrl: ['الشعار', 'Logo'], about: ['نبذة', 'About'], floors: ['عدد الأدوار', 'Floors'],
   listPrice: ['سعر القائمة', 'List price'], netPrice: ['السعر بعد الخصم', 'Net price'], downPayment: ['المقدم', 'Down payment'], installmentsCount: ['عدد الأقساط', 'Instalments'],
@@ -247,10 +250,11 @@ export const FIELD_LABELS: Record<string, Bi> = {
 
 // Per-entity overrides for keys that mean different things in different places (plan 4.1 last bullet / 3.2: title vs address).
 export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
+  membership: { planId: ['الخطة', 'Plan'], months: ['المدة (شهور)', 'Duration (months)'] },
   unitHold: { hours: ['مدة الحجز (ساعة)', 'Hold for (hours)'] },
   area: { branchId: ['فرع التسليم', 'Delivery branch'] },
   driver: { vehicleId: ['المركبة المعتادة', 'Usual vehicle'] },
-  incident: { dueAt: ['آخر موعد للحل', 'Solve by'], amount: ['مبلغ الفرق', 'Amount involved'], description: ['اللي حصل', 'What happened'] },
+  incident: { dueAt: ['آخر موعد للحل', 'Solve by'], amount: ['مبلغ الفرق', 'Amount involved'], description: ['ما الذي حدث', 'What happened'] },
   assignment: { score: ['درجة الملاءمة', 'Fit score'], reason: ['سبب الاختيار', 'Why this driver'] },
   route: { hubId: ['المحطة', 'Stop'], lineId: ['يغادر على خط', 'Leaves on line'] },
   shipment: { deliveredAt: ['وقت التسليم', 'Delivered at'], createdDate: ['يوم التسجيل', 'Booked on'] },
@@ -264,6 +268,7 @@ export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
 };
 
 export const ENUM_LABELS: Record<string, Bi> = {
+  any: ['الكل', 'Any'], members: ['الأعضاء فقط', 'Members only'], non_members: ['غير الأعضاء فقط', 'Non-members only'], sms: ['رسالة نصية', 'SMS'],
   office_rent: ['إيجار المكتب', 'Office rent'], commission: ['عمولة', 'Commission'], legal: ['قانونية', 'Legal'],
   materials: ['مواد وخامات', 'Materials'], subcontractor: ['مقاول باطن', 'Subcontractor'], services: ['خدمات', 'Services'], owned: ['ملك الشركة', 'Owned'], on_site: ['في الموقع', 'On site'], quoted: ['أُرسل له عرض سعر', 'Quoted'],
   awaiting_payment: ['بانتظار الدفع', 'Awaiting payment'], deducted: ['خرج من المخزن', 'Taken out of stock'],

@@ -11,6 +11,7 @@ export const GROUPS = {
 export type GroupKey = keyof typeof GROUPS;
 
 const BY_KEY: Record<string, GroupKey> = {
+  membershipPlan: 'customers', membership: 'customers', customerSegment: 'customers', campaign: 'customers', // salon memberships and marketing
   // customers & sales
   patient: 'customers', customer: 'customers', client: 'customers', lead: 'customers', deal: 'customers', followUp: 'customers', saleDeal: 'customers', installment: 'customers', installmentPayment: 'customers', maintenanceRequest: 'operations', waitlistEntry: 'customers', bookingHold: 'operations', staffCommission: 'finance', commissionRule: 'finance', room: 'setup', bookingRule: 'setup', rentalContract: 'customers', commission: 'customers', order: 'customers',
   stage: 'setup', gradeLevel: 'setup', subject: 'setup', holiday: 'setup', guardian: 'people', guardianLink: 'people', classSession: 'operations', classAttendance: 'operations', feeInvoice: 'finance', feePayment: 'finance',

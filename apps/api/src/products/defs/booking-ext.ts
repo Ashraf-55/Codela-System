@@ -5,6 +5,8 @@ import { applyBasisPoints } from '@codela/shared';
 import { notifyTenant } from '../../notify';
 import { enqueue } from '../../outbox';
 import { minutesUntilLocal, tenantLocalNow, type EntityDef, type HookCtx, type RecordRow } from '../framework';
+import { stockByBranch } from '../store';
+import { memberDiscount, membershipOn } from './booking-more';
 
 // Phase 3 (plan 7.6): rooms/resources, booking holds, booking rules + deposit, waitlist, staff commissions, and a database-level
 // lock per staff/room/5-minute cell so two bookings can never share a moment even if an application check is bypassed.
@@ -42,7 +44,7 @@ export const commissionRule: EntityDef = { key: 'commissionRule', module: 'commi
   fields: { staffId: { type: 'ref', entity: 'staff' }, serviceId: { type: 'ref', entity: 'service' }, kind: { type: 'enum', values: ['percent', 'fixed'], required: true }, bp: { type: 'int', min: 0, max: 10000, default: 0 }, amount: { type: 'money', default: 0 }, active: { type: 'bool', default: true } } };
 
 /** Earned when a visit is completed. The amount is a snapshot: later rule changes never rewrite it, and a record is never edited or deleted. */
-export const staffCommission: EntityDef = { key: 'staffCommission', module: 'staffCommissions', labelEn: 'Staff commission', labelAr: 'عمولة موظف', titleField: '$code', subtitleField: 'amount', autoCode: 'CM-', noCreate: true, noDelete: true, filterable: ['staffId', 'status', 'appointmentId'],
+export const staffCommission: EntityDef = { key: 'staffCommission', module: 'staffCommissions', labelEn: 'Staff commission', labelAr: 'عمولة موظف', titleField: '$code', subtitleField: 'amount', autoCode: 'CM-', noCreate: true, noDelete: true, ownRows: { roles: ['service_staff'], field: 'staffId', from: 'staff' }, filterable: ['staffId', 'status', 'appointmentId'],
   fields: { appointmentId: { type: 'ref', entity: 'appointment', required: true }, staffId: { type: 'ref', entity: 'staff', required: true }, base: { type: 'money' }, amount: { type: 'money' }, status: { type: 'enum', values: ['accrued', 'paid'], default: 'accrued' }, paidAt: { type: 'datetime', readonly: true } },
   beforeSave: (ctx, { data, existing }) => {
     if (!existing) return;
@@ -61,12 +63,14 @@ export const product: EntityDef = { key: 'product', module: 'products', labelEn:
 
 const PLUS = ['in', 'adjust_up'];
 /** The stock ledger. Records are never edited or deleted (a mistake is fixed with an opposite movement). Services consume stock automatically when a visit is completed. */
-export const stockMovement: EntityDef = { key: 'stockMovement', module: 'inventory', labelEn: 'Stock movement', labelAr: 'حركة مخزون', titleField: '$code', subtitleField: 'type', autoCode: 'SM-', noUpdate: true, noDelete: true, filterable: ['productId', 'type', 'appointmentId'],
+export const stockMovement: EntityDef = { key: 'stockMovement', module: 'inventory', labelEn: 'Stock movement', labelAr: 'حركة مخزون', titleField: '$code', subtitleField: 'type', autoCode: 'SM-', noUpdate: true, noDelete: true, filterable: ['productId', 'type', 'appointmentId', 'branchId', 'purchaseOrderId'],
   fields: { productId: { type: 'ref', entity: 'product', required: true }, type: { type: 'enum', values: ['in', 'out', 'adjust_up', 'adjust_down', 'consume'], required: true }, qty: { type: 'int', min: 1, required: true },
-    reason: { type: 'string' }, unitCost: { type: 'money', readonly: true }, appointmentId: { type: 'ref', entity: 'appointment', readonly: true } },
+    reason: { type: 'string' }, unitCost: { type: 'money', readonly: true }, appointmentId: { type: 'ref', entity: 'appointment', readonly: true },
+    branchId: { type: 'ref', entity: 'branch' }, purchaseOrderId: { type: 'ref', entity: 'purchaseOrder', readonly: true } }, // the branch's store (none = the main store)
   beforeSave: (ctx, { data }) => {
     if (data.type === 'consume') ctx.fail(400, 'VALIDATION_ERROR', 'Service usage is recorded automatically when a visit is completed');
     const p = ctx.get(String(data.productId))!; const cur = Number(p.data.stock ?? 0);
+    if (!PLUS.includes(String(data.type))) { const here = stockByBranch(ctx.db, ctx.tenantId, p.id).find((x) => (x.branchId ?? '') === String(data.branchId ?? ''))?.qty ?? 0; if (Number(data.qty) > here) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${Math.max(0, here)} in stock for ${p.data.name} in this branch`); }
     if (!PLUS.includes(String(data.type)) && Number(data.qty) > cur) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${cur} in stock for ${p.data.name}`);
     return { ...data, unitCost: Number(p.data.cost ?? 0) };
   },
@@ -83,7 +87,7 @@ export function consumeProducts(ctx: HookCtx, a: RecordRow) {
   for (const it of items) for (const u of ((ctx.get(it.serviceId)?.data.usage as { productId: string; qty: number }[] | undefined) ?? [])) used.set(u.productId, (used.get(u.productId) ?? 0) + Number(u.qty));
   for (const [productId, qty] of used) {
     const p = ctx.get(productId); if (!p || p.entityType !== 'product') continue;
-    ctx.create('stockMovement', { productId, type: 'consume', qty, reason: 'Service usage', unitCost: Number(p.data.cost ?? 0), appointmentId: a.id });
+    ctx.create('stockMovement', { productId, type: 'consume', qty, reason: 'Service usage', unitCost: Number(p.data.cost ?? 0), appointmentId: a.id, ...(a.data.branchId ? { branchId: a.data.branchId } : {}) });
     ctx.patch(p.id, { stock: Number(p.data.stock ?? 0) - qty });
   }
 }
@@ -158,10 +162,10 @@ function pointsEntry(ctx: HookCtx, customerId: string, type: 'earn' | 'redeem' |
 }
 const activeLoyalty = (ctx: HookCtx) => ctx.find('loyaltyRule', { active: true }).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 
-export interface Benefits { discount: number; cover: number; couponAmount: number; pointsValue: number; couponId?: string; packageId?: string }
-/** What a customer's package, coupon and redeemed points take off a visit worth `gross`. Order: package session, then coupon, then points. Never goes below zero, and each benefit is checked before anything is used. */
-export function planBenefits(ctx: HookCtx, d: { customerId: string; customerPackageId?: string; couponCode?: string; redeemPoints?: number; itemIds: string[]; items: { serviceId: string; price: number }[]; gross: number; excludeId?: string }): Benefits {
-  let left = d.gross, cover = 0, couponAmount = 0, pointsValue = 0, couponId: string | undefined;
+export interface Benefits { discount: number; cover: number; couponAmount: number; pointsValue: number; memberAmount: number; membershipId?: string; couponId?: string; packageId?: string }
+/** What a customer's package, membership, coupon and redeemed points take off a visit worth `gross`. Order: package session, membership, then coupon, then points. Never goes below zero, and each benefit is checked before anything is used. */
+export function planBenefits(ctx: HookCtx, d: { customerId: string; date?: string; customerPackageId?: string; couponCode?: string; redeemPoints?: number; itemIds: string[]; items: { serviceId: string; price: number }[]; gross: number; excludeId?: string }): Benefits {
+  let left = d.gross, cover = 0, couponAmount = 0, pointsValue = 0, memberAmount = 0, couponId: string | undefined;
   if (d.customerPackageId) {
     const cp = ctx.get(d.customerPackageId); if (!cp || cp.entityType !== 'customerPackage') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown package');
     const q = cp!.data; if (q.customerId !== d.customerId) ctx.fail(409, 'PACKAGE_NOT_OWNED', 'This package belongs to another customer');
@@ -172,6 +176,7 @@ export function planBenefits(ctx: HookCtx, d: { customerId: string; customerPack
     const line = d.items.find((i) => i.serviceId === q.serviceId); if (!line) ctx.fail(409, 'PACKAGE_SERVICE_MISMATCH', 'This package does not cover the booked service');
     cover = Math.min(left, line!.price); left -= cover;
   }
+  const mem = d.date ? membershipOn(ctx, d.customerId, d.date) : undefined; memberAmount = memberDiscount(mem, left); left -= memberAmount; // a member's discount, after the package and before a coupon
   if (d.couponCode) {
     const code = String(d.couponCode).trim().toUpperCase(); const c = ctx.find('coupon', { code })[0]; const today = tenantLocalNow(ctx).date;
     if (!c || c.data.active === false) ctx.fail(409, 'COUPON_INVALID', 'This coupon is not valid');
@@ -185,7 +190,7 @@ export function planBenefits(ctx: HookCtx, d: { customerId: string; customerPack
     if (d.redeemPoints > pointsOf(ctx, d.customerId)) ctx.fail(409, 'INSUFFICIENT_POINTS', `Only ${pointsOf(ctx, d.customerId)} points available`);
     pointsValue = d.redeemPoints * Number(rule!.data.pointValue); if (pointsValue > left) ctx.fail(409, 'REDEEM_TOO_HIGH', 'The points are worth more than what is left to pay');
   }
-  return { discount: cover + couponAmount + pointsValue, cover, couponAmount, pointsValue, couponId, packageId: d.customerPackageId };
+  return { discount: cover + memberAmount + couponAmount + pointsValue, cover, couponAmount, pointsValue, memberAmount, membershipId: memberAmount ? mem!.id : undefined, couponId, packageId: d.customerPackageId };
 }
 /** A new visit that used a coupon or points: count the coupon use and take the points. */
 export function useBenefits(ctx: HookCtx, a: RecordRow) {

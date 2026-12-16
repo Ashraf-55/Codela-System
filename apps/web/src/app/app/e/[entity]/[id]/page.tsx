@@ -12,9 +12,20 @@ import { RouteStrip, type RouteRow } from '@/components/app/RouteStrip';
 import { ConvertRequest } from '@/components/app/ConvertRequest';
 import { Settlement } from '@/components/app/Settlement';
 import { InvoicePay } from '@/components/app/InvoicePay';
+import { VisitInvoice } from '@/components/app/VisitInvoice';
+import { SegmentAudience } from '@/components/app/SegmentAudience';
 import { Steps, orderSteps } from '@/components/Steps';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
+
+/** Status changes that do something beyond the label (send, receive, cancel) read as the action, with a confirmation where it cannot be undone: [ar, en, primary, confirm]. */
+const ACTIONS: Record<string, [string, string, boolean, [string, string]?]> = {
+  'campaign:sent': ['📤 أرسل الحملة الآن', '📤 Send the campaign now', true, ['ستُرسل الرسالة لكل عملاء الشريحة الذين يقبلون العروض، ولا يمكن التراجع. هل تريد المتابعة؟', 'The message goes to every customer in the segment who accepts offers, and cannot be undone. Continue?']],
+  'purchaseOrder:ordered': ['📨 أُرسل الطلب للمورد', '📨 Mark as ordered', true],
+  'purchaseOrder:received': ['📥 استلم البضاعة وأضفها للمخزون', '📥 Receive into stock', true, ['ستُضاف كل البنود إلى مخزون الفرع وتتحدث التكلفة. هل تريد المتابعة؟', 'Every line is added to the branch stock and the cost is updated. Continue?']],
+  'purchaseOrder:cancelled': ['إلغاء أمر الشراء', 'Cancel the order', false],
+  'membership:cancelled': ['إلغاء العضوية', 'Cancel the membership', false, ['إلغاء العضوية يوقف خصمها على الحجوزات القادمة. هل تريد المتابعة؟', 'Cancelling stops its discount on future bookings. Continue?']],
+};
 
 /** Business records with a printable page (invoice, payment receipt, contract). */
 const ROUTE_SHOWS = ['currentHubId', 'nextLineId', 'destBranchId'];
@@ -41,6 +52,7 @@ export default function RecordPage() {
   const locked = !!def.lockedWhen && def.lockedWhen.values.includes(String(rec.data[def.lockedWhen.field]));
   const inRoute = entity === 'shipment' && Array.isArray(rec.data.route) && (rec.data.route as unknown[]).length > 0; // the route strip already shows the hub, next line and delivery branch
   const refShown = new Set(Object.entries(def.fields).filter(([k, f]) => f.type === 'ref' && rec.data[k]).map(([k, f]) => app.refTitle(f.entity, rec.data[k]))); // a text copy of a linked record's name (a city filled from its area) is not shown twice
+  const visitBill = entity === 'appointment' && app.me.tenant.productSlug === 'booking' && (['arrived', 'in_progress', 'completed', 'no_show'].includes(String(rec.data.status)) || Number(rec.data.cancelFee ?? 0) > 0); // the visit's invoice shows the prices and payments
   const payPanel = entity === 'invoice' && !!app.entity('payment')?.fields.invoiceId && app.can('payments.read'); // the pay panel shows the total, what is paid and what is left
   const priced = Object.entries(def.fields).find(([k, f]) => f.type === 'lines' && f.readonly && Array.isArray(rec.data[k]) && (rec.data[k] as unknown[]).length)?.[0];
   return (
@@ -51,17 +63,20 @@ export default function RecordPage() {
       {who.data?.data && who.data.data.links.length > 1 && <div className="alert info" role="status">{locale === 'ar' ? 'هذا الشخص مسجّل أيضًا كـ: ' : 'This person is also registered as: '}{who.data.data.links.filter((l) => !(l.entityType === entity && l.recordId === id) && app.entity(l.entityType)).map((l) => <Link key={l.recordId} className="badge" style={{ marginInlineEnd: 6 }} href={`/app/e/${l.entityType}/${l.recordId}`}>{app.label(app.entity(l.entityType)!)}</Link>)}</div>}
       {stateKey && stateField && def.canUpdate && !def.noUpdate && (
         <div className="card flat"><div className="row"><b>{fieldLabel(stateKey, locale, stateField)}:</b><Cell field={stateField} value={rec.data[stateKey]} /><span className="grow" />{locked && <span className="muted small">🔒 {locale === 'ar' ? 'مُقفل — لا يمكن تعديله بعد الآن' : 'Locked — it can no longer be changed'}</span>}
-          {!locked && (def.flow ? def.flow[String(rec.data[stateKey])] ?? [] : stateField.values!).filter((v) => v !== rec.data[stateKey] && (def.canApprove || !def.approvalValues?.includes(v))).map((v) => <button key={v} className="btn sm" onClick={() => move(v)}>{enumLabel(v, locale, stateField)}</button>)}</div></div>)}
+          {!locked && (def.flow ? def.flow[String(rec.data[stateKey])] ?? [] : stateField.values!).filter((v) => v !== rec.data[stateKey] && (def.canApprove || !def.approvalValues?.includes(v))).map((v) => { const act = ACTIONS[`${entity}:${v}`]; return <button key={v} className={`btn sm${act?.[2] ? ' primary' : ''}`} onClick={() => { if (!act?.[3] || confirm(locale === 'ar' ? act[3][0] : act[3][1])) void move(v); }}>{act ? (locale === 'ar' ? act[0] : act[1]) : enumLabel(v, locale, stateField)}</button>; })}</div></div>)}
       {entity === 'merchantSettlement' && !editing && <Settlement id={String(id)} data={rec.data} />}
       {app.me.tenant.productSlug === 'ecommerce' && entity === 'order' && !editing && !['cancelled', 'returned'].includes(String(rec.data.status)) && <div className="card"><Steps label={locale === 'ar' ? 'مراحل الطلب' : 'Order stages'} steps={orderSteps(String(rec.data.status), !!rec.data.manualPay, locale === 'ar')} /></div>}
       {editing ? <div className="card"><EntityForm def={def} record={rec} onSaved={() => { setEditing(false); setMsg({ ok: true, text: t('saved') }); res.reload(); }} /></div> : (
         <div className="card"><dl className="dl">
           {rec.code && <><dt>{t('code')}</dt><dd className="mono">{rec.code}</dd></>}
-          {Object.entries(def.fields).filter(([k, f]) => !f.hidden || (!!rec.data[k] && !rec.data[`${k}Id`])).filter(([k, f]) => !(f.type === 'string' && typeof rec.data[k] === 'string' && refShown.has(rec.data[k] as string))).filter(([k]) => !(inRoute && ROUTE_SHOWS.includes(k)) && !(entity === 'merchantSettlement' && SETTLEMENT_SHOWS.includes(k)) && !(k === stateKey && def.canUpdate && !def.noUpdate) && !(payPanel && ['total', 'paidAmount'].includes(k)) && !(entity === 'order' && app.me.tenant.productSlug === 'ecommerce' && (STORE_ORDER_HIDES.includes(k) || (k === 'reservedUntil' && !rec.data[k])))).filter(([k, f]) => !(priced && f.type === 'lines' && k !== priced)).map(([k, f]) => /* an older field still shows while its replacement is empty */ <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd>{entity === 'shipment' && k === 'route' ? <RouteStrip rows={(rec.data.route as RouteRow[] | undefined) ?? []} currentHubId={rec.data.currentHubId as string | undefined} destBranchId={rec.data.destBranchId as string | undefined} moving={rec.data.status === 'in_transit'} /> : <Cell field={f} value={rec.data[k]} name={k} />}</dd></div>)}
+          {Object.entries(def.fields).filter(([k, f]) => !f.hidden || (!!rec.data[k] && !rec.data[`${k}Id`])).filter(([k, f]) => !(f.type === 'string' && typeof rec.data[k] === 'string' && refShown.has(rec.data[k] as string))).filter(([k]) => !(inRoute && ROUTE_SHOWS.includes(k)) && !(entity === 'merchantSettlement' && SETTLEMENT_SHOWS.includes(k)) && !(k === stateKey && def.canUpdate && !def.noUpdate) && !(payPanel && ['total', 'paidAmount'].includes(k)) && !(visitBill && (['items', 'grossPrice', 'discount', 'memberDiscount', 'price', 'paidAmount', 'refundedAmount', 'cancelFee', 'depositDue'].includes(k) || rec.data[k] === undefined || rec.data[k] === null || rec.data[k] === '' || rec.data[k] === false)) && !(entity === 'order' && app.me.tenant.productSlug === 'ecommerce' && (STORE_ORDER_HIDES.includes(k) || (k === 'reservedUntil' && !rec.data[k])))).filter(([k, f]) => !(priced && f.type === 'lines' && k !== priced)).map(([k, f]) => /* an older field still shows while its replacement is empty */ <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd>{entity === 'shipment' && k === 'route' ? <RouteStrip rows={(rec.data.route as RouteRow[] | undefined) ?? []} currentHubId={rec.data.currentHubId as string | undefined} destBranchId={rec.data.destBranchId as string | undefined} moving={rec.data.status === 'in_transit'} /> : <Cell field={f} value={rec.data[k]} name={k} />}</dd></div>)}
           <dt>{t('createdAt')}</dt><dd className="mono">{new Date(rec.createdAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</dd></dl>
           {readOnlyKeys.length > 0 && <p className="muted small">{locale === 'ar' ? 'الحقول المحسوبة تُدار بواسطة النظام.' : 'Computed fields are managed by the system.'}</p>}</div>)}
       {entity === 'patient' && app.me.tenant.productSlug === 'medical' && !editing && <div className="card flat row between"><span>{locale === 'ar' ? 'الزيارات والملاحظات والروشتات والفواتير والمستندات والأسنان في ملف واحد.' : 'Visits, notes, prescriptions, invoices, documents and dental in one file.'}</span><Link className="btn primary" href={`/app/patient/${id}`}>📋 {locale === 'ar' ? 'ملف المريض' : 'Patient file'}</Link></div>}
       {payPanel && !editing && <InvoicePay invoice={rec} onChanged={res.reload} />}
+      {visitBill && !editing && <VisitInvoice visit={rec} />}
+      {entity === 'customerSegment' && app.can('campaigns.read') && !editing && <SegmentAudience segmentId={String(id)} />}
+      {entity === 'campaign' && rec.data.status === 'draft' && rec.data.segmentId && !editing && <SegmentAudience segmentId={String(rec.data.segmentId)} message={String(rec.data.message ?? '')} />}
       {app.me.tenant.productSlug === 'business' && entity === 'employee' && !editing && <EmployeeRecord id={String(id)} />}
       {entity === 'shippingRequest' && rec.data.status === 'new' && app.entity('shipment')?.canCreate && !editing && <ConvertRequest id={String(id)} />}
       {entity === 'project' && app.me.tenant.productSlug === 'construction' && !editing && <div className="card flat row between"><span>{locale === 'ar' ? 'الإنجاز والميزانية والعقد والمستخلصات ومقاولو الباطن وصور الموقع في شاشة واحدة.' : 'Progress, budget, contract, claims, subcontractors and site photos on one screen.'}</span><Link className="btn primary" href={`/app/projects?id=${id}`}>🏗️ {locale === 'ar' ? 'لوحة المشروع' : 'Project cockpit'}</Link></div>}

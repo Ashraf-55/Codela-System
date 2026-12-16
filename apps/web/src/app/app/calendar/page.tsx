@@ -18,7 +18,6 @@ const CFG: Record<string, { staff: string; person: string; staffEntity: string; 
   booking: { staff: 'staffId', person: 'customerId', staffEntity: 'staff', personEntity: 'customer' },
   medical: { staff: 'doctorId', person: 'patientId', staffEntity: 'doctor', personEntity: 'patient' },
 };
-const loadAll = () => listAll<Rec>('appointment', '', 20);
 /** Clinic: book the same patient with the same doctor every N days (a course of physiotherapy, follow-ups). The server books all of them or none, and names the date that clashes. */
 function Recurring({ patientId, onDone }: { patientId?: string; onDone: () => void }) {
   const app = useApp(); const t = (ar: string, en: string) => (app.locale === 'ar' ? ar : en);
@@ -52,7 +51,11 @@ function Recurring({ patientId, onDone }: { patientId?: string; onDone: () => vo
 export default function CalendarPage() {
   const app = useApp(); const { locale } = app; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const [view, setView] = useState<View>('week'); const [cursor, setCursor] = useState(() => parse(iso(new Date()))); const [staff, setStaff] = useState(''); const [hideDone, setHideDone] = useState(false); const [room, setRoom] = useState(''); const [msg, setMsg] = useState(''); const [over, setOver] = useState('');
-  const res = useAsync(loadAll, []);
+  const [cols, setCols] = useState<'none' | 'staff' | 'room'>('staff'); // the day view: one column per provider (or room), drag a booking between them
+  const days = view === 'day' ? [cursor] : view === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(cursor), i)) : (() => { const first = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth(), 1)); const s = startOfWeek(first); return Array.from({ length: 42 }, (_, i) => addDays(s, i)); })();
+  const from = iso(days[0]), to = iso(days[days.length - 1]);
+  // only the days on screen are loaded (at most 6 weeks, 1000 bookings), filtered on the server by date
+  const res = useAsync(() => listAll<Rec>('appointment', `date_from=${from}&date_to=${to}&sort=date&dir=asc`, 10), [from, to]);
   const cfg = CFG[app.me.tenant.productSlug]; const isClinic = app.me.tenant.productSlug === 'medical'; const sp = useSearchParams(); const [showRec, setShowRec] = useState(sp.get('recurring') === '1');
   const leaves = useAsync(() => (isClinic && app.entity('doctorLeave') ? listAll<Rec>('doctorLeave', '', 5) : Promise.resolve([] as Rec[])), [isClinic]);
   const offOn = (d: string) => (leaves.data ?? []).filter((l) => (!staff || l.data.doctorId === staff) && String(l.data.fromDate) <= d && d <= String(l.data.toDate));
@@ -62,19 +65,18 @@ export default function CalendarPage() {
   const isSalon = app.me.tenant.productSlug === 'booking';
   const rows = res.data.filter((r) => (!staff || r.data[cfg.staff] === staff) && (!room || r.data.roomId === room) && !(hideDone && ['cancelled', 'no_show', 'completed'].includes(r.data.status)));
   const byDate = (d: string) => rows.filter((r) => r.data.date === d).sort((a, b) => String(a.data.startTime).localeCompare(String(b.data.startTime)));
-  const days = view === 'day' ? [cursor] : view === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(cursor), i)) : (() => { const first = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth(), 1)); const s = startOfWeek(first); return Array.from({ length: 42 }, (_, i) => addDays(s, i)); })();
   const step = (n: number) => setCursor(view === 'month' ? new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + n, 1)) : addDays(cursor, n * (view === 'week' ? 7 : 1)));
   const title = cursor.toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric', ...(view === 'day' ? { day: 'numeric', weekday: 'long' } : {}) });
   const canMove = (r: Rec) => app.entity('appointment')?.canUpdate && ['pending', 'confirmed', 'scheduled'].includes(String(r.data.status));
   /** Dragging a booking to another day asks the server to move it; the server re-checks staff, room, schedule and time off, and refuses if the slot is not free. */
-  async function drop(id: string, date: string) {
-    setOver(''); const r = res.data?.find((x) => x.id === id); if (!r || r.data.date === date || !canMove(r)) return; setMsg('');
-    try { await api(`/tenant/p/appointment/${id}`, { method: 'PATCH', body: { date } }); res.reload(); }
+  async function drop(id: string, to: Record<string, string>) {
+    setOver(''); const r = res.data?.find((x) => x.id === id); if (!r || !canMove(r) || Object.entries(to).every(([k, v]) => r.data[k] === v)) return; setMsg('');
+    try { await api(`/tenant/p/appointment/${id}`, { method: 'PATCH', body: to }); res.reload(); }
     catch (e) { setMsg(`${t('تعذر نقل الحجز', 'Could not move the booking')}: ${(e as Error).message}`); }
   }
   const chip = (r: Rec) => (
     <Link key={r.id} href={`/app/e/appointment/${r.id}`} className="small" draggable={canMove(r)} onDragStart={(e) => { e.dataTransfer.setData('text/plain', r.id); e.dataTransfer.effectAllowed = 'move'; }} title={enumLabel(r.data.status, locale, app.entity('appointment')?.fields.status)} style={{ display: 'block', borderInlineStart: `4px solid ${COLOR[r.data.status] ?? '#64748b'}`, padding: '3px 6px', background: 'var(--color-surface-2, rgba(100,116,139,.12))', borderRadius: 4, textDecoration: 'none', color: 'inherit', textDecorationLine: ['cancelled', 'no_show'].includes(r.data.status) ? 'line-through' : 'none' }}>
-      <b className="mono">{r.data.startTime}</b> {app.refTitle('service', r.data.serviceId)} <span className="muted">· {app.refTitle(cfg.personEntity, r.data[cfg.person])}{view !== 'month' ? ` · ${app.refTitle(cfg.staffEntity, r.data[cfg.staff])}` : ''}</span></Link>);
+      <b className="mono">{r.data.startTime}</b> {app.refTitle('service', r.data.serviceId)} <span className="muted">· {app.refTitle(cfg.personEntity, r.data[cfg.person])}{view === 'week' || (view === 'day' && cols !== 'staff') ? ` · ${app.refTitle(cfg.staffEntity, r.data[cfg.staff])}` : ''}</span></Link>);
   return (
     <>
       <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('التقويم', 'Calendar')} — {title}</h1>
@@ -89,16 +91,27 @@ export default function CalendarPage() {
         <span className="row small">{Object.keys(COLOR).map((s) => <span key={s} className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, background: COLOR[s], display: 'inline-block', borderRadius: 2 }} />{enumLabel(s, locale, app.entity('appointment')?.fields.status)}</span>)}</span></div>
       {msg && <div className="alert error" role="alert">{msg}</div>}
       {showRec && <Recurring patientId={sp.get('patientId') ?? undefined} onDone={res.reload} />}
-      {app.entity('appointment')?.canUpdate && view !== 'day' && <p className="small muted" style={{ margin: 0 }}>{t('اسحب أي حجز إلى يوم آخر لتأجيله — يُعاد التحقق من التوافر تلقائيًا.', 'Drag a booking to another day to move it — availability is re-checked automatically.')}</p>}
+      {view === 'day' && <div className="row small" role="group" aria-label={t('عرض اليوم', 'Day layout')}>{t('أعمدة حسب:', 'Columns by:')}
+        {(isSalon ? ['staff', 'room', 'none'] as const : ['staff', 'none'] as const).map((c) => <button key={c} className={`btn sm${cols === c ? ' primary' : ''}`} aria-pressed={cols === c} onClick={() => setCols(c)}>{c === 'staff' ? (isClinic ? t('الأطباء', 'Doctors') : t('الموظفين', 'Staff')) : c === 'room' ? t('الغرف', 'Rooms') : t('بدون أعمدة', 'No columns')}</button>)}</div>}
+      {app.entity('appointment')?.canUpdate && <p className="small muted" style={{ margin: 0 }}>{view === 'day' && cols !== 'none' ? t(`اسحب أي حجز إلى عمود ${cols === 'room' ? 'غرفة' : isClinic ? 'طبيب' : 'موظف'} آخر لنقله إليه — يُعاد التحقق من التوافر تلقائيًا.`, `Drag a booking to another ${cols === 'room' ? 'room' : isClinic ? 'doctor' : 'staff member'}'s column to move it — availability is re-checked automatically.`) : t('اسحب أي حجز إلى يوم آخر لتأجيله — يُعاد التحقق من التوافر تلقائيًا.', 'Drag a booking to another day to move it — availability is re-checked automatically.')}</p>}
+      {view === 'day' && cols !== 'none' ? (() => { const k = iso(cursor), list = byDate(k); const field = cols === 'room' ? 'roomId' : cfg.staff; const opts = app.refOptions(cols === 'room' ? 'room' : cfg.staffEntity).filter((o) => (cols === 'room' ? !room || o.id === room : !staff || o.id === staff));
+        const lanes = [...opts.map((o) => ({ id: o.id, title: o.title })), ...(list.some((r) => !opts.some((o) => o.id === r.data[field])) ? [{ id: '', title: cols === 'room' ? t('بدون غرفة', 'No room') : '—' }] : [])];
+        return <div className="grid" data-testid="cal-columns" style={{ gridTemplateColumns: `repeat(${Math.max(1, lanes.length)}, minmax(180px, 1fr))`, gap: 6, overflowX: 'auto' }}>
+          {lanes.map((l) => { const mine = list.filter((r) => (l.id ? r.data[field] === l.id : !opts.some((o) => o.id === r.data[field]))); const key = `${k}|${l.id}`;
+            return <div key={key} className="card stack" onDragOver={(e) => { if (!l.id) return; e.preventDefault(); setOver(key); }} onDragLeave={() => setOver((o) => (o === key ? '' : o))} onDrop={(e) => { e.preventDefault(); if (l.id) void drop(e.dataTransfer.getData('text/plain'), { [field]: l.id }); }} style={{ padding: 8, gap: 4, minHeight: 220, background: over === key ? 'var(--color-surface-2, rgba(100,116,139,.18))' : undefined }}>
+              <b className="small" style={{ borderBottom: '1px solid var(--color-border, #e2e8f0)', paddingBottom: 4 }}>{l.title} <span className="muted">({mine.length})</span></b>
+              {offOn(k).filter((x) => cols === 'staff' && x.data.doctorId === l.id).map((x) => <span key={x.id} className="small badge warn">🌴 {t('إجازة', 'On leave')}</span>)}
+              {mine.map(chip)}{!mine.length && <p className="muted small" style={{ margin: 0 }}>{t('لا حجوزات.', 'No bookings.')}</p>}</div>; })}
+        </div>; })() :
       <div className="grid" style={{ gridTemplateColumns: view === 'day' ? '1fr' : 'repeat(7, minmax(0, 1fr))', gap: 6, overflowX: 'auto' }}>
         {view !== 'day' && days.slice(0, 7).map((d) => <b key={'h' + d.getTime()} className="small muted" style={{ textAlign: 'center' }}>{d.toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'UTC', weekday: 'short' })}</b>)}
         {days.map((d) => { const k = iso(d), list = byDate(k), out = view === 'month' && d.getUTCMonth() !== cursor.getUTCMonth(), isToday = k === iso(new Date());
-          return (<div key={k} className="card stack" onDragOver={(e) => { e.preventDefault(); setOver(k); }} onDragLeave={() => setOver((o) => (o === k ? '' : o))} onDrop={(e) => { e.preventDefault(); void drop(e.dataTransfer.getData('text/plain'), k); }} style={{ padding: 8, gap: 4, background: over === k ? 'var(--color-surface-2, rgba(100,116,139,.18))' : undefined, minHeight: view === 'month' ? 96 : 160, opacity: out ? 0.45 : 1, outline: isToday ? '2px solid var(--color-primary)' : undefined }}>
+          return (<div key={k} className="card stack" onDragOver={(e) => { e.preventDefault(); setOver(k); }} onDragLeave={() => setOver((o) => (o === k ? '' : o))} onDrop={(e) => { e.preventDefault(); void drop(e.dataTransfer.getData('text/plain'), { date: k }); }} style={{ padding: 8, gap: 4, background: over === k ? 'var(--color-surface-2, rgba(100,116,139,.18))' : undefined, minHeight: view === 'month' ? 96 : 160, opacity: out ? 0.45 : 1, outline: isToday ? '2px solid var(--color-primary)' : undefined }}>
             <button className="btn sm" style={{ alignSelf: 'start' }} onClick={() => { setCursor(d); setView('day'); }}>{d.getUTCDate()}</button>
             {offOn(k).map((l) => <Link key={l.id} href={`/app/e/doctorLeave/${l.id}`} className="small badge warn" title={enumLabel(String(l.data.reason), locale)}>🌴 {app.refTitle('doctor', l.data.doctorId)}</Link>)}
             {list.slice(0, view === 'month' ? 3 : 50).map(chip)}{view === 'month' && list.length > 3 && <span className="small muted">+{list.length - 3}</span>}
             {view === 'day' && !list.length && <p className="muted small">{t('لا حجوزات في هذا اليوم.', 'No bookings on this day.')}</p>}</div>); })}
-      </div>
+      </div>}
     </>
   );
 }

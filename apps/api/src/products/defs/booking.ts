@@ -3,6 +3,7 @@ import { notifyTenant } from '../../notify';
 import { enqueue } from '../../outbox';
 import { latinDigits, minutesUntilLocal, tenantLocalNow, validateData, type EntityDef, type HookCtx, type ProductDef, type RecordRow } from '../framework';
 import { ACTIVE, BOOKING_EXT_ENTITIES, accrueCommission, planBenefits, releaseBenefits, settleVisit, useBenefits, consumeProducts, createSeries, checkRules, depositFor, fmt, hm, holdIsLive, latestRule, newHoldCode, notifyWaitlist, releaseHold, syncClaims, syncHoldClaims } from './booking-ext';
+import { BOOKING_MORE_ENTITIES } from './booking-more';
 
 const normPhone = (p: unknown) => latinDigits(String(p ?? '')).replace(/[\s\-().]/g, '');
 
@@ -16,18 +17,21 @@ const service: EntityDef = { key: 'service', module: 'services', labelEn: 'Servi
     price: { type: 'money', required: true }, description: { type: 'text' }, needsRoom: { type: 'bool', default: false },
     usage: { type: 'lines', max: 30, fields: { productId: { type: 'ref', entity: 'product', required: true }, qty: { type: 'int', min: 1, max: 100000, required: true } } }, active: { type: 'bool', default: true } },
   public: { fields: ['name', 'categoryId', 'durationMin', 'price', 'description'], filter: { active: true }, filterable: ['categoryId'] } };
-const staff: EntityDef = { key: 'staff', module: 'staffMembers', labelEn: 'Staff member', labelAr: 'موظف', titleField: 'name', searchFields: ['name', 'title', 'phone'], filterable: ['branchId', 'active'],
+const staff: EntityDef = { key: 'staff', module: 'staffMembers', labelEn: 'Staff member', labelAr: 'موظف', titleField: 'name', searchFields: ['name', 'title', 'phone', 'email'], filterable: ['branchId', 'active'],
   fields: { name: { type: 'string', required: true }, title: { type: 'string' }, bio: { type: 'text' }, phone: { type: 'phone' }, email: { type: 'email' }, branchId: { type: 'ref', entity: 'branch' },
     skills: { type: 'lines', max: 100, fields: { serviceId: { type: 'ref', entity: 'service', required: true } } }, active: { type: 'bool', default: true } },
   public: { fields: ['name', 'title', 'bio', 'branchId'], filter: { active: true } } };
-const schedule: EntityDef = { key: 'schedule', module: 'schedules', labelEn: 'Working schedule', labelAr: 'جدول عمل', titleField: 'weekday', filterable: ['staffId', 'weekday'],
+/** service staff see (and change) only their own bookings, schedule, time off and commissions: their staff record has their login e-mail */
+export const OWN_STAFF = { roles: ['service_staff'], field: 'staffId', from: 'staff' };
+const schedule: EntityDef = { key: 'schedule', module: 'schedules', labelEn: 'Working schedule', labelAr: 'جدول عمل', titleField: 'weekday', filterable: ['staffId', 'weekday'], ownRows: OWN_STAFF,
   fields: { staffId: { type: 'ref', entity: 'staff', required: true }, weekday: { type: 'int', min: 0, max: 6, required: true }, from: { type: 'time', required: true }, to: { type: 'time', required: true } },
   beforeSave: (ctx, { data }) => { if (hm(String(data.from)) >= hm(String(data.to))) ctx.fail(400, 'VALIDATION_ERROR', 'from must be before to'); } };
-const timeOff: EntityDef = { key: 'timeOff', module: 'timeOff', labelEn: 'Time off', labelAr: 'إجازة', titleField: 'reason', filterable: ['staffId'],
+const timeOff: EntityDef = { key: 'timeOff', module: 'timeOff', labelEn: 'Time off', labelAr: 'إجازة', titleField: 'reason', filterable: ['staffId'], ownRows: OWN_STAFF,
   fields: { staffId: { type: 'ref', entity: 'staff', required: true }, fromDate: { type: 'date', required: true }, toDate: { type: 'date', required: true }, reason: { type: 'string' } },
   beforeSave: (ctx, { data }) => { if (String(data.toDate) < String(data.fromDate)) ctx.fail(400, 'VALIDATION_ERROR', 'toDate cannot be before fromDate'); } };
 const customer: EntityDef = { key: 'customer', module: 'bookingCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email'],
-  fields: { name: { type: 'string', required: true }, phone: { type: 'phone', required: true, unique: true }, email: { type: 'email' }, notes: { type: 'text' }, points: { type: 'int', readonly: true } } };
+  fields: { name: { type: 'string', required: true }, phone: { type: 'phone', required: true, unique: true }, email: { type: 'email' }, notes: { type: 'text' }, points: { type: 'int', readonly: true },
+    acceptsMarketing: { type: 'bool', default: true } } }; // offers and campaigns only go to customers who accept them
 const policy: EntityDef = { key: 'policy', module: 'policies', labelEn: 'Cancellation policy', labelAr: 'سياسة الإلغاء', titleField: 'name',
   fields: { name: { type: 'string', required: true }, freeCancelHours: { type: 'int', min: 0, max: 720, default: 24 }, lateFeeBp: { type: 'int', min: 0, max: 10000, default: 0 }, noShowFeeBp: { type: 'int', min: 0, max: 10000, default: 0 }, active: { type: 'bool', default: true } } };
 
@@ -104,23 +108,23 @@ function feeFor(ctx: HookCtx, d: { date: string; startTime: string; price: numbe
 const NEXT: Record<string, string[]> = { pending: ['confirmed', 'cancelled'], confirmed: ['arrived', 'completed', 'cancelled', 'no_show'], arrived: ['in_progress', 'completed', 'cancelled'], in_progress: ['completed'] };
 const extraIds = (x: unknown) => ((x as { serviceId: string }[] | undefined) ?? []).map((r) => r.serviceId);
 const appointment: EntityDef = { key: 'appointment', module: 'appointments', labelEn: 'Appointment', labelAr: 'حجز', titleField: '$code', subtitleField: 'date', autoCode: 'BK-', searchFields: ['date'], noDelete: true,
-  filterable: ['status', 'date', 'staffId', 'customerId', 'serviceId', 'branchId', 'paymentStatus', 'roomId'], defaultSort: { field: 'date', dir: 'desc' }, immutableWhen: { field: 'status', values: ['completed', 'cancelled', 'no_show'] },
+  filterable: ['status', 'date', 'staffId', 'customerId', 'serviceId', 'branchId', 'paymentStatus', 'roomId'], defaultSort: { field: 'date', dir: 'desc' }, immutableWhen: { field: 'status', values: ['completed', 'cancelled', 'no_show'] }, ownRows: OWN_STAFF,
   fields: { customerId: { type: 'ref', entity: 'customer', required: true }, serviceId: { type: 'ref', entity: 'service', required: true }, staffId: { type: 'ref', entity: 'staff', required: true }, branchId: { type: 'ref', entity: 'branch' }, roomId: { type: 'ref', entity: 'room' },
     extraServices: { type: 'lines', max: 9, fields: { serviceId: { type: 'ref', entity: 'service', required: true } } },
     date: { type: 'date', required: true }, startTime: { type: 'time', required: true }, status: { type: 'enum', values: ['pending', 'confirmed', 'arrived', 'in_progress', 'completed', 'cancelled', 'no_show'], default: 'pending' }, notes: { type: 'text' },
     endTime: { type: 'time', readonly: true }, durationMin: { type: 'int', readonly: true }, blockMin: { type: 'int', readonly: true }, price: { type: 'money', readonly: true }, paidAmount: { type: 'money', readonly: true }, depositDue: { type: 'money', readonly: true },
     items: { type: 'lines', max: 10, readonly: true, fields: { serviceId: { type: 'ref', entity: 'service' }, name: { type: 'string' }, durationMin: { type: 'int' }, price: { type: 'money' } } },
     customerPackageId: { type: 'ref', entity: 'customerPackage' }, couponCode: { type: 'string', max: 40 }, redeemPoints: { type: 'int', min: 1, max: 1000000 },
-    grossPrice: { type: 'money', readonly: true }, discount: { type: 'money', readonly: true }, packageConsumed: { type: 'bool', readonly: true }, benefitsReleased: { type: 'bool', readonly: true },
+    grossPrice: { type: 'money', readonly: true }, discount: { type: 'money', readonly: true }, memberDiscount: { type: 'money', readonly: true }, membershipId: { type: 'ref', entity: 'membership', readonly: true }, packageConsumed: { type: 'bool', readonly: true }, benefitsReleased: { type: 'bool', readonly: true },
     repeatEveryDays: { type: 'int', min: 1, max: 60 }, repeatCount: { type: 'int', min: 1, max: 12 }, seriesId: { type: 'ref', entity: 'appointment', readonly: true },
     arrivedAt: { type: 'datetime', readonly: true }, startedAt: { type: 'datetime', readonly: true }, completedAt: { type: 'datetime', readonly: true },
     paymentStatus: { type: 'enum', values: ['unpaid', 'partial', 'paid', 'partially_refunded', 'refunded'], readonly: true }, cancelFee: { type: 'money', readonly: true }, refundedAmount: { type: 'money', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
     if (action === 'create') {
       const v = planVisit(ctx, { serviceIds: [String(data.serviceId), ...extraIds(data.extraServices)], staffId: String(data.staffId), date: String(data.date), startTime: String(data.startTime), roomId: data.roomId as string | undefined });
-      const b = planBenefits(ctx, { customerId: String(data.customerId), customerPackageId: data.customerPackageId as string | undefined, couponCode: data.couponCode as string | undefined, redeemPoints: data.redeemPoints as number | undefined, items: v.items, itemIds: [], gross: v.price });
+      const b = planBenefits(ctx, { customerId: String(data.customerId), date: String(data.date), customerPackageId: data.customerPackageId as string | undefined, couponCode: data.couponCode as string | undefined, redeemPoints: data.redeemPoints as number | undefined, items: v.items, itemIds: [], gross: v.price });
       const net = Math.max(0, v.price - b.discount); // what the customer actually pays; the gross price stays on the record
-      return { ...data, couponCode: data.couponCode ? String(data.couponCode).trim().toUpperCase() : undefined, status: 'pending', endTime: v.endTime, durationMin: v.dur, blockMin: v.block, grossPrice: v.price, discount: b.discount, price: net, items: v.items, roomId: v.roomId, depositDue: depositFor(ctx, net), paidAmount: 0, paymentStatus: net === 0 && v.price > 0 ? 'paid' : 'unpaid', cancelFee: 0, refundedAmount: 0 };
+      return { ...data, couponCode: data.couponCode ? String(data.couponCode).trim().toUpperCase() : undefined, status: 'pending', endTime: v.endTime, durationMin: v.dur, blockMin: v.block, grossPrice: v.price, discount: b.discount, memberDiscount: b.memberAmount || undefined, membershipId: b.membershipId, price: net, items: v.items, roomId: v.roomId, depositDue: depositFor(ctx, net), paidAmount: 0, paymentStatus: net === 0 && v.price > 0 ? 'paid' : 'unpaid', cancelFee: 0, refundedAmount: 0 };
     }
     const e = existing!.data; const out: Record<string, unknown> = { ...e };
     for (const k of ['status', 'notes', 'date', 'startTime', 'staffId', 'roomId', 'extraServices']) if (k in data) out[k] = data[k];
@@ -167,6 +171,8 @@ const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payme
   afterSave: (ctx, { record }) => {
     const a = ctx.get(String(record.data.appointmentId))!; const due = ['cancelled', 'no_show'].includes(String(a.data.status)) ? Number(a.data.cancelFee) : Number(a.data.price);
     const paid = Number(a.data.paidAmount) + Number(record.data.amount); ctx.patch(a.id, { paidAmount: paid, paymentStatus: paid >= due ? 'paid' : 'partial' });
+    // the deposit asked for online is now paid: the booking is confirmed without waiting for the front desk
+    if (a.data.status === 'pending' && Number(a.data.depositDue ?? 0) > 0 && paid >= Number(a.data.depositDue)) ctx.patch(a.id, { status: 'confirmed' });
   } };
 
 /** Money returned to a customer after a cancellation / no-show. The retained cancellation fee is never refunded; total refunds can never exceed what was paid. Records are immutable and audited. */
@@ -189,7 +195,7 @@ const idsOf = (q: Record<string, unknown>): string[] => { const raw = q.serviceI
 const custFields = { name: { type: 'string', required: true }, phone: { type: 'phone', required: true }, email: { type: 'email' } } as const;
 export const booking: ProductDef = {
   slug: 'booking',
-  entities: [branch, serviceCategory, service, staff, schedule, timeOff, customer, policy, appointment, payment, refund, ...BOOKING_EXT_ENTITIES],
+  entities: [branch, serviceCategory, service, staff, schedule, timeOff, customer, policy, appointment, payment, refund, ...BOOKING_EXT_ENTITIES, ...BOOKING_MORE_ENTITIES],
   kpis: [
     { key: 'appointmentsToday', labelEn: 'Bookings today', labelAr: 'حجوزات اليوم', entity: 'appointment', agg: 'count', period: 'today', dateField: 'date' },
     { key: 'pendingConfirmations', labelEn: 'Pending confirmations', labelAr: 'حجوزات بانتظار التأكيد', entity: 'appointment', agg: 'count', where: { status: 'pending' } },
@@ -307,11 +313,11 @@ export const booking: ProductDef = {
     } },
   ],
   roles: {
-    branch_manager: { labelEn: 'Branch manager', labelAr: 'مدير فرع', modules: { appointments: ['read', 'create', 'update'], bookingCustomers: ['read', 'create', 'update'], services: ['read'], serviceCategories: ['read'], staffMembers: ['read', 'create', 'update'], schedules: ['read', 'create', 'update'], timeOff: ['read', 'create', 'update'], branches: ['read'], payments: ['read', 'create'], refunds: ['read', 'create'], rooms: ['read', 'create', 'update'], waitlist: ['read', 'create', 'update'], bookingHolds: ['read'], policies: ['read'], bookingRules: ['read'], staffCommissions: ['read'], products: ['read'], inventory: ['read', 'create'], packages: ['read', 'create', 'update'], customerPackages: ['read', 'create', 'update'], coupons: ['read'], loyalty: ['read'], loyaltyLedger: ['read', 'create'], reports: ['read'] } },
-    receptionist: { labelEn: 'Receptionist', labelAr: 'استقبال', modules: { appointments: ['read', 'create', 'update'], bookingCustomers: ['read', 'create', 'update'], services: ['read'], serviceCategories: ['read'], staffMembers: ['read'], branches: ['read'], payments: ['read', 'create'], rooms: ['read'], waitlist: ['read', 'create', 'update'], bookingHolds: ['read'], packages: ['read'], customerPackages: ['read', 'create'], loyaltyLedger: ['read'] } },
-    service_staff: { labelEn: 'Service staff', labelAr: 'موظف خدمة', modules: { appointments: ['read', 'update'], bookingCustomers: ['read'], services: ['read'], serviceCategories: ['read'], rooms: ['read'], products: ['read'] } },
-    accountant: { labelEn: 'Accountant', labelAr: 'محاسب', modules: { payments: ['read', 'create'], refunds: ['read', 'create'], staffCommissions: ['read', 'update'], commissionRules: ['read'], appointments: ['read'], bookingCustomers: ['read'], products: ['read'], inventory: ['read'], customerPackages: ['read'], coupons: ['read'], loyaltyLedger: ['read'], reports: ['read'] } },
-    auditor: { labelEn: 'Auditor', labelAr: 'مدقق', modules: { appointments: ['read'], bookingCustomers: ['read'], services: ['read'], staffMembers: ['read'], payments: ['read'], refunds: ['read'], staffCommissions: ['read'], commissionRules: ['read'], bookingRules: ['read'], policies: ['read'], products: ['read'], inventory: ['read'], rooms: ['read'], waitlist: ['read'], packages: ['read'], customerPackages: ['read'], coupons: ['read'], loyalty: ['read'], loyaltyLedger: ['read'], reports: ['read'] } },
+    branch_manager: { labelEn: 'Branch manager', labelAr: 'مدير فرع', modules: { appointments: ['read', 'create', 'update'], bookingCustomers: ['read', 'create', 'update'], services: ['read'], serviceCategories: ['read'], staffMembers: ['read', 'create', 'update'], schedules: ['read', 'create', 'update'], timeOff: ['read', 'create', 'update'], branches: ['read'], payments: ['read', 'create'], refunds: ['read', 'create'], rooms: ['read', 'create', 'update'], waitlist: ['read', 'create', 'update'], bookingHolds: ['read'], policies: ['read'], bookingRules: ['read'], staffCommissions: ['read'], products: ['read'], inventory: ['read', 'create'], packages: ['read', 'create', 'update'], customerPackages: ['read', 'create', 'update'], coupons: ['read'], loyalty: ['read'], loyaltyLedger: ['read', 'create'], reports: ['read'], memberships: ['read', 'create', 'update'], campaigns: ['read', 'create'], purchases: ['read', 'create', 'update'] } },
+    receptionist: { labelEn: 'Receptionist', labelAr: 'استقبال', modules: { appointments: ['read', 'create', 'update'], bookingCustomers: ['read', 'create', 'update'], services: ['read'], serviceCategories: ['read'], staffMembers: ['read'], branches: ['read'], payments: ['read', 'create'], rooms: ['read'], waitlist: ['read', 'create', 'update'], bookingHolds: ['read'], packages: ['read'], customerPackages: ['read', 'create'], loyaltyLedger: ['read'], memberships: ['read', 'create'] } },
+    service_staff: { labelEn: 'Service staff', labelAr: 'موظف خدمة', modules: { appointments: ['read', 'update'], bookingCustomers: ['read'], services: ['read'], serviceCategories: ['read'], rooms: ['read'], products: ['read'], schedules: ['read'], timeOff: ['read'], staffCommissions: ['read'] } },
+    accountant: { labelEn: 'Accountant', labelAr: 'محاسب', modules: { payments: ['read', 'create'], refunds: ['read', 'create'], staffCommissions: ['read', 'update'], commissionRules: ['read'], appointments: ['read'], bookingCustomers: ['read'], products: ['read'], inventory: ['read'], customerPackages: ['read'], coupons: ['read'], loyaltyLedger: ['read'], reports: ['read'], memberships: ['read'], purchases: ['read', 'update'] } },
+    auditor: { labelEn: 'Auditor', labelAr: 'مدقق', modules: { appointments: ['read'], bookingCustomers: ['read'], services: ['read'], staffMembers: ['read'], payments: ['read'], refunds: ['read'], staffCommissions: ['read'], commissionRules: ['read'], bookingRules: ['read'], policies: ['read'], products: ['read'], inventory: ['read'], rooms: ['read'], waitlist: ['read'], packages: ['read'], customerPackages: ['read'], coupons: ['read'], loyalty: ['read'], loyaltyLedger: ['read'], reports: ['read'], memberships: ['read'], campaigns: ['read'], purchases: ['read'] } },
   },
   employeeModules: { appointments: ['read', 'create', 'update'], bookingCustomers: ['read', 'create', 'update'], services: ['read'], staffMembers: ['read'], serviceCategories: ['read'], branches: ['read'], payments: ['read', 'create'], rooms: ['read'], waitlist: ['read', 'create', 'update'], bookingHolds: ['read'] },
 };

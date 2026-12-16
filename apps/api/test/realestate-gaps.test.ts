@@ -67,6 +67,7 @@ describe('price quotes', () => {
     const a = await agency(); const s = await base(a);
     const q = (await a.create('priceQuote', { propertyId: s.unit.id, clientId: s.client.id, brokerId: s.broker.id, listPrice: 1, discount: 100_000, downPayment: 300_000, installmentsCount: 4, everyMonths: 3, firstDueDate: '2031-01-15' })).body.data;
     expect(q.data).toMatchObject({ listPrice: 1_000_000, netPrice: 900_000, installmentAmount: 150_000, status: 'draft' }); expect(q.data.validUntil).toBeTruthy();
+    expect((await a.patch('priceQuote', q.id, { status: 'accepted' })).body.error.code).toBe('INVALID_TRANSITION'); // only along the flow: draft → sent → accepted
     expect((await a.patch('priceQuote', q.id, { status: 'sent' })).status).toBe(200);
     expect((await a.patch('priceQuote', q.id, { discount: 200_000 })).body.error.code).toBe('QUOTE_LOCKED');
     const ok = (await a.patch('priceQuote', q.id, { status: 'accepted' })).body.data; expect(ok.data.dealId).toBeTruthy();

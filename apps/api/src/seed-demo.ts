@@ -207,6 +207,35 @@ async function main() {
       const inv = (await agent.post('/api/v1/tenant/p/invoice').set('x-csrf-token', csrf).send({ patientId: made.patient[0], lines: [{ desc: 'كشف باطنة', qty: 1, unitPrice: 30000 }, { desc: 'تحليل صورة دم كاملة', qty: 1, unitPrice: 15000 }] })).body.data?.id as string | undefined;
       if (inv) await agent.patch(`/api/v1/tenant/p/invoice/${inv}`).set('x-csrf-token', csrf).send({ status: 'issued' }); // an issued invoice to take payment on
     }
+    if (p === 'booking' && made.staff?.length > 1 && made.customer?.length) { // a second branch with its own stock, a membership, a segment with a draft campaign, a received purchase, a staff login, a paid deposit rule and a completed visit
+      const mk = async (entity: string, body: object) => { const x = await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body); if (x.status !== 201) console.error(`[seed:demo] booking.${entity} failed: ${x.status} ${x.body?.error?.message}`); return x.body.data?.id as string | undefined; };
+      const set = async (entity: string, id: string | undefined, body: object) => { if (!id) return; const x = await agent.patch(`/api/v1/tenant/p/${entity}/${id}`).set('x-csrf-token', csrf).send(body); if (x.status !== 200) console.error(`[seed:demo] booking.${entity} update failed: ${x.status} ${x.body?.error?.message}`); };
+      const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+      const [zamalek] = made.branch; const maadi = await mk('branch', { name: 'فرع المعادي', address: 'شارع 9، المعادي', phone: '0225556666', hours: 'يوميًا 12 م – 10 م', active: true });
+      await mk('room', { name: 'كرسي 1 — الزمالك', kind: 'chair', branchId: zamalek }); await mk('room', { name: 'غرفة البشرة — الزمالك', kind: 'room', branchId: zamalek });
+      const shampoo = await mk('product', { name: 'شامبو احترافي', sku: 'SH-01', unit: 'زجاجة', price: 30000, cost: 18000, lowStockAt: 5 }); const mask = await mk('product', { name: 'ماسك بشرة', sku: 'MK-02', unit: 'عبوة', price: 15000, cost: 8000, lowStockAt: 10 });
+      await mk('stockMovement', { productId: shampoo, type: 'in', qty: 12, reason: 'رصيد افتتاحي' }); await mk('stockMovement', { productId: mask, type: 'in', qty: 4, reason: 'رصيد افتتاحي', branchId: zamalek });
+      const sup = await mk('supplier', { name: 'مستلزمات التجميل الحديثة', phone: '01011122233', email: 'sales@beauty-supply.example' });
+      const po = await mk('purchaseOrder', { supplierId: sup, branchId: maadi, expectedOn: day(0), lines: [{ productId: shampoo, qty: 10, unitCost: 17000 }, { productId: mask, qty: 20, unitCost: 7500 }] });
+      await set('purchaseOrder', po, { status: 'ordered' }); await set('purchaseOrder', po, { status: 'received' });
+      await mk('purchaseOrder', { supplierId: sup, branchId: zamalek, lines: [{ productId: mask, qty: 15, unitCost: 7500 }], notes: 'طلب الشهر القادم' });
+      const gold = await mk('membershipPlan', { name: 'العضوية الذهبية', monthlyPrice: 50000, discountBp: 1500, description: 'خصم 15% على كل الخدمات طوال مدة العضوية' });
+      await mk('membership', { customerId: made.customer[0], planId: gold, startDate: day(0), months: 3, paidAmount: 150000, method: 'card' });
+      const nour = await mk('customer', { name: 'نور الهدى', phone: '01055566677', email: 'nour@example.com' }); await mk('customer', { name: 'ريم عادل', phone: '01066677788', acceptsMarketing: false });
+      const seg = await mk('customerSegment', { name: 'غير الأعضاء', membership: 'non_members', notes: 'لعرض العضوية الذهبية' });
+      await mk('coupon', { code: 'WELCOME10', kind: 'percent', bp: 1000, endsOn: day(60) });
+      await mk('campaign', { name: 'عرض العضوية الذهبية', segmentId: seg, channel: 'whatsapp', message: 'اشتركي في العضوية الذهبية واحصلي على خصم 15% على كل زياراتك، واستخدمي كوبون WELCOME10 لخصم 10% على زيارتك القادمة.', couponCode: 'WELCOME10' });
+      await set('staff', made.staff[1], { email: 'staff@demo.local' });
+      const login = await agent.post('/api/v1/tenant/employees').set('x-csrf-token', csrf).send({ name: 'هبة رامي', email: 'staff@demo.local', password: PASSWORD, role: 'service_staff' });
+      if (login.status !== 201) console.error(`[seed:demo] booking staff login failed: ${login.status} ${login.body?.error?.message}`);
+      const visit = await mk('appointment', { customerId: nour, serviceId: made.service[1], staffId: made.staff[1], branchId: zamalek, date: day(1), startTime: '11:00' });
+      await set('appointment', visit, { status: 'confirmed' }); await set('appointment', visit, { status: 'arrived' }); await set('appointment', visit, { status: 'completed' });
+      const bill = visit ? (await agent.get(`/api/v1/tenant/p/appointment/${visit}`)).body.data?.data : undefined; if (bill?.price) await mk('payment', { appointmentId: visit, amount: bill.price, method: 'cash' });
+      await mk('appointment', { customerId: made.customer[0], serviceId: made.service[1], staffId: made.staff[1], branchId: zamalek, date: day(1), startTime: '15:00' }); // the member's visit: 15% off
+      await mk('paymentAccount', { method: 'instapay', accountName: 'صالون الزمالك', handle: 'salon@instapay' });
+      await mk('bookingRule', { name: 'عربون الحجز من الموقع', depositType: 'percent', depositBp: 3000, minNoticeMin: 60, maxAdvanceDays: 60 });
+      rows.push(`booking: branches, stock, membership, campaign, purchase + staff login staff@demo.local (${login.status === 201 ? 'created' : 'not created: ' + login.status})`);
+    }
     if (p === 'realestate' && made.client?.length && made.property?.length > 4) { // a hold, an accepted quote that became a deal with its instalments, a sent quote, the month's money and targets, and the client's portal login
       const mk = async (entity: string, body: object) => { const x = await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body); if (x.status !== 201) console.error(`[seed:demo] realestate.${entity} failed: ${x.status} ${x.body?.error?.message}`); return x.body.data?.id as string | undefined; };
       const set = (entity: string, id: string | undefined, body: object) => (id ? agent.patch(`/api/v1/tenant/p/${entity}/${id}`).set('x-csrf-token', csrf).send(body) : null);

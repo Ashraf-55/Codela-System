@@ -2,10 +2,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
+import { PayPanel } from '@/components/PayPanel';
 
 interface Svc { id: string; name: string; durationMin: number; price: number; description?: string; categoryId?: string }
 interface Group { staffId: string; staffName: string; slots: string[] }
-interface Done { code: string; status: string; date: string; startTime: string; endTime: string; staffName: string; price: number; depositDue?: number }
+interface Done { code: string; status: string; date: string; startTime: string; endTime: string; staffName: string; price: number; depositDue?: number; phone?: string }
 const today = () => new Date().toISOString().slice(0, 10);
 const L = (locale: Locale) => (ar: string, en: string) => (locale === 'ar' ? ar : en);
 const NO_FIELDSET = { border: 0, padding: 0, margin: 0 } as const;
@@ -40,7 +41,7 @@ export function BookingWizard({ locale, currency, site }: { locale: Locale; curr
     e.preventDefault(); if (!sel.length || !slot || !hold) return; const f = new FormData(e.currentTarget); setBusy(true); setErr('');
     try {
       const r = await api<Done>('/public/actions/book', { method: 'POST', site, body: { holdCode: hold.code, website: f.get('website'), customer: { name: f.get('name'), phone: f.get('phone'), email: f.get('email') || undefined } } });
-      setDone(r.data); setHold(null);
+      setDone({ ...r.data, phone: String(f.get('phone') ?? '') }); setHold(null);
     } catch (x) { setErr((x as ApiError).message); if (['SLOT_TAKEN', 'NO_AVAILABILITY', 'HOLD_EXPIRED'].includes((x as ApiError).code ?? '')) { setSlot(null); setHold(null); setReload((n) => n + 1); } } finally { setBusy(false); }
   }
   async function joinWaitlist(e: React.FormEvent<HTMLFormElement>) {
@@ -53,6 +54,9 @@ export function BookingWizard({ locale, currency, site }: { locale: Locale; curr
       <p>{t('احتفظ برقم الحجز، ستحتاجه مع رقم هاتفك لمتابعة الحجز أو تعديله.', 'Keep this code — you need it with your phone number to track, change or cancel.')}</p>
       <dl className="dl"><dt>{t('رقم الحجز', 'Booking code')}</dt><dd className="mono"><b>{done.code}</b></dd><dt>{t('الموعد', 'When')}</dt><dd className="mono">{done.date} · {done.startTime}–{done.endTime}</dd><dt>{t('مقدم الخدمة', 'With')}</dt><dd>{done.staffName}</dd><dt>{t('السعر', 'Price')}</dt><dd>{fmtMoney(done.price, currency, locale)}</dd>
         {!!done.depositDue && <><dt>{t('العربون المطلوب', 'Deposit due')}</dt><dd><b>{fmtMoney(done.depositDue, currency, locale)}</b></dd></>}<dt>{t('الحالة', 'Status')}</dt><dd>{done.depositDue ? t('بانتظار دفع العربون', 'Awaiting deposit') : t('بانتظار تأكيد النشاط', 'Awaiting confirmation')}</dd></dl>
+      {!!done.depositDue && done.phone && <div className="stack" data-testid="deposit-pay"><h4 style={{ margin: 0 }}>{t('ادفع العربون الآن', 'Pay the deposit now')}</h4>
+        <p className="small muted" style={{ margin: 0 }}>{t('حوّل العربون بإنستا باي أو فودافون كاش وأرسل رقم العملية؛ يُؤكَّد حجزك تلقائيًا بمجرد مراجعة الدفعة.', 'Send the deposit by InstaPay or Vodafone Cash and submit the reference; your booking is confirmed as soon as the payment is reviewed.')}</p>
+        <PayPanel productSlug="booking" locale={locale} currency={currency} site={site} lookup={{ code: done.code, phone: done.phone }} suggest={done.depositDue} /></div>}
       <div><button className="btn" onClick={() => { setDone(null); setSlot(null); setSel([]); }}>{t('حجز آخر', 'Book another')}</button></div></section>
   );
   return (
