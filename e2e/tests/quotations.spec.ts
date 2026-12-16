@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { notice } from './helpers';
 
 /** The UI shows Arabic-Indic digits and separators in Arabic; compare on plain digits. */
 const plain = (x: string) => x.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[٬,]/g, '').replace(/٫/g, '.');
@@ -21,7 +22,7 @@ test('Business quotations: create, edit, status flow, locking, statistics, searc
   // live totals: subtotal 4*1500 + 10*200 = 8000; discount 500; tax 14% of 7500 = 1050; total 8550
   const totals = form.getByTestId('form-totals'); await hasNum(totals, '8000.00', '1050.00', '8550.00');
   // server rule: a discount above the subtotal is refused and shown
-  await form.getByLabel(/^discount|^الخصم/i).fill('99999'); await form.getByRole('button', { name: /^(save|حفظ)$/i }).click(); await expect(page.getByRole('alert').first()).toContainText(/discount|الخصم/i);
+  await form.getByLabel(/^discount|^الخصم/i).fill('99999'); await form.getByRole('button', { name: /^(save|حفظ)$/i }).click(); await expect(notice(page).first()).toContainText(/discount|الخصم/i);
   await form.getByLabel(/^discount|^الخصم/i).fill('500'); await form.getByRole('button', { name: /^(save|حفظ)$/i }).click();
   const row = page.getByTestId('quotation-row').filter({ hasText: 'Office fit-out' }); await expect(row).toBeVisible(); await hasNum(row, '8550'); await expect(row).toContainText(/draft|مسودة/i); await expect(row).toContainText('Acme Trading');
   // edit while draft

@@ -4,7 +4,6 @@ import { expect, test } from '@playwright/test';
  * Manual payment journey in a real browser: configure InstaPay -> a new business submits a receipt on /app/billing
  * -> Super Admin approves on /admin/payments -> the subscription becomes active.
  * Needs a Super Admin: create one first (npm run create-admin) and export E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD.
- * Written without being able to run it in the authoring environment; treat the first run as calibration.
  */
 const PW = 'Str0ng-Pass!1';
 const slug = `mp${Date.now().toString(36)}`.slice(0, 20);
@@ -29,10 +28,11 @@ test('manual payment: submit receipt, staff approves, subscription becomes activ
   // Tenant: the panel shows the configured method, the receipt is uploaded and the request is pending
   await tenant.goto('/app/billing');
   await expect(tenant.getByText('e2e@instapay')).toBeVisible();
-  await tenant.getByTestId('mp-reference').fill(`E2E-${slug}`);
-  await tenant.getByTestId('mp-receipt').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG });
-  await tenant.getByTestId('mp-submit').click();
-  await expect(tenant.getByTestId('mp-status').first()).toContainText(/Pending review|قيد المراجعة/);
+  await tenant.getByLabel(/Transfer reference|رقم العملية/).fill(`E2E-${slug}`);
+  await tenant.getByLabel(/^(Receipt|صورة الإيصال)/).setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG });
+  await tenant.getByRole('button', { name: /Submit for review|إرسال للمراجعة/ }).click();
+  const myRow = tenant.getByRole('row').filter({ hasText: `E2E-${slug}` }); // this request in the history table
+  await expect(myRow).toContainText(/Pending review|قيد المراجعة/);
   const before = await (await tctx.request.get('/api/v1/tenant/subscription')).json();
   expect(before.data.status).not.toBe('active'); // a receipt alone never activates
 
@@ -41,13 +41,14 @@ test('manual payment: submit receipt, staff approves, subscription becomes activ
   const row = list.data[0] as { amount: number };
   await admin.goto('/admin/payments');
   await expect(admin.getByText(`E2E Pay ${slug}`)).toBeVisible();
-  await admin.getByText(`E2E Pay ${slug}`).locator('xpath=ancestor::section[1]').getByTestId('review-amount').fill((row.amount / 100).toFixed(2));
-  await admin.getByText(`E2E Pay ${slug}`).locator('xpath=ancestor::section[1]').getByTestId('review-approve').click();
+  const card = admin.locator('section').filter({ hasText: `E2E Pay ${slug}` });
+  await card.getByLabel('amount').fill((row.amount / 100).toFixed(2));
+  await card.getByRole('button', { name: /^(Approve|موافقة)$/ }).click();
   await expect(admin.getByText(`E2E Pay ${slug}`)).toBeHidden({ timeout: 10_000 }); // leaves the "pending" list
 
   // Tenant: approved and active
   await tenant.reload();
-  await expect(tenant.getByTestId('mp-status').first()).toContainText(/Approved|تمت الموافقة/);
+  await expect(myRow).toContainText(/Approved|تمت الموافقة/);
   const after = await (await tctx.request.get('/api/v1/tenant/subscription')).json();
   expect(after.data.status).toBe('active');
   await actx.close(); await tctx.close();

@@ -34,3 +34,6 @@ export async function menuLinks(page: Page) {
   await page.locator('aside details:not([open]) > summary').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()));
   return page.locator('aside a[href^="/app"]').evaluateAll((as) => as.map((a) => ({ href: a.getAttribute('href') ?? '', name: (a.textContent ?? '').replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim() })));
 }
+
+/** The app's own messages (role="alert"). Next.js keeps a hidden route announcer with role="alert" on every page, so a bare getByRole('alert') matches at once and a test would not wait for the real message (that was the flaky site-builder test, P0-6). */
+export const notice = (page: Page) => page.locator('[role="alert"]:not(#__next-route-announcer__)');

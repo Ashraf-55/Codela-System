@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { notice } from './helpers';
 
 const PW = 'Str0ng-Pass!1'; const uid = () => `lm${Math.random().toString(36).slice(2, 8)}`;
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(8), Buffer.alloc(2048, 7)]);
@@ -21,10 +22,10 @@ test('Learn: owner uploads a lesson video + material in the course builder; a pa
   await expect(page.locator('tbody tr').filter({ hasText: 'Course notes' }).getByTestId('lesson-file-attached')).toBeVisible();
   // a 12 MB video (above the 10 MB default body limit of the web proxy) must upload completely
   const big = Buffer.concat([MP4, Buffer.alloc(12 * 1024 * 1024, 9)]); await rows.locator('input[type=file]').setInputFiles({ name: 'big.mp4', mimeType: 'video/mp4', buffer: big });
-  await expect(page.getByRole('alert').filter({ hasText: /uploaded|تم رفع/i }).first()).toBeVisible();
+  await expect(notice(page).filter({ hasText: /uploaded|تم رفع/i }).first()).toBeVisible();
   const files = await api.get('/api/v1/tenant/files'); void files;
   await rows.locator('input[type=file]').setInputFiles({ name: 'fake.mp4', mimeType: 'video/mp4', buffer: Buffer.from('<html>not a video</html>'.repeat(10)) });
-  await expect(page.getByRole('alert').filter({ hasText: /MP4|WebM|type|نوع/i }).first()).toBeVisible();   // a disguised file is refused, with a visible error
+  await expect(notice(page).filter({ hasText: /MP4|WebM|type|نوع/i }).first()).toBeVisible();   // a disguised file is refused, with a visible error
 
   // student
   const sctx = await browser.newContext(); const email = `s@${slug}.test`;

@@ -1,5 +1,6 @@
 import { expect, test, type Browser } from '@playwright/test';
 import { deflateSync } from 'node:zlib';
+import { notice } from './helpers';
 
 const PW = 'Str0ng-Pass!1'; const uid = () => `sb${Math.random().toString(36).slice(2, 9)}`;
 function crc(b: Buffer) { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; }
@@ -21,9 +22,9 @@ test.describe('Website builder', () => {
     const before = await types(); expect(before.length).toBeGreaterThanOrEqual(3);
     const moved = before[2]; await page.getByTestId('drag-handle').nth(2).dragTo(cards.nth(0)); // drop the 3rd section on the 1st
     const after = await types(); expect(after[0]).toBe(moved); expect(after.length).toBe(before.length);
-    await page.getByRole('button', { name: /^(save|حفظ)$/i }).click(); await expect(page.getByRole('alert').first()).toBeVisible();
+    await page.getByRole('button', { name: /^(save|حفظ)$/i }).click(); await expect(notice(page).first()).toContainText(/saved|حفظ/i);
     const draft = (await (await o.api.get('/api/v1/tenant/site')).json()).data.draft.sections.map((s: { type: string }) => s.type); expect(draft).toEqual(after); // persisted, not just visual
-    await page.getByRole('button', { name: /^(publish|نشر)$/i }).click(); await expect(page.getByRole('alert').first()).toBeVisible();
+    await page.getByRole('button', { name: /^(publish|نشر)$/i }).click(); await expect(notice(page).first()).toContainText(/published|نشر/i);
     await page.reload(); await expect(cards.first()).toBeVisible(); expect(await types()).toEqual(after);                                            // survives a reload
     await page.goto(`/sites/${o.slug}`);
     const ids = await page.locator('main [id^="sec-"]').evaluateAll((els) => els.map((e) => e.id.replace('sec-', '')));
@@ -39,7 +40,7 @@ test.describe('Website builder', () => {
     // duplicate + reserved + format are rejected in the UI before anything is saved
     await mgr.getByRole('button', { name: /add page|إضافة صفحة/i }).click(); const c2 = mgr.getByTestId('page-card').nth(1);
     await c2.getByLabel(/url slug|عنوان الرابط/i).fill('our-story'); await expect(c2.getByRole('alert')).toBeVisible();
-    await page.getByRole('button', { name: /^(save|حفظ)$/i }).click(); await expect(page.getByRole('alert').first()).toContainText(/duplicate|مكرر/i);
+    await page.getByRole('button', { name: /^(save|حفظ)$/i }).click(); await expect(notice(page).first()).toContainText(/duplicate|مكرر/i);
     await c2.getByLabel(/url slug|عنوان الرابط/i).fill('portal'); await expect(c2.getByRole('alert')).toContainText(/reserved|محجوز/i);
     await c2.getByLabel(/url slug|عنوان الرابط/i).fill('Bad Slug!'); await expect(c2.getByRole('alert')).toBeVisible();
     await c2.getByRole('button', { name: /delete page|حذف الصفحة/i }).click();
@@ -49,14 +50,14 @@ test.describe('Website builder', () => {
     expect((await o.api.put('/api/v1/tenant/site', { data: { ...base, pages: [mk('same'), mk('same')] }, headers: o.h })).status()).toBe(400);
     expect((await o.api.put('/api/v1/tenant/site', { data: { ...base, pages: [mk('portal')] }, headers: o.h })).status()).toBe(400);
     expect((await o.api.put('/api/v1/tenant/site', { data: { ...base, pages: [mk('Has Space')] }, headers: o.h })).status()).toBe(400);
-    await page.getByRole('button', { name: /^(publish|نشر)$/i }).click(); await expect(page.getByRole('alert').first()).toBeVisible();
+    await page.getByRole('button', { name: /^(publish|نشر)$/i }).click(); await expect(notice(page).first()).toContainText(/published|نشر/i);
     // published page routes, SEO title/description, menu link, 404 for unknown / disabled
     const r = await page.goto(`/sites/${o.slug}/our-story`); expect(r!.status()).toBe(200);
     await expect(page).toHaveTitle('Our Story | Builder'); await expect(page.getByRole('heading', { level: 1 })).toHaveText('Our Story'); await expect(page.getByText('We started in a small garage.')).toBeVisible();
     expect(await page.locator('meta[name="description"]').getAttribute('content')).toBe('How we started');
     await page.goto(`/sites/${o.slug}`); await expect(page.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Our Story' })).toHaveAttribute('href', `/sites/${o.slug}/our-story`);
     expect((await page.goto(`/sites/${o.slug}/no-such-page`))!.status()).toBe(404);
-    await page.goto('/app/site'); await mgr.getByTestId('page-card').first().getByLabel(/enabled|منشورة/i).uncheck(); await page.getByRole('button', { name: /^(publish|نشر)$/i }).click(); await expect(page.getByRole('alert').first()).toBeVisible();
+    await page.goto('/app/site'); await mgr.getByTestId('page-card').first().getByLabel(/enabled|منشورة/i).uncheck(); await page.getByRole('button', { name: /^(publish|نشر)$/i }).click(); await expect(notice(page).first()).toContainText(/published|نشر/i);
     expect((await page.goto(`/sites/${o.slug}/our-story`))!.status()).toBe(404);
   });
 
@@ -71,8 +72,8 @@ test.describe('Website builder', () => {
     await dlg.getByLabel(/aspect ratio|نسبة/i).selectOption({ label: '16:9' }); await expect(preview).toHaveJSProperty('height', 203);
     await dlg.getByLabel(/aspect ratio|نسبة/i).selectOption({ label: '1:1' }); await dlg.getByLabel(/zoom|تكبير/i).fill('2');
     await dlg.getByRole('button', { name: /save cropped|حفظ الصورة/i }).click(); await expect(dlg).toHaveCount(0);
-    await expect(page.getByRole('alert').first()).toContainText(/logo|الشعار/i);
-    await page.getByRole('button', { name: /^(publish|نشر)$/i }).click(); await expect(page.getByRole('alert').first()).toContainText(/published|نشر/i);
+    await expect(notice(page).first()).toContainText(/logo|الشعار/i);
+    await page.getByRole('button', { name: /^(publish|نشر)$/i }).click(); await expect(notice(page).first()).toContainText(/published|نشر/i);
     const logo = (await (await o.api.get('/api/v1/tenant/site')).json()).data.draft.brand.logoUrl as string; expect(logo).toMatch(/\.(png|jpg)$|\/files\//);
     await page.goto(`/sites/${o.slug}`); const img = page.locator('img.logo-img').first(); await expect(img).toBeVisible();
     const dim = await img.evaluate((i: HTMLImageElement) => ({ w: i.naturalWidth, h: i.naturalHeight })); expect(dim.w).toBeGreaterThan(0); expect(dim.w).toBe(dim.h); // the stored image is the square crop, not the 2:1 original

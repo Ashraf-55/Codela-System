@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { notice } from './helpers';
 
 /**
  * Features added in the completion pass: website builder output, server-side store catalogue, custom roles, medical role screens,
@@ -24,7 +25,9 @@ test.describe('website builder -> published site', () => {
     const b = await business(browser, 'booking'); const page = await b.ctx.newPage(); const problems = watch(page);
     await b.call('post', '/tenant/site/publish');
     await page.goto(`/sites/${b.slug}`);
-    await expect(page.locator('#sec-about')).toBeVisible(); await expect(page.locator('#sec-services .card').first()).toBeVisible(); await expect(page.locator('#sec-hours table')).toBeVisible();
+    await expect(page.locator('#sec-about')).toBeVisible(); // "what we do": a new salon lists its own starter services (the catalogue) in place of the template's generic list; either way the menu link leads to them
+    const what = page.locator('header nav a', { hasText: /ماذا نقدّم|What we do/ }); await expect(what).toHaveCount(1); const whatHref = String(await what.getAttribute('href'));
+    expect(['#sec-services', '#c-service']).toContain(whatHref); await expect(page.locator(`${whatHref} :is(article, .card)`).first()).toBeVisible(); await expect(page.locator('#sec-hours table')).toBeVisible();
 
     const site = (await (await b.api.get('/api/v1/tenant/site')).json()).data;
     const draft = { ...site.draft, sections: [...site.draft.sections.filter((s: { type: string }) => s.type !== 'team'), { type: 'team', enabled: true, content: { title: 'Meet the team', items: [{ title: 'Mona Ali', text: 'Head stylist' }] } }],
@@ -42,7 +45,7 @@ test.describe('website builder -> published site', () => {
   test('the builder screen saves what the owner types', async ({ browser, page }) => {
     const b = await business(browser, 'business'); await loginUi(page, b.email); await page.goto('/app/site');
     await page.getByLabel(/page title|عنوان الصفحة/i).fill('My Company — Consulting'); await page.getByRole('button', { name: /save|حفظ/i }).first().click();
-    await expect(page.getByRole('alert').first()).toBeVisible(); const site = (await (await b.api.get('/api/v1/tenant/site')).json()).data; expect(site.draft.seo.title).toBe('My Company — Consulting');
+    await expect(notice(page).first()).toContainText(/saved|حفظ/i); const site = (await (await b.api.get('/api/v1/tenant/site')).json()).data; expect(site.draft.seo.title).toBe('My Company — Consulting');
   });
 });
 
@@ -79,8 +82,8 @@ test.describe('medical staff roles', () => {
     const page = await (await browser.newContext()).newPage(); await page.goto('/login'); await page.getByLabel(/email|البريد/i).fill(`lab@${b.slug}.test`); await page.getByLabel(/password|كلمة/i).fill('Emp-Pass-1234!'); await page.getByRole('button', { name: /login|دخول/i }).click(); await page.waitForURL(/\/app/);
     await page.goto('/app/lab'); await expect(page.getByText('CBC')).toBeVisible(); await page.getByRole('button', { name: /sample collected|تم أخذ العينة/i }).click();
     await page.getByRole('button', { name: /enter result|إدخال النتيجة/i }).click(); await page.getByLabel(/^(value|النتيجة)$/i).first().fill('13.5'); await page.getByRole('button', { name: /save result|حفظ النتيجة/i }).click();
-    await expect(page.getByRole('alert').first()).toContainText(/saved|حفظ/i);
-    await page.goto('/app/pharmacy'); await expect(page.getByRole('alert').or(page.getByText(/pharmacy|الصيدلية/i)).first()).toBeVisible(); await expect(page.getByRole('heading', { name: /^(pharmacy|الصيدلية)$/i })).toHaveCount(0); // a lab technician is told the screen is not theirs
+    await expect(notice(page).first()).toContainText(/saved|حفظ/i);
+    await page.goto('/app/pharmacy'); await expect(notice(page).or(page.getByText(/pharmacy|الصيدلية/i)).first()).toBeVisible(); await expect(page.getByRole('heading', { name: /^(pharmacy|الصيدلية)$/i })).toHaveCount(0); // a lab technician is told the screen is not theirs
     void lab;
   });
 });
@@ -101,7 +104,7 @@ test.describe('specialised screens load for the right product, without console e
   for (const [product, paths] of screens) {
     test(`${product}: ${paths.join(', ')}`, async ({ browser, page }) => {
       const b = await business(browser, product); const problems = watch(page); await loginUi(page, b.email);
-      for (const p of paths) { await page.goto(p); await expect(page.locator('h1')).toBeVisible(); await expect(page.getByRole('alert').filter({ hasText: /cannot view|لا تملك/ })).toHaveCount(0); }
+      for (const p of paths) { await page.goto(p); await expect(page.locator('h1')).toBeVisible(); await expect(notice(page).filter({ hasText: /cannot view|لا تملك/ })).toHaveCount(0); }
       expect(problems, problems.join('\n')).toEqual([]);
     });
   }

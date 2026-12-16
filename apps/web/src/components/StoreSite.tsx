@@ -145,7 +145,7 @@ export function Storefront({ cats, initial, ships, pays, policies = [], locale, 
       </div>
       <div className="row shop-chips" style={{ flexWrap: 'wrap' }} role="group" aria-label={t('التصنيفات', 'Categories')}>
         <button className={`btn sm${!cat && !offers && !favOnly ? ' primary' : ''}`} aria-pressed={!cat && !offers && !favOnly} onClick={() => { setCat(''); setOffers(false); setFavOnly(false); }}>{t('الكل', 'All')}</button>
-        <button className={`btn sm${offers ? ' primary' : ''}`} aria-pressed={offers} onClick={() => { setOffers((x) => !x); setFavOnly(false); }}>🔥 {t('العروض', 'Offers')}</button>
+        <button id="offers" className={`btn sm${offers ? ' primary' : ''}`} aria-pressed={offers} onClick={() => { setOffers((x) => !x); setFavOnly(false); }}>🔥 {t('العروض', 'Offers')}</button>
         <button className={`btn sm${favOnly ? ' primary' : ''}`} aria-pressed={favOnly} onClick={() => setFavOnly((x) => !x)}>♥ {t('المفضلة', 'Favourites')} ({favs.length})</button>
         {cats.map((c) => { const im = safeImg(c.image); return <button key={c.id} className={`btn sm${cat === c.id ? ' primary' : ''}`} aria-pressed={cat === c.id} onClick={() => { setCat(c.id); setFavOnly(false); }}>{im && <img src={im} alt="" width={22} height={22} style={{ borderRadius: '50%', objectFit: 'cover', marginInlineEnd: 6, verticalAlign: 'middle' }} />}{c.name}</button>; })}
       </div>
