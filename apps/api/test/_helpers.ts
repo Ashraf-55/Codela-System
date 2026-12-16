@@ -5,6 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/app';
+import { totpAt } from '../src/totp';
 
 // globalRateLimitMax is raised here only: the all-entities isolation sweep makes more than 600 calls a minute as products grow. The limiter itself is tested with its own apps.
 export function setup() {
@@ -31,3 +32,7 @@ export async function employeeAgent(app: ReturnType<typeof createApp>, owner: TC
   const agent = request.agent(app); const l = await agent.post('/api/v1/auth/login').send({ email: `emp@${slug}.test`, password: 'Emp-Pass-1234!' });
   return { agent, csrf: l.body.data.csrfToken as string };
 }
+
+/** P1-3: platform staff must use two-step sign-in. Test staff are created with this secret ({ totpSecret: STAFF_TOTP }) and sign in with staffOtp(). */
+export const STAFF_TOTP = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+export const staffOtp = () => totpAt(STAFF_TOTP, Math.floor(Date.now() / 30_000));

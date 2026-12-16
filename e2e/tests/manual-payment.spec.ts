@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { business } from './helpers';
+import { adminOtp, business } from './helpers';
 
 /**
  * Manual payment journey in a real browser: configure InstaPay -> a new business submits a receipt on /app/billing
@@ -11,11 +11,11 @@ const adminEmail = process.env.E2E_ADMIN_EMAIL; const adminPassword = process.en
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(`e2e-receipt-${slug}`.padEnd(80, 'x'))]);
 
 test('manual payment: submit receipt, staff approves, subscription becomes active', async ({ browser }) => {
-  test.skip(!adminEmail || !adminPassword, 'set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD (npm run create-admin)');
+  test.skip(!adminEmail || !adminPassword || !process.env.E2E_ADMIN_TOTP_SECRET, 'set E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD and E2E_ADMIN_TOTP_SECRET (npm run create-admin with ADMIN_TOTP_SECRET)');
 
   // Super Admin session (cookies are shared by this context's request and page)
   const actx = await browser.newContext(); const admin = await actx.newPage();
-  const login = await actx.request.post('/api/v1/platform/auth/login', { data: { email: adminEmail, password: adminPassword } });
+  const login = await actx.request.post('/api/v1/platform/auth/login', { data: { email: adminEmail, password: adminPassword, otp: await adminOtp() } });
   expect(login.status(), await login.text()).toBe(200); const acsrf = (await login.json()).data.csrfToken as string;
   const cfg = await actx.request.put('/api/v1/platform/settings/payment', { headers: { 'x-csrf-token': acsrf }, data: { value: { instapay: { enabled: true, handle: 'e2e@instapay', accountName: 'E2E Co' }, vodafone_cash: { enabled: false, number: '' } } } });
   expect(cfg.status(), await cfg.text()).toBe(200);

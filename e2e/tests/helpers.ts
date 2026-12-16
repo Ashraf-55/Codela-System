@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { expect, type Browser, type Page } from '@playwright/test';
 
 /** Shared by the specs (one copy only): a throw-away business per journey, the owner's password, the problem watcher and the UI login. */
@@ -43,3 +44,28 @@ export async function menuLinks(page: Page) {
 
 /** The app's own messages (role="alert"). Next.js keeps a hidden route announcer with role="alert" on every page, so a bare getByRole('alert') matches at once and a test would not wait for the real message (that was the flaky site-builder test, P0-6). */
 export const notice = (page: Page) => page.locator('[role="alert"]:not(#__next-route-announcer__)');
+
+/**
+ * P1-3: platform staff must use two-step sign-in. The test admin is created with E2E_ADMIN_TOTP_SECRET (npm run verify does it),
+ * and every admin sign-in sends the current code. A code is accepted once per account, so a second sign-in in the same
+ * 30 seconds uses the next step (still within the server's allowed drift) or waits for it.
+ */
+const lastStep = new Map<string, number>(); // per secret: a code is accepted once per account
+export async function adminOtp(secret = process.env.E2E_ADMIN_TOTP_SECRET ?? ''): Promise<string> {
+  expect(secret, 'E2E_ADMIN_TOTP_SECRET (the admin is created with ADMIN_TOTP_SECRET)').toMatch(/^[A-Z2-7]{16,64}$/);
+  const cur = Math.floor(Date.now() / 30_000); const step = Math.max(cur, (lastStep.get(secret) ?? 0) + 1);
+  if (step > cur + 1) { await new Promise((r) => setTimeout(r, (step - 1) * 30_000 - Date.now() + 500)); }
+  lastStep.set(secret, step);
+  let bits = ''; for (const c of secret) bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(step)); const h = createHmac('sha1', key).update(msg).digest(); const o = h[h.length - 1] & 15;
+  return String((((h[o] & 0x7f) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1_000_000).padStart(6, '0');
+}
+/** Signs the platform admin in through the login page, including the code step. */
+export async function adminLoginUi(page: Page) {
+  await page.goto('/admin/login'); await page.getByLabel(/email|البريد/i).fill(process.env.E2E_ADMIN_EMAIL!); await page.getByLabel(/password|كلمة/i).fill(process.env.E2E_ADMIN_PASSWORD!);
+  await page.getByRole('button', { name: /login|دخول/i }).click();
+  const code = page.getByLabel(/verification code|رمز التحقق/i); await code.waitFor();
+  await code.fill(await adminOtp()); await page.getByRole('button', { name: /login|دخول/i }).click();
+  await page.waitForURL((u) => u.pathname.startsWith('/admin') && !u.pathname.startsWith('/admin/login'));
+}

@@ -8,7 +8,7 @@ import { StaffAvatar } from '@/components/StaffAvatar';
 
 type Prefs = { email?: boolean; sms?: boolean; whatsapp?: boolean; reminders?: boolean; orders?: boolean };
 type Def = { labelAr: string; labelEn: string; hintAr?: string; hintEn?: string; min: number; max: number; default: number; groupAr: string; groupEn: string };
-interface S { name: string; currency: string; locale: string; timezone: string; taxBp: number; slug: string; notifyPrefs?: Prefs; productSettings?: Record<string, number>; productSettingDefs?: Record<string, Def> }
+interface S { name: string; currency: string; locale: string; timezone: string; taxBp: number; slug: string; notifyPrefs?: Prefs; productSettings?: Record<string, number>; productSettingDefs?: Record<string, Def>; requireMfa?: boolean; idleMinutes?: number }
 const PREF_LABELS: [keyof Prefs, string, string][] = [['email', 'رسائل البريد', 'E-mail messages'], ['sms', 'رسائل SMS', 'SMS messages'], ['whatsapp', 'رسائل واتساب', 'WhatsApp messages'], ['reminders', 'تأكيدات وتذكيرات المواعيد', 'Appointment confirmations & reminders'], ['orders', 'تحديثات حالة الطلبات', 'Order status updates']];
 const CURRENCIES = ['EGP', 'SAR', 'AED', 'KWD', 'QAR', 'BHD', 'OMR', 'USD', 'EUR'];
 const ZONES = ['Africa/Cairo', 'Asia/Riyadh', 'Asia/Dubai', 'Asia/Kuwait', 'Asia/Qatar', 'Asia/Bahrain', 'Asia/Muscat', 'Europe/London', 'UTC'];
@@ -36,6 +36,24 @@ export default function Settings() {
               <span className="hint">{(locale === 'ar' ? d.hintAr : d.hintEn) ?? ''} ({d.min}–{d.max})</span></label>)}</div></fieldset>))}
         <div><button className="btn primary">{t('save')}</button></div></form>
       <StaffAvatar locale={locale} />
-      <TwoFactor scope="tenant" locale={locale} /></>
+      <TeamSecurity locale={locale} value={{ requireMfa: !!v.requireMfa, idleMinutes: v.idleMinutes ?? 720 }} onSaved={res.reload} />
+      <TwoFactor scope="tenant" locale={locale} required={!!v.requireMfa} /></>
+  );
+}
+
+/** P1-3 / P1-4: the owner can require two-step sign-in from the whole team and shorten the idle timeout. */
+const IDLE_CHOICES = [15, 30, 60, 120, 240, 480, 720, 1440];
+function TeamSecurity({ locale, value, onSaved }: { locale: 'ar' | 'en'; value: { requireMfa: boolean; idleMinutes: number }; onSaved: () => void }) {
+  const t = (ar: string, en: string) => (locale === 'ar' ? ar : en); const [v, setV] = useState(value); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const label = (m: number) => { const h = m / 60; return m < 60 ? t(`${m} دقيقة`, `${m} minutes`) : h === 1 ? t('ساعة', '1 hour') : h === 2 ? t('ساعتان', '2 hours') : t(`${h} ${h <= 10 ? 'ساعات' : 'ساعة'}`, `${h} hours`); };
+  async function save(e: FormEvent) { e.preventDefault(); setMsg(null);
+    try { await api('/tenant/settings', { method: 'PATCH', body: v }); setMsg({ ok: true, text: t('تم الحفظ', 'Saved') }); onSaved(); } catch (x) { setMsg({ ok: false, text: (x as ApiError).message }); } }
+  return (
+    <form className="card stack" onSubmit={save} aria-labelledby="team-sec"><h3 id="team-sec">{t('أمان الفريق', 'Team security')}</h3>
+      {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
+      <label className="row"><input type="checkbox" checked={v.requireMfa} onChange={(e) => setV({ ...v, requireMfa: e.target.checked })} />{t('إلزام كل الفريق بالتحقق بخطوتين', 'Require two-step sign-in from the whole team')}</label>
+      <span className="hint">{t('فعّل التحقق بخطوتين لحسابك أولًا (بالأسفل). أي موظف لم يفعّله سيُطلب منه ذلك عند دخوله قبل أي شيء آخر.', 'Turn on your own two-step sign-in first (below). Anyone who has not turned it on is asked to do so at sign-in, before anything else.')}</span>
+      <label className="field">{t('تسجيل الخروج تلقائيًا بعد عدم النشاط', 'Sign out automatically after inactivity')}<select value={v.idleMinutes} onChange={(e) => setV({ ...v, idleMinutes: Number(e.target.value) })}>{[...new Set([...IDLE_CHOICES, v.idleMinutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{label(m)}</option>)}</select></label>
+      <div><button className="btn primary">{t('حفظ', 'Save')}</button></div></form>
   );
 }

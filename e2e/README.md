@@ -12,7 +12,7 @@ Once: `cd e2e && npm install && npm run install:browsers` (Chromium, Firefox, We
 
 ## By hand
 Start the API and the web app (`npm run dev:api`, `npm run dev:web`), with a database that has the demo data (`npm run seed:demo`), then `cd e2e && npm test`.
-Env: `E2E_BASE_URL` (default http://localhost:3000); `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` for the Super Admin journeys (make one with `npm run create-admin`); `DEMO_PASSWORD` if the demo was seeded with another password.
+Env: `E2E_BASE_URL` (default http://localhost:3000); `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` / `E2E_ADMIN_TOTP_SECRET` for the Super Admin journeys (platform staff must use two-step sign-in: make the admin with `ADMIN_TOTP_SECRET=<base32> npm run create-admin`; `npm run verify` does all of this with random values); `DEMO_PASSWORD` if the demo was seeded with another password.
 
 ## What is here
 | Spec | What it proves |

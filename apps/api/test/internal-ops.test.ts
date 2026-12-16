@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { STAFF_TOTP, staffOtp } from './_helpers';
 import request from 'supertest';
 import { createDb, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
@@ -7,9 +8,9 @@ import { createPlatformStaff } from '../src/platform-admin';
 let db: ReturnType<typeof createDb>; let app: ReturnType<typeof createApp>;
 beforeEach(() => { db = createDb(':memory:'); seedPlatform(db); app = createApp({ db, secureCookies: false, authRateLimitMax: 1000, publicFormRateLimitMax: 1000 }); });
 async function staff(role: 'super_admin' | 'support' | 'finance' | 'sales') {
-  await createPlatformStaff(db, { email: `${role}@codela.test`, password: 'Admin-Pass-12345', name: `S ${role}`, role, department: role === 'sales' ? 'sales' : 'management' });
+  await createPlatformStaff(db, { email: `${role}@codela.test`, password: 'Admin-Pass-12345', name: `S ${role}`, role, department: role === 'sales' ? 'sales' : 'management' }, { totpSecret: STAFF_TOTP });
   const agent = request.agent(app);
-  const l = await agent.post('/api/v1/platform/auth/login').send({ email: `${role}@codela.test`, password: 'Admin-Pass-12345' });
+  const l = await agent.post('/api/v1/platform/auth/login').send({ email: `${role}@codela.test`, password: 'Admin-Pass-12345', otp: staffOtp() });
   const csrf = l.body.data.csrfToken as string;
   return { agent, id: (await agent.get('/api/v1/platform/me')).body.data.userId as string,
     post: (u: string, b: object = {}) => agent.post(u).set('x-csrf-token', csrf).send(b),

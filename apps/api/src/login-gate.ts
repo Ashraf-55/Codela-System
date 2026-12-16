@@ -39,7 +39,8 @@ export function portalLoginAttempt(db: Db, account: typeof portalAccounts.$infer
 }
 
 /** 2FA self-service for the signed-in user (mounted for both staff and platform sessions). */
-export function twoFactorRouter(db: Db, userIdOf: (req: Request) => string, issuer = 'Codela') {
+/** `mustKeep`: two-step sign-in is required for this caller (platform staff; a business that requires it), so it cannot be switched off (P1-3). */
+export function twoFactorRouter(db: Db, userIdOf: (req: Request) => string, issuer = 'Codela', mustKeep: (req: Request) => boolean = () => false) {
   const r = Router(); const me = (req: Request) => db.select().from(users).where(eq(users.id, userIdOf(req))).get()!;
   r.get('/status', (req, res) => res.json({ data: { enabled: me(req).totpEnabled } }));
   r.post('/setup', (req, res, next) => {
@@ -59,6 +60,7 @@ export function twoFactorRouter(db: Db, userIdOf: (req: Request) => string, issu
   });
   r.post('/disable', async (req, res, next) => {
     try {
+      if (mustKeep(req)) throw new HttpError(403, 'MFA_REQUIRED', 'Two-step sign-in is required for this account and cannot be turned off');
       const b = z.object({ password: z.string().min(1).max(128), otp: z.string().trim().regex(/^\d{6}$/) }).parse(req.body); const u = me(req);
       if (!u.totpEnabled || !u.totpSecret) throw new HttpError(409, 'CONFLICT', 'Two-factor authentication is not enabled');
       if (!(await verifyPassword(b.password, u.passwordHash))) throw new HttpError(400, 'INVALID_CREDENTIALS', 'Password is incorrect');

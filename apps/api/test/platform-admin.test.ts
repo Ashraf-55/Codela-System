@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { STAFF_TOTP, staffOtp } from './_helpers';
 import request from 'supertest';
 import { createDb, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
@@ -14,9 +15,9 @@ async function tenant(slug: string, productSlug = 'medical') {
   return { agent, csrf, id: r.body.data.tenant.id as string, post: (u: string, b: object = {}) => agent.post(u).set('x-csrf-token', csrf).send(b) };
 }
 async function staff(role: 'super_admin' | 'support' | 'finance', email = `${role}@codela.test`) {
-  await createPlatformStaff(db, { email, password: 'Admin-Pass-12345', name: `Staff ${role}`, role, department: 'management' });
+  await createPlatformStaff(db, { email, password: 'Admin-Pass-12345', name: `Staff ${role}`, role, department: 'management' }, { totpSecret: STAFF_TOTP });
   const agent = request.agent(app);
-  const l = await agent.post('/api/v1/platform/auth/login').send({ email, password: 'Admin-Pass-12345' });
+  const l = await agent.post('/api/v1/platform/auth/login').send({ email, password: 'Admin-Pass-12345', otp: staffOtp() });
   expect(l.status).toBe(200);
   const csrf = l.body.data.csrfToken as string;
   const w = (m: 'post' | 'patch' | 'put' | 'delete', u: string, b: object = {}) => agent[m](u).set('x-csrf-token', csrf).send(b);
@@ -26,7 +27,7 @@ async function staff(role: 'super_admin' | 'support' | 'finance', email = `${rol
 describe('platform auth separation', () => {
   it('tenant users cannot log in to the platform; staff cannot use tenant endpoints', async () => {
     await tenant('alpha');
-    expect((await request(app).post('/api/v1/platform/auth/login').send({ email: 'o@alpha.test', password: 'Str0ng-Pass!1' })).status).toBe(401);
+    expect((await request(app).post('/api/v1/platform/auth/login').send({ email: 'o@alpha.test', password: 'Str0ng-Pass!1', otp: staffOtp() })).status).toBe(401);
     const s = await staff('super_admin');
     expect((await s.agent.get('/api/v1/tenant/customers')).status).toBe(401);
     expect((await s.agent.get('/api/v1/platform/me')).body.data.role).toBe('super_admin');

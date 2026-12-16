@@ -7,24 +7,27 @@ import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } fr
 import { csrfFor, hashPassword, newToken, safeEqual, sha256 } from './security';
 import { mountPlatformExtras } from './platform-extra';
 import { gateUserLogin, twoFactorRouter } from './login-gate';
+import { PLATFORM_IDLE_MS, touchSession } from './auth';
 import { password } from './schemas';
 import { getEntitlements } from './entitlements';
 import { registerManualPaymentReview } from './manual-payments';
 
 export const PLATFORM_COOKIE = 'psid';
 export const PLATFORM_CSRF_COOKIE = 'pcsrf';
-declare module 'express-serve-static-core' { interface Request { platform?: { userId: string; role: string; permissions: string[]; sessionToken: string } } }
+declare module 'express-serve-static-core' { interface Request { platform?: { userId: string; role: string; permissions: string[]; sessionToken: string; mfaSetupRequired?: boolean } } }
 
 const staffInput = z.object({ email: z.string().trim().toLowerCase().email(), password, name: z.string().trim().min(2).max(120),
   role: z.enum(Object.keys(PLATFORM_ROLES) as [string, ...string[]]), department: z.enum(PLATFORM_DEPARTMENTS) });
 export type StaffInput = z.input<typeof staffInput>;
 
 /** Creates an internal Codela staff account (also used by the CLI). Never exposed to tenants. */
-export async function createPlatformStaff(db: Db, input: StaffInput) {
+/** `totpSecret` (CLI and tests only, never from the API): enrolls two-step sign-in at creation, so the account can sign in when it is required (P1-3). */
+export async function createPlatformStaff(db: Db, input: StaffInput, opts: { totpSecret?: string } = {}) {
   const b = staffInput.parse(input);
   const hash = await hashPassword(b.password);
+  if (opts.totpSecret !== undefined && !/^[A-Z2-7]{16,64}$/.test(opts.totpSecret)) throw new Error('totpSecret must be base32 (A-Z, 2-7), 16 to 64 characters');
   return db.transaction((tx) => {
-    const u = tx.insert(users).values({ email: b.email, passwordHash: hash, name: b.name, isPlatformStaff: true }).returning().get();
+    const u = tx.insert(users).values({ email: b.email, passwordHash: hash, name: b.name, isPlatformStaff: true, ...(opts.totpSecret ? { totpSecret: opts.totpSecret, totpEnabled: true } : {}) }).returning().get();
     tx.insert(platformStaff).values({ userId: u.id, roleName: b.role, department: b.department }).run();
     return { id: u.id, email: u.email, name: u.name, role: b.role, department: b.department };
   });
@@ -34,8 +37,8 @@ const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Er
 const page = z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(25) });
 const esc = (t: string) => t.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-export function platformRouter(db: Db, o: { secure: boolean; csrfSecret: string; sessionMs: number; authLimiter: express.RequestHandler; uploadDir?: string }) {
-  const r = Router();
+export function platformRouter(db: Db, o: { secure: boolean; csrfSecret: string; sessionMs: number; authLimiter: express.RequestHandler; uploadDir?: string; mfaRequired?: boolean }) {
+  const r = Router(); const mfaRequired = o.mfaRequired ?? true;
   const audit = (req: Request, action: string, entity?: string, entityId?: string, meta?: Record<string, unknown>) =>
     db.insert(auditLogs).values({ action, actorId: req.platform?.userId ?? null, tenantId: null, entity, entityId, meta }).run();
 
@@ -60,26 +63,30 @@ export function platformRouter(db: Db, o: { secure: boolean; csrfSecret: string;
   const auth = (req: Request, _res: Response, next: NextFunction) => {
     try {
       const token = req.cookies?.[PLATFORM_COOKIE] as string | undefined; if (!token) throw unauthorized();
-      const row = db.select({ userId: sessions.userId, exp: sessions.expiresAt, scope: sessions.scope, status: users.status, role: platformStaff.roleName })
+      const row = db.select({ id: sessions.id, userId: sessions.userId, exp: sessions.expiresAt, scope: sessions.scope, status: users.status, role: platformStaff.roleName, totp: users.totpEnabled, lastSeenAt: sessions.lastSeenAt, createdAt: sessions.createdAt })
         .from(sessions).innerJoin(users, eq(users.id, sessions.userId)).innerJoin(platformStaff, eq(platformStaff.userId, users.id))
         .where(eq(sessions.tokenHash, sha256(token))).get();
       if (!row || row.scope !== 'platform' || row.exp <= new Date().toISOString() || row.status !== 'active') throw unauthorized();
+      touchSession(db, row, PLATFORM_IDLE_MS); // P1-4: staff sessions end after 2 idle hours
+      // P1-3: until two-step sign-in is on, a staff session reaches only its own profile, the setup and sign-out
+      const mfaSetupRequired = mfaRequired && !row.totp;
+      if (mfaSetupRequired && !(req.path === '/me' || req.path === '/auth/logout' || req.path.startsWith('/auth/2fa/'))) throw new HttpError(403, 'MFA_SETUP_REQUIRED', 'Turn on two-step sign-in to continue');
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
         const h = req.get('x-csrf-token') ?? ''; const c = (req.cookies?.[PLATFORM_CSRF_COOKIE] as string | undefined) ?? ''; const exp = csrfFor(token, o.csrfSecret);
         if (!h || !safeEqual(h, exp) || !safeEqual(c, exp)) throw forbidden('Invalid CSRF token');
       }
-      req.platform = { userId: row.userId, role: row.role, permissions: [...(PLATFORM_ROLES[row.role as keyof typeof PLATFORM_ROLES] ?? [])], sessionToken: token };
+      req.platform = { userId: row.userId, role: row.role, permissions: [...(PLATFORM_ROLES[row.role as keyof typeof PLATFORM_ROLES] ?? [])], sessionToken: token, mfaSetupRequired };
       next();
     } catch (e) { next(e); }
   };
   const need = (perm: string) => (req: Request, _res: Response, next: NextFunction) =>
     hasPermission(req.platform!.permissions, perm) ? next() : next(forbidden());
   r.use(auth);
-  r.use('/auth/2fa', twoFactorRouter(db, (req) => req.platform!.userId, 'Codela Admin'));
+  r.use('/auth/2fa', twoFactorRouter(db, (req) => req.platform!.userId, 'Codela Admin', () => mfaRequired));
 
   registerManualPaymentReview(r, db, { need, audit, uploadDir: o.uploadDir ?? '' });
 
-  r.get('/me', (req, res) => res.json({ data: { userId: req.platform!.userId, role: req.platform!.role, permissions: req.platform!.permissions } }));
+  r.get('/me', (req, res) => res.json({ data: { userId: req.platform!.userId, role: req.platform!.role, permissions: req.platform!.permissions, mfaSetupRequired: !!req.platform!.mfaSetupRequired } }));
   r.post('/auth/logout', (req, res) => { db.delete(sessions).where(eq(sessions.tokenHash, sha256(req.platform!.sessionToken))).run(); res.clearCookie(PLATFORM_COOKIE); res.clearCookie(PLATFORM_CSRF_COOKIE); res.json({ data: { ok: true } }); });
 
   // ---- tenants ----

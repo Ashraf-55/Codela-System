@@ -11,6 +11,7 @@ import { fontsHref } from '@/lib/fonts';
 import { LocaleSwitch, ThemeToggle, useI18n } from '../Providers';
 import { QuickAdd } from './QuickAdd';
 import { Tour } from './Tour';
+import { TwoFactor } from '../TwoFactor';
 
 export interface FieldMeta { type: string; required: boolean; readonly: boolean; hidden?: boolean; auto?: boolean; essential?: boolean; values?: string[]; entity?: string; default?: unknown; fields?: Record<string, FieldMeta>; labelAr?: string; labelEn?: string; valueLabels?: Record<string, [string, string]> }
 export interface GroupMeta { order: number; icon: string; ar: string; en: string }
@@ -53,7 +54,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (m.data.permissions.includes('driver.use') && !m.data.permissions.includes('*')) { router.replace('/driver'); return; } // drivers only get the driver portal
       const p = await api<{ entities: EntityMeta[]; groups: Record<string, GroupMeta> }>('/tenant/p-meta'); setState({ me: m.data, entities: p.data.entities, groups: p.data.groups ?? {} });
     })
-      .catch((e: ApiError) => { if (e.status === 401) router.replace('/login'); else setErr(e); });
+      .catch((e: ApiError) => { if (e.status === 401) router.replace(e.code === 'SESSION_IDLE' ? '/login?idle=1' : '/login'); else setErr(e); });
   }, [router]);
   useEffect(() => { if (!state) return; api<any[]>('/tenant/notifications').then((r) => setUnread(r.data.filter((n) => !n.readAt).length)).catch(() => {}); api<any>('/tenant/subscription').then((r) => setAccess(r.data)).catch(() => {}); api<any[]>('/tenant/announcements').then((r) => setAnns(r.data)).catch(() => {}); }, [state, path]);
 
@@ -67,6 +68,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [state]);
 
+  // P1-3: the business requires two-step sign-in and this account has not turned it on yet: that comes first
+  if (err?.code === 'MFA_SETUP_REQUIRED') return <div className="auth"><div className="stack" style={{ maxWidth: 520, width: '100%' }}><div className="alert warn" role="status">{err.message}</div><TwoFactor scope="tenant" locale={locale} required onEnabled={() => window.location.reload()} /><button className="btn" onClick={() => void api('/auth/logout', { method: 'POST' }).catch(() => {}).then(() => router.replace('/login'))}>{t('logout')}</button></div></div>;
   if (err) return <div className="auth"><div className="card stack"><div className="alert error" role="alert">{err.code === 'ACCOUNT_SUSPENDED' ? err.message : t('error') + ': ' + err.message}</div><Link className="btn" href="/login">{t('login')}</Link></div></div>;
   if (!state) return <div className="auth"><Loading /></div>;
   const { me, entities, groups } = state; const currency = me.tenant.currency;

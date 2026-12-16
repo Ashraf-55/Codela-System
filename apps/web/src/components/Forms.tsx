@@ -1,5 +1,5 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, ApiError } from '@/lib/api';
 import { useI18n } from './Providers';
@@ -29,13 +29,16 @@ export function ContactForm() {
 
 export function LoginForm({ platform = false }: { platform?: boolean }) {
   const { t, locale } = useI18n(); const router = useRouter(); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [needOtp, setNeedOtp] = useState(false);
+  // P1-4: arriving here because the session ended after inactivity (?idle=1)
+  const [idle, setIdle] = useState(false); useEffect(() => { setIdle(new URLSearchParams(window.location.search).get('idle') === '1'); }, []);
   async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>; setBusy(true); setErr('');
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>; setBusy(true); setErr(''); setIdle(false);
     try { await api(platform ? '/platform/auth/login' : '/auth/login', { method: 'POST', body: { email: f.email, password: f.password, otp: f.otp || undefined }, scope: platform ? 'platform' : 'tenant' }); router.push(platform ? '/admin' : '/app'); router.refresh(); }
     catch (x) { const a = x as ApiError; if (a.code === 'OTP_REQUIRED') setNeedOtp(true); setErr(a.message); setBusy(false); }
   }
   return (
     <form className="stack" onSubmit={submit}>
+      {idle && <div className="alert info" role="status">{locale === 'ar' ? 'انتهت جلستك بعد فترة من عدم النشاط. سجّل الدخول مرة أخرى.' : 'Your session ended after a period of inactivity. Please sign in again.'}</div>}
       {err && <div className="alert error" role="alert">{err}</div>}
       <label className="field">{t('email')}<input name="email" type="email" required autoComplete="username" className="ltr" /></label>
       <label className="field">{t('password')}<input name="password" type="password" required autoComplete="current-password" className="ltr" /></label>

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { STAFF_TOTP, staffOtp } from './_helpers';
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { mkdtempSync } from 'node:fs';
@@ -15,8 +16,8 @@ beforeEach(() => { db = createDb(':memory:'); seedPlatform(db); app = createApp(
 
 type Staff = Awaited<ReturnType<typeof staff>>;
 async function staff(role: 'super_admin' | 'support' | 'finance') {
-  const email = `${role}@codela.test`; await createPlatformStaff(db, { email, password: 'Admin-Pass-12345', name: role, role, department: 'management' });
-  const agent = request.agent(app); const l = await agent.post('/api/v1/platform/auth/login').send({ email, password: 'Admin-Pass-12345' }); const csrf = l.body.data.csrfToken as string;
+  const email = `${role}@codela.test`; await createPlatformStaff(db, { email, password: 'Admin-Pass-12345', name: role, role, department: 'management' }, { totpSecret: STAFF_TOTP });
+  const agent = request.agent(app); const l = await agent.post('/api/v1/platform/auth/login').send({ email, password: 'Admin-Pass-12345', otp: staffOtp() }); const csrf = l.body.data.csrfToken as string;
   const w = (m: 'post' | 'put' | 'patch' | 'delete') => (u: string, b: object = {}) => agent[m](u).set('x-csrf-token', csrf).send(b);
   return { agent, get: (u: string) => agent.get(u), post: w('post'), put: w('put'), patch: w('patch'), del: w('delete') };
 }

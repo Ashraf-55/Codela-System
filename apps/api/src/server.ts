@@ -1,4 +1,5 @@
 import { createDb, seedPlatform } from '@codela/db';
+import { logLine } from './request-log';
 import { createApp } from './app';
 import { databaseFile, loadEnv } from './env';
 import { providersFromEnv } from './providers/notify';
@@ -14,7 +15,7 @@ const port = Number(process.env.PORT ?? 4000);
 const file = databaseFile();
 const db = createDb(file);   // applies pending migrations
 seedPlatform(db);            // idempotent: never overwrites admin edits
-console.log(`[api] ${ensurePerfIndexes(db)} performance indexes ready`);
+logLine({ level: 'info', msg: 'performance indexes ready', count: ensurePerfIndexes(db) });
 db.$client.pragma('optimize');
 setInterval(() => db.$client.pragma('optimize'), 6 * 3600 * 1000).unref(); // refresh query-planner statistics (cheap, only does work when needed)
 const providers = providersFromEnv();
@@ -23,4 +24,4 @@ startAddOnScheduler(db);     // monthly add-on renewals / expiry (hourly, idempo
 startHoldSweeper(db);        // real estate: unit holds whose time is up go back on sale (every 5 minutes)
 // E2E / load-test only: raise the per-IP auth + public-form limiters (ignored in production, so the real protection can never be loosened there)
 const relax = process.env.NODE_ENV !== 'production' && process.env.E2E_RELAX_RATE_LIMITS === '1' ? { authRateLimitMax: 10_000, publicFormRateLimitMax: 10_000, globalRateLimitMax: 100_000 } : {};
-createApp({ db, providers, ...relax }).listen(port, () => console.log(`[api] listening on :${port} (db: ${file})`));
+createApp({ db, providers, ...relax }).listen(port, () => logLine({ level: 'info', msg: 'listening', port, db: file }));

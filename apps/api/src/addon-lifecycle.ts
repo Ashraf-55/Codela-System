@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { runJob } from './jobs';
 import { addOns, addonEvents, auditLogs, manualPayments, tenantAddOns, type Db } from '@codela/db';
 import { notifyTenant } from './notify';
 import { enqueue } from './outbox';
@@ -82,6 +83,6 @@ export function recordRenewalRejected(db: Db, tenantId: string, key: string, rea
 }
 
 export function startAddOnScheduler(db: Db, everyMs = 60 * 60_000) {
-  const tick = () => { try { runAddOnLifecycle(db); } catch (e) { console.error('[addons] lifecycle job failed', e); } };
+  const tick = () => { void runJob(db, 'addons.lifecycle', () => { const r = runAddOnLifecycle(db); return r.due + r.expired; }); }; // P1-6: recorded in job_runs, never overlapping
   tick(); const t = setInterval(tick, everyMs); t.unref?.(); return t;
 }

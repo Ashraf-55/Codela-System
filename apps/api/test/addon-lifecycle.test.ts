@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { STAFF_TOTP, staffOtp } from './_helpers';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { mkdtempSync } from 'node:fs';
@@ -18,8 +19,8 @@ const KEY = 'extra_employees'; const DAY = 86_400_000;
 async function setup() {
   const agent = request.agent(app); const r = await agent.post('/api/v1/auth/register-business').send({ businessName: 'Biz', slug: 'life', productSlug: 'medical', name: 'Owner', email: 'o@life.test', password: 'Str0ng-Pass!1' });
   const csrf = r.body.data.csrfToken as string; const id = r.body.data.tenant.id as string;
-  await createPlatformStaff(db, { email: 'sa@codela.test', password: 'Admin-Pass-12345', name: 'SA', role: 'super_admin', department: 'management' });
-  const adm = request.agent(app); const l = await adm.post('/api/v1/platform/auth/login').send({ email: 'sa@codela.test', password: 'Admin-Pass-12345' }); const pcsrf = l.body.data.csrfToken as string;
+  await createPlatformStaff(db, { email: 'sa@codela.test', password: 'Admin-Pass-12345', name: 'SA', role: 'super_admin', department: 'management' }, { totpSecret: STAFF_TOTP });
+  const adm = request.agent(app); const l = await adm.post('/api/v1/platform/auth/login').send({ email: 'sa@codela.test', password: 'Admin-Pass-12345', otp: staffOtp() }); const pcsrf = l.body.data.csrfToken as string;
   await adm.put('/api/v1/platform/settings/payment').set('x-csrf-token', pcsrf).send({ value: { instapay: { enabled: true, handle: 'h@instapay', accountName: 'Co' } } });
   let n = 0;
   const pay = async () => { const s = await agent.post(`/api/v1/tenant/subscription/manual-payment?method=instapay&reference=REF-${++n}&kind=addon&addOnKey=${KEY}`).set('x-csrf-token', csrf).set('content-type', 'application/octet-stream').set('x-file-name', 'r.png').send(png(n)); return s; };

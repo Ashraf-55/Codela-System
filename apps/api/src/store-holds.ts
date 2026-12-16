@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import { logLine } from './request-log';
 import { tenants, type Db } from '@codela/db';
 import { getProduct } from './products/registry';
 import { expiredHoldRows, updateRecord } from './products/store';
@@ -15,7 +16,7 @@ export function runStoreHolds(db: Db, now = new Date()): { cancelled: number } {
     const c = { db, tenantId: t.id, userId: null, product: p };
     for (const o of expiredHoldRows(db, t.id, now.toISOString(), LIMIT)) {
       try { updateRecord(c, def, o.id, { status: 'cancelled', notes: [String(o.data.notes ?? ''), t.locale === 'en' ? 'Cancelled automatically: not paid in time.' : 'أُلغي تلقائيًا: لم يتم الدفع في المهلة.'].filter(Boolean).join('\n') }); cancelled++; }
-      catch (e) { console.error('[store-holds]', o.id, String((e as Error)?.message ?? e)); }
+      catch (e) { logLine({ level: 'error', msg: 'store hold release failed', id: o.id, error: String((e as Error)?.message ?? e).slice(0, 300) }); }
     }
   }
   return { cancelled };

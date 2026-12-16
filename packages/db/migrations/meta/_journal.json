@@ -211,6 +211,13 @@
       "when": 1798000000000,
       "tag": "0029_outbox_status",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1799000000000,
+      "tag": "0030_core_security_jobs",
+      "breakpoints": true
     }
   ]
 }

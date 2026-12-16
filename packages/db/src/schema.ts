@@ -29,6 +29,8 @@ export const tenants = sqliteTable('tenants', {
   // Outgoing-message opt-outs set by the business: a key set to false disables that channel/kind (missing = enabled).
   notifyPrefs: text('notify_prefs', { mode: 'json' }).$type<{ email?: boolean; sms?: boolean; whatsapp?: boolean; reminders?: boolean; orders?: boolean }>().notNull().default({}),
   productSettings: text('product_settings', { mode: 'json' }).$type<Record<string, number>>().notNull().default({}),
+  requireMfa: integer('require_mfa', { mode: 'boolean' }).notNull().default(false), // P1-3: the owner requires two-step sign-in from the whole team
+  idleMinutes: integer('idle_minutes'), // P1-4: dashboard idle timeout set by the owner (empty = 12 hours)
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('tenants_slug_uq').on(t.slug)]);
 
@@ -79,6 +81,7 @@ export const sessions = sqliteTable('sessions', {
   tenantId: text('tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
   scope: text('scope').notNull().default('tenant'), // platform | tenant
   expiresAt: text('expires_at').notNull(),
+  lastSeenAt: text('last_seen_at'), // P1-4: idle timeout (null for sessions from before it: they count from createdAt)
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('sessions_token_uq').on(t.tokenHash), index('sessions_user_ix').on(t.userId), index('sessions_tenant_ix').on(t.tenantId)]);
 
@@ -510,3 +513,14 @@ export const rollups = sqliteTable('rollups', {
   value: text('value').notNull(),
   computedAt: text('computed_at').notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`),
 }, (t) => [primaryKey({ columns: [t.tenantId, t.entityType, t.key] })]);
+
+/** P1-6: one row per background job run; the "running" row is the job's lock (one per job name). */
+export const jobRuns = sqliteTable('job_runs', {
+  id: id(),
+  name: text('name').notNull(),
+  status: text('status').notNull(), // running | ok | failed | abandoned
+  startedAt: text('started_at').notNull(),
+  finishedAt: text('finished_at'),
+  count: integer('count').notNull().default(0),
+  error: text('error'),
+}, (t) => [uniqueIndex('job_runs_running_uq').on(t.name).where(sql`${t.status} = 'running'`), index('job_runs_name_ix').on(t.name, t.startedAt)]);

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { STAFF_TOTP, staffOtp } from './_helpers';
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { mkdtempSync } from 'node:fs';
@@ -28,9 +29,9 @@ async function tenant(slug: string) {
 }
 async function staff(role: 'super_admin' | 'support' | 'finance') {
   const email = `${role}@codela.test`;
-  await createPlatformStaff(db, { email, password: 'Admin-Pass-12345', name: `Staff ${role}`, role, department: 'management' });
+  await createPlatformStaff(db, { email, password: 'Admin-Pass-12345', name: `Staff ${role}`, role, department: 'management' }, { totpSecret: STAFF_TOTP });
   const agent = request.agent(app);
-  const l = await agent.post('/api/v1/platform/auth/login').send({ email, password: 'Admin-Pass-12345' });
+  const l = await agent.post('/api/v1/platform/auth/login').send({ email, password: 'Admin-Pass-12345', otp: staffOtp() });
   expect(l.status).toBe(200);
   const csrf = l.body.data.csrfToken as string;
   return { agent, post: (u: string, b: object = {}) => agent.post(u).set('x-csrf-token', csrf).send(b), put: (u: string, b: object = {}) => agent.put(u).set('x-csrf-token', csrf).send(b) };

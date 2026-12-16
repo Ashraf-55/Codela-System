@@ -28,7 +28,12 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   if (opts.site) headers['x-codela-site'] = opts.site;
   const res = await fetch(`/api/v1${path}`, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body), credentials: 'same-origin', cache: 'no-store' });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw toApiError(res.status, json, res.statusText);
+  if (!res.ok) {
+    const err = toApiError(res.status, json, res.statusText);
+    // P1-4: the session ended after inactivity: back to the sign-in page, which says why
+    if (err.code === 'SESSION_IDLE' && typeof window !== 'undefined' && opts.scope !== 'portal') window.location.assign(opts.scope === 'platform' ? '/admin/login?idle=1' : '/login?idle=1');
+    throw err;
+  }
   const titles = (json as Res<T>).meta?.refTitles; if (titles && refTitlesListener && Object.keys(titles).length) refTitlesListener(titles);
   return json as Res<T>;
 }

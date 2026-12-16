@@ -1,6 +1,6 @@
 // npm run verify — everything a change must pass, in one command (P0-8):
 //   1. npm run check: lint, typecheck, unit + API tests (Vitest), production build of the web app
-//   2. a fresh database with the demo data (seed:demo) and a throw-away platform admin (create-admin, random password)
+//   2. a fresh database with the demo data (seed:demo) and a throw-away platform admin (create-admin, random password and two-step sign-in secret)
 //   3. the API and the built web app on their own ports (4100 / 3100), so a running dev server is not disturbed
 //   4. the Playwright suite against them (Chromium + phone). --all-browsers adds the screen sweep in Firefox and WebKit; --lighthouse adds the Lighthouse bar
 // Options: --skip-check (step 1 already done), --all-browsers, --projects=firefox,webkit (only these), --lighthouse, -- <extra playwright args>.  Reports go to $VERIFY_OUT (default: the OS temp folder), never into the repo.
@@ -29,10 +29,12 @@ async function waitFor(url, what) { for (let i = 0; i < 120; i++) { try { const 
 if (!has('--skip-check')) { step('1/4 lint, typecheck, Vitest, build'); run('npm', ['run', 'check']); }
 
 step('2/4 fresh database: demo data + a throw-away admin');
-const admin = { email: 'verify-admin@codela.test', password: `${randomBytes(18).toString('base64url')}Aa1!` };
+// platform staff must use two-step sign-in (P1-3): the throw-away admin is enrolled with a random secret the browser tests use
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const admin = { email: 'verify-admin@codela.test', password: `${randomBytes(18).toString('base64url')}Aa1!`, totp: [...randomBytes(32)].map((b) => B32[b % 32]).join('') };
 const dbEnv = { DATABASE_FILE: DB };
 run('npm', ['run', 'seed:demo'], { env: dbEnv, stdio: ['ignore', 'ignore', 'inherit'] });
-run('npm', ['run', 'create-admin'], { env: { ...dbEnv, ADMIN_EMAIL: admin.email, ADMIN_PASSWORD: admin.password } });
+run('npm', ['run', 'create-admin'], { env: { ...dbEnv, ADMIN_EMAIL: admin.email, ADMIN_PASSWORD: admin.password, ADMIN_TOTP_SECRET: admin.totp } });
 
 step(`3/4 API on :${API_PORT}, web on :${WEB_PORT}`);
 start('API', 'npm', ['run', 'start:api'], ROOT, { ...dbEnv, PORT: String(API_PORT), E2E_RELAX_RATE_LIMITS: '1' });
@@ -42,7 +44,7 @@ await waitFor(`http://127.0.0.1:${API_PORT}/api/v1/health`, 'the API'); await wa
 step('4/4 Playwright');
 const only = argv.find((a) => a.startsWith('--projects='))?.split('=')[1].split(',');
 const projects = (only ?? ['chromium', 'mobile', ...(has('--all-browsers') ? ['firefox', 'webkit'] : [])]).map((p) => `--project=${p}`);
-const e2eEnv = { E2E_BASE_URL: `http://localhost:${WEB_PORT}`, E2E_ADMIN_EMAIL: admin.email, E2E_ADMIN_PASSWORD: admin.password, E2E_NO_VIDEO: '1', PLAYWRIGHT_HTML_OUTPUT_DIR: join(OUT, 'report'), PLAYWRIGHT_HTML_OPEN: 'never' };
+const e2eEnv = { E2E_BASE_URL: `http://localhost:${WEB_PORT}`, E2E_ADMIN_EMAIL: admin.email, E2E_ADMIN_PASSWORD: admin.password, E2E_ADMIN_TOTP_SECRET: admin.totp, E2E_NO_VIDEO: '1', PLAYWRIGHT_HTML_OUTPUT_DIR: join(OUT, 'report'), PLAYWRIGHT_HTML_OPEN: 'never' };
 const pw = spawnSync('npx', ['playwright', 'test', ...projects, '--retries=0', '--reporter=list,html', `--output=${join(OUT, 'results')}`, ...extra], { cwd: join(ROOT, 'e2e'), stdio: 'inherit', shell: win, env: { ...process.env, ...e2eEnv } });
 let failed = pw.status !== 0;
 if (!failed && has('--lighthouse')) { step('Lighthouse'); failed = spawnSync('npm', ['run', 'lighthouse'], { cwd: join(ROOT, 'e2e'), stdio: 'inherit', shell: win, env: { ...process.env, E2E_BASE_URL: `http://localhost:${WEB_PORT}` } }).status !== 0; }

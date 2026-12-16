@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { runJob } from './jobs';
 import { z } from 'zod';
 import { releaseExpiredHolds } from './products/defs/realestate-more';
 import { hasPermission } from '@codela/shared';
@@ -11,8 +12,8 @@ import { tenantLocalNow, type RecordRow } from './products/framework';
 
 // Phase 2 (plan 7.5): building an instalment schedule for a sale deal or a rental contract, and the collections board (due / overdue).
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-export { addMonths, splitAmount } from './products/defs/estate-math'; // kept here too: older imports use this path
-import { addMonths, splitAmount } from './products/defs/estate-math';
+export { addMonths, splitAmount } from './products/shared/estate-math'; // kept here too: older imports use this path
+import { addMonths, splitAmount } from './products/shared/estate-math';
 
 const body = z.object({ dealId: z.string().optional(), contractId: z.string().optional(), downPayment: z.number().int().min(0).default(0), count: z.number().int().min(1).max(240).optional(), everyMonths: z.number().int().min(1).max(12).default(1), firstDueDate: z.string().regex(DATE).optional() });
 
@@ -95,10 +96,12 @@ export function realestateRouter(db: Db) {
 
 /** Ends unit holds whose time is up across all agencies (every few minutes), so a held unit is back on the website without anyone touching it. */
 export function startHoldSweeper(db: Db, everyMs = 5 * 60_000) {
-  const tick = () => { try {
-    const due = expiredHolds(db, new Date().toISOString());
+  // P1-6: recorded in job_runs (count = businesses whose expired holds were released), never overlapping
+  const tick = () => { void runJob(db, 'estate.holds', () => {
+    const due = expiredHolds(db, new Date().toISOString()); let n = 0;
     for (const { t, p } of due) { const product = productOf(db, t); if (product.slug !== 'realestate') continue;
-      db.transaction((tx) => releaseExpiredHolds(makeHookCtx({ db: tx as unknown as Db, tenantId: t, userId: null, product }, tx as unknown as Db), p)); }
-  } catch (e) { console.error('[holds]', (e as Error).message); } };
+      db.transaction((tx) => releaseExpiredHolds(makeHookCtx({ db: tx as unknown as Db, tenantId: t, userId: null, product }, tx as unknown as Db), p)); n++; }
+    return n;
+  }); };
   tick(); const t = setInterval(tick, everyMs); t.unref?.(); return t;
 }

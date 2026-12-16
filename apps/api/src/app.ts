@@ -1,4 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { logLine, requestLog, type LogSink } from './request-log';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
@@ -9,7 +10,7 @@ import { SYSTEM_ROLES, applyEvent, startTrial } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
 import { translateMessage } from './messages-ar';
 import { dbHealth } from './perf';
-import { CSRF_COOKIE, SESSION_COOKIE, authenticate, requirePermission } from './auth';
+import { CSRF_COOKIE, DEFAULT_IDLE_MINUTES, SESSION_COOKIE, authenticate, requirePermission } from './auth';
 import { csrfFor, hashPassword, newToken, sha256 } from './security';
 import * as S from './schemas';
 import { assertWithinLimit, assertWritable, effectiveLimits, getEntitlements, saveSub, usage } from './entitlements';
@@ -46,7 +47,9 @@ import { gateUserLogin, twoFactorRouter } from './login-gate';
 import { REPO_ROOT } from './env';
 import path from 'node:path';
 
-export interface AppOptions { globalRateLimitMax?: number; providers?: Providers; paymentProvider?: ProviderChoice; webhookSecrets?: Record<string, string>; trustProxy?: TrustProxySetting; uploadDir?: string; portalEmailVerification?: boolean; publicFormRateLimitMax?: number; rootDomain?: string; resolveTxt?: ResolveTxt; sandboxBilling?: boolean; db: Db; secureCookies?: boolean; csrfSecret?: string; authRateLimitMax?: number; sessionDays?: number ; staffEmailVerification?: boolean; publicUrl?: string }
+export interface AppOptions { globalRateLimitMax?: number; providers?: Providers; paymentProvider?: ProviderChoice; webhookSecrets?: Record<string, string>; trustProxy?: TrustProxySetting; uploadDir?: string; portalEmailVerification?: boolean; publicFormRateLimitMax?: number; rootDomain?: string; resolveTxt?: ResolveTxt; sandboxBilling?: boolean; db: Db; secureCookies?: boolean; csrfSecret?: string; authRateLimitMax?: number; sessionDays?: number ; staffEmailVerification?: boolean; publicUrl?: string;
+  /** P1-5: where the JSON request log goes (default stdout; off under unit tests unless given). */ log?: LogSink | false;
+  /** P1-3: platform staff must turn on two-step sign-in (default on; PLATFORM_MFA_REQUIRED=0 turns it off, local development only). */ platformMfaRequired?: boolean }
 
 const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
 
@@ -68,6 +71,7 @@ export function createApp(opts: AppOptions) {
   app.disable('x-powered-by');
   // Never `true`: see trust-proxy.ts. Default = loopback only; production sets a hop count / proxy CIDRs.
   app.set('trust proxy', opts.trustProxy ?? parseTrustProxy(process.env.TRUST_PROXY));
+  app.use(requestLog(opts.log ?? (process.env.NODE_ENV === 'test' ? false : undefined))); // P1-5: one JSON line per request with its request id
   app.use(helmet());
   const gateways = resolveGateways(opts.paymentProvider, opts.webhookSecrets); const billing = billingRouters(db, gateways);
   app.use('/api/v1/webhooks', deliveryWebhooks(db)); // before the payment-gateway catch-all (`/:gateway`)
@@ -133,7 +137,7 @@ export function createApp(opts: AppOptions) {
         user: { id: result.user.id, email: result.user.email, name: result.user.name }, csrfToken } });
     } catch (e) {
       if (isUnique(e)) {
-        const m = String((e as Error).message); console.error('[register-business] unique violation:', m);   // shows which constraint really failed
+        const m = String((e as Error).message); logLine({ level: 'warn', msg: 'register-business unique violation', requestId: req.requestId, error: m });   // shows which constraint really failed
         return next(conflict(/users\.email/.test(m) ? 'Email already registered' : /tenants\.slug/.test(m) ? 'Business address already taken' : 'Registration conflict (see API log)'));
       }
       next(e);
@@ -168,7 +172,7 @@ export function createApp(opts: AppOptions) {
     const tenant = db.select().from(tenants).where(eq(tenants.id, a.tenantId)).get()!;
     res.json({ data: { user: { id: user.id, email: user.email, name: user.name, locale: user.locale },
       tenant: { id: tenant.id, slug: tenant.slug, name: tenant.name, productSlug: tenant.productSlug, currency: tenant.currency, locale: tenant.locale },
-      role: a.roleName, permissions: a.permissions } });
+      role: a.roleName, permissions: a.permissions, mfaSetupRequired: !!a.mfaSetupRequired } });
   });
   authed.post('/auth/logout', (req, res) => {
     db.delete(sessions).where(eq(sessions.tokenHash, sha256(req.auth!.sessionToken))).run();
@@ -220,14 +224,16 @@ export function createApp(opts: AppOptions) {
     const t = db.select().from(tenants).where(eq(tenants.id, req.auth!.tenantId)).get()!;
     const defs = getProduct(t.productSlug)?.settings ?? {}; // the system's own settings, each with its label, limits and default
     res.json({ data: { name: t.name, currency: t.currency, locale: t.locale, timezone: t.timezone, taxBp: t.taxBp, productSlug: t.productSlug, slug: t.slug, notifyPrefs: t.notifyPrefs,
-      productSettings: Object.fromEntries(Object.entries(defs).map(([k, d]) => [k, typeof t.productSettings?.[k] === 'number' ? t.productSettings[k] : d.default])), productSettingDefs: defs } });
+      productSettings: Object.fromEntries(Object.entries(defs).map(([k, d]) => [k, typeof t.productSettings?.[k] === 'number' ? t.productSettings[k] : d.default])), productSettingDefs: defs,
+      requireMfa: t.requireMfa, idleMinutes: t.idleMinutes ?? DEFAULT_IDLE_MINUTES } });
   });
   authed.patch('/tenant/settings', requirePermission('tenant.settings'), (req, res, next) => {
     try {
       const b = z.object({ name: z.string().trim().min(2).max(120), currency: z.enum(CURRENCIES as [string, ...string[]]), locale: z.enum(['ar', 'en']), taxBp: z.number().int().min(0).max(10000),
         timezone: z.string().refine((z_) => zones.has(z_), 'unknown time zone'),
         notifyPrefs: z.object({ email: z.boolean(), sms: z.boolean(), whatsapp: z.boolean(), reminders: z.boolean(), orders: z.boolean() }).partial().strict(),
-        productSettings: z.record(z.string(), z.number().int()) }).partial().strict().parse(req.body);
+        productSettings: z.record(z.string(), z.number().int()),
+        requireMfa: z.boolean(), idleMinutes: z.number().int().min(15).max(24 * 60) }).partial().strict().parse(req.body); // P1-3 / P1-4
       if (!Object.keys(b).length) throw badRequest('No fields to update');
       const tenantId = req.auth!.tenantId; const cur = db.select().from(tenants).where(eq(tenants.id, tenantId)).get()!;
       if (b.productSettings) { // only the product's own settings, each within its limits; the rest of the stored values stay
@@ -235,6 +241,8 @@ export function createApp(opts: AppOptions) {
         for (const [k, v] of Object.entries(b.productSettings)) { const d = defs[k]; if (!d) throw badRequest('Unknown setting'); if (v < d.min || v > d.max) throw badRequest('A setting value is outside its allowed range'); }
         b.productSettings = { ...(cur.productSettings ?? {}), ...b.productSettings };
       }
+      // P1-3: the owner turns the team rule on only once their own two-step sign-in is on, so nobody is locked out by it
+      if (b.requireMfa && !db.select({ t: users.totpEnabled }).from(users).where(eq(users.id, req.auth!.userId)).get()?.t) throw new HttpError(409, 'MFA_OWNER_FIRST', 'Turn on your own two-step sign-in first');
       if (b.currency && b.currency !== cur.currency) {
         const hasData = (db.get(sql`select (select count(*) from records where tenant_id = ${tenantId}) + (select count(*) from customers where tenant_id = ${tenantId}) + (select count(*) from billing_invoices where tenant_id = ${tenantId}) as c`) as { c: number }).c > 0;
         if (hasData) throw new HttpError(409, 'CURRENCY_LOCKED', 'The currency cannot change once financial data exists');
@@ -314,7 +322,8 @@ export function createApp(opts: AppOptions) {
   api.use('/public', fr.pub);
   api.use('/public', customerPaymentPublicRouter(db, { uploadDir, limiter: authLimiter, resolveTenant: site.resolveTenant }));
   api.use('/public', site.pub);
-  authed.use('/auth/2fa', twoFactorRouter(db, (req) => req.auth!.userId));
+  // P1-3: while the business requires two-step sign-in, nobody in it can switch theirs off
+  authed.use('/auth/2fa', twoFactorRouter(db, (req) => req.auth!.userId, 'Codela', (req) => !!db.select({ r: tenants.requireMfa }).from(tenants).where(eq(tenants.id, req.auth!.tenantId)).get()?.r));
   authed.use(fr.authed);
   authed.use(staffAvatarRouter(db, uploadDir));
   authed.use(site.authed);
@@ -441,7 +450,7 @@ export function createApp(opts: AppOptions) {
     if (r.changes) res.json({ data: { ok: true } }); else next(notFound('Notification not found'));
   });
 
-  api.use('/platform', platformRouter(db, { secure, csrfSecret, sessionMs, authLimiter, uploadDir }));
+  api.use('/platform', platformRouter(db, { secure, csrfSecret, sessionMs, authLimiter, uploadDir, mfaRequired: opts.platformMfaRequired ?? process.env.PLATFORM_MFA_REQUIRED !== '0' }));
   api.use(['/auth/me', '/auth/logout', '/auth/2fa', '/tenant', '/search'], authenticate(db, csrfSecret));
   // Lapsed subscriptions are read-only: writes blocked (402) except billing + notification routes. Data is never deleted.
   api.use('/tenant', (req, _res, next) => {
@@ -464,7 +473,7 @@ export function createApp(opts: AppOptions) {
     if (err instanceof HttpError) return void res.status(err.status).json({ error: { code: err.code, message: err.message, messageAr: translateMessage(err.message), fields: err.fields, ...(err.fieldCodes ? { fieldCodes: err.fieldCodes, fieldMessages: err.fieldMessages } : {}) } });
     if ((err as { type?: string })?.type === 'entity.too.large') return void res.status(413).json({ error: { code: 'FILE_TOO_LARGE', message: 'Request body is too large' } });
     if ((err as { type?: string })?.type === 'entity.parse.failed') return void res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Malformed JSON' } });
-    console.error('[api] unhandled error', req.method, req.path, (err as Error)?.message);
+    logLine({ level: 'error', msg: 'unhandled error', requestId: req.requestId, method: req.method, path: req.path, error: String((err as Error)?.message ?? err).slice(0, 300) });
     void monitor.capture(err, { method: req.method, path: req.path }); // no-op unless SENTRY_DSN is set; sends no headers, cookies or bodies
     res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
   });

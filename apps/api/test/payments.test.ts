@@ -3,7 +3,7 @@ import request from 'supertest';
 import { createHmac } from 'node:crypto';
 import { createDb, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
-import { tenantClient } from './_helpers';
+import { tenantClient, STAFF_TOTP, staffOtp } from './_helpers';
 import { createPlatformStaff } from '../src/platform-admin';
 
 const SECRET = 'whsec_test_secret';
@@ -79,8 +79,8 @@ describe('revenue analytics from billing records', () => {
     const t = await tenantClient(app, 'alpha', 'medical'); const c = (await t.post('/api/v1/tenant/subscription/checkout', { billingPeriod: 'monthly' })).body.data.transaction;
     await t.post(`/api/v1/tenant/subscription/checkout/${c.id}/sandbox-confirm`);
     const c2 = (await t.post('/api/v1/tenant/subscription/checkout', { billingPeriod: 'monthly' })).body.data.transaction; await hook({ eventId: 'e9', type: 'payment.failed', providerRef: c2.providerRef });
-    await createPlatformStaff(db, { email: 'fin@codela.test', password: 'Admin-Pass-12345', name: 'Fin', role: 'finance', department: 'management' });
-    const f = request.agent(app); await f.post('/api/v1/platform/auth/login').send({ email: 'fin@codela.test', password: 'Admin-Pass-12345' });
+    await createPlatformStaff(db, { email: 'fin@codela.test', password: 'Admin-Pass-12345', name: 'Fin', role: 'finance', department: 'management' }, { totpSecret: STAFF_TOTP });
+    const f = request.agent(app); await f.post('/api/v1/platform/auth/login').send({ email: 'fin@codela.test', password: 'Admin-Pass-12345', otp: staffOtp() });
     const d = (await f.get('/api/v1/platform/analytics')).body.data;
     expect(d.collected.EGP).toEqual({ real: 0, simulated: 49900 }); expect(d.failedPayments).toBe(1); expect(d.outstandingInvoices).toBe(1); expect(d.simulated).toBe(true);
   });

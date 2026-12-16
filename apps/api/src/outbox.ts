@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { runJob } from './jobs';
 import { and, asc, desc, eq, lte, or } from 'drizzle-orm';
 import { notificationOutbox, tenants, type Db } from '@codela/db';
 import { HttpError, conflict, notFound } from './errors';
@@ -65,10 +66,11 @@ export async function retryDue(db: Db, providers: Providers, now = new Date()) {
 }
 export function startOutboxWorker(db: Db, providers: Providers, everyMs = 60_000) {
   let lastReminders = 0;
+  // P1-6: both jobs go through runJob: each run is recorded in job_runs and never overlaps itself
   const t = setInterval(() => {
     const now = Date.now();
-    if (now - lastReminders >= 3_600_000) { lastReminders = now; try { queueAppointmentReminders(db); queueRenewalNotices(db); queueBusinessAlerts(db); runFleetIncidents(db); runStoreHolds(db); queueLearningNotices(db); scrubOldLearningNotices(db); } catch (e) { console.error('[outbox] reminders failed', String((e as Error)?.message ?? e)); } }
-    retryDue(db, providers).catch((e) => console.error('[outbox] retry failed', String(e?.message ?? e)));
+    if (now - lastReminders >= 3_600_000) { lastReminders = now; void runJob(db, 'outbox.reminders', () => { queueAppointmentReminders(db); queueRenewalNotices(db); queueBusinessAlerts(db); runFleetIncidents(db); runStoreHolds(db); queueLearningNotices(db); scrubOldLearningNotices(db); }); }
+    void runJob(db, 'outbox.retry', () => retryDue(db, providers));
   }, everyMs); t.unref(); return () => clearInterval(t);
 }
 export function outboxRouter(db: Db, providers: Providers) {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { notice, business, watch, loginUi } from './helpers';
+import { notice, business, watch, loginUi, adminLoginUi } from './helpers';
 
 /**
  * Features added in the completion pass: website builder output, server-side store catalogue, custom roles, medical role screens,
@@ -76,9 +76,9 @@ test.describe('medical staff roles', () => {
 });
 
 test.describe('Super Admin screens', () => {
-  test.skip(!process.env.E2E_ADMIN_EMAIL || !process.env.E2E_ADMIN_PASSWORD, 'needs a platform admin account');
+  test.skip(!process.env.E2E_ADMIN_EMAIL || !process.env.E2E_ADMIN_PASSWORD || !process.env.E2E_ADMIN_TOTP_SECRET, 'needs a platform admin account (E2E_ADMIN_EMAIL / _PASSWORD / _TOTP_SECRET)');
   test('settings, add-ons, announcements and templates load and save without console errors', async ({ page }) => {
-    const problems = watch(page); await page.goto('/admin/login'); await page.getByLabel(/email|البريد/i).fill(process.env.E2E_ADMIN_EMAIL!); await page.getByLabel(/password|كلمة/i).fill(process.env.E2E_ADMIN_PASSWORD!); await page.getByRole('button', { name: /login|دخول/i }).click(); await page.waitForURL((u) => u.pathname.startsWith('/admin') && !u.pathname.startsWith('/admin/login'));
+    const problems = watch(page); await adminLoginUi(page);
     await page.goto('/admin/announcements'); await page.getByRole('button', { name: /new announcement|إعلان جديد/i }).click(); await page.getByLabel(/title \(english\)|العنوان \(إنجليزي\)/i).fill('Planned maintenance'); await page.getByLabel(/title \(arabic\)|العنوان \(عربي\)/i).fill('صيانة مجدولة'); await page.getByRole('button', { name: /^(save|حفظ)$/i }).click();
     await expect(page.getByText('Planned maintenance').or(page.getByText('صيانة مجدولة')).first()).toBeVisible();
     for (const p of ['/admin/settings', '/admin/addons', '/admin/templates', '/admin/tenants']) { await page.goto(p); await expect(page.locator('h1')).toBeVisible(); }

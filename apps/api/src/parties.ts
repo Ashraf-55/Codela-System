@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
+import { logLine } from './request-log';
 import { auditLogs, partyLinks, partyMerges, parties, partyRoles, records, type Db } from '@codela/db';
 import { HttpError } from './errors';
 
@@ -62,7 +63,7 @@ export function syncParty(db: Db, tenantId: string, entityKey: string, rec: { id
     db.insert(partyRoles).values({ tenantId, partyId, role, batch }).onConflictDoNothing().run();
     db.insert(partyLinks).values({ tenantId, partyId, entityType: entityKey, recordId: rec.id, batch }).onConflictDoNothing().run();
     return partyId;
-  } catch (e) { console.error('[parties] sync failed (record kept):', (e as Error).message); return null; }
+  } catch (e) { logLine({ level: 'warn', msg: 'parties sync failed (record kept)', error: String((e as Error).message).slice(0, 300) }); return null; }
 }
 
 /** Used by the create form: an existing contact already registered under the same entity (same person twice) blocks creation unless confirmed. */
