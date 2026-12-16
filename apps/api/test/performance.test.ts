@@ -63,6 +63,18 @@ describe('FTS5 search (substring, Arabic) replaces LIKE %x%', () => {
     expect((await a.get('/p/patient?q=zainab')).body.data).toHaveLength(0); expect((await a.get('/p/patient?q=laila')).body.data).toHaveLength(1);
     await a.del(`/p/patient/${p.id}`); expect((await a.get('/p/patient?q=laila')).body.data).toHaveLength(0); expect((await b.get('/p/patient?q=zainab')).body.data).toHaveLength(1);
   });
+  it('a specific search starts from its hits, a broad one walks the list: same answers either way, and never another tenant', async () => {
+    const a = await clinic('few-a'); const b = await clinic('few-b'); await b.post('/p/patient', patient('Rare Person', '01055555555'));
+    const add = (tenantId: string, n: number, name: (i: number) => string) => db.transaction(() => { for (let i = 0; i < n; i++) {
+      const id = db.insert(records).values({ tenantId, entityType: 'patient', code: `PAT-${i}`, data: patient(name(i)), createdAt: new Date(Date.UTC(2025, 0, 1) + i * 1000).toISOString() }).returning({ id: records.id }).get().id;
+      indexEntity(db, tenantId, { entityType: 'patient', entityId: id, title: name(i), terms: [`PAT-${i}`], permissionKey: 'patients.read' }); } });
+    add(a.tenantId, 2100, (i) => (i === 7 || i === 2050 ? `Rare Person ${i}` : `Broad Name ${i}`));
+    const few = (await a.get('/p/patient?q=rare&pageSize=25')).body; // 2 hits: the primary-key path
+    expect(few.data.map((r: { data: { name: string } }) => r.data.name)).toEqual(['Rare Person 2050', 'Rare Person 7']); expect(few.meta.total).toBe(2);
+    const broad = (await a.get('/p/patient?q=broad&pageSize=25')).body; // 2098 hits: the list walk, newest first
+    expect(broad.meta.total).toBe(2098); expect(broad.data[0].data.name).toBe('Broad Name 2099'); expect(broad.data).toHaveLength(25);
+    expect((await b.get('/p/patient?q=rare')).body.data.map((r: { data: { name: string } }) => r.data.name)).toEqual(['Rare Person']);
+  });
   it('treats FTS syntax typed by a user as plain text (no injection, no error)', async () => {
     const c = await clinic(); await c.post('/p/patient', patient('Ali Hassan'));
     for (const q of ['" OR tenant_id:*', 'ali* NEAR hassan', 'a"b"c', '()', '-']) expect((await c.get(`/p/patient?q=${encodeURIComponent(q)}`)).status).toBe(200);

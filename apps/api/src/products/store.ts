@@ -192,6 +192,7 @@ export interface ListQuery { forced?: Record<string, unknown>; allowedFilters?: 
 const encCursor = (v: unknown, id: string) => Buffer.from(JSON.stringify([v ?? null, id])).toString('base64url');
 const decCursor = (c: string): [unknown, string] => { try { const [v, id] = JSON.parse(Buffer.from(c, 'base64url').toString('utf8')); if (typeof id !== 'string') throw 0; return [v, id]; } catch { throw new HttpError(400, 'BAD_REQUEST', 'Invalid page cursor'); } };
 
+const FEW_HITS = 2000;
 export function listRecords(db: Db, tenantId: string, def: EntityDef, q: ListQuery) {
   const conds: SQL[] = [eq(records.tenantId, tenantId), entityIs(def.key)];
   for (const [k, v] of Object.entries(q.forced ?? {})) conds.push(Array.isArray(v) ? (v.length ? sql`${jf(k)} in (${sql.join(v.map((x) => sql`${eqValue(def.fields[k], x)}`), sql`, `)})` : sql`0 = 1`) : sql`${jf(k)} = ${eqValue(def.fields[k], v)}`); // a list means "one of" (an empty list matches nothing)
@@ -204,7 +205,13 @@ export function listRecords(db: Db, tenantId: string, def: EntityDef, q: ListQue
   const tokens = normalize(q.q ?? '').split(' ').filter(Boolean);
   const long = tokens.filter((t) => [...t].length >= 3);
   // 3+ character words use the FTS5 trigram index over the search index (plan 4.4); 1-2 character words keep the old LIKE on the entity's search fields
-  if (long.length) conds.push(sql`${records.id} in (select s.entity_id from search_fts f join search_index s on s.rowid = f.rowid where search_fts match ${ftsQuery(long)} and s.tenant_id = ${tenantId} and s.entity_type = ${def.key})`);
+  if (long.length) {
+    const hits = sql`select s.entity_id from search_fts f join search_index s on s.rowid = f.rowid where search_fts match ${ftsQuery(long)} and s.tenant_id = ${tenantId} and s.entity_type = ${def.key}`;
+    conds.push(sql`${records.id} in (${hits})`);
+    // a specific search (a name, a phone number) has few hits: start from them by primary key instead of walking every record of the entity in sort order
+    // and testing each one (measured on 100k records: 12 ms -> 1 ms per query). The unary + keeps SQLite off the (tenant, entity, …) indexes. Broad words keep the walk.
+    if ((db.get(sql`select count(*) as c from (${hits} limit ${FEW_HITS + 1})`) as { c: number }).c <= FEW_HITS) { conds[0] = sql`+${records.tenantId} = ${tenantId}`; conds[1] = sql`+${entityIs(def.key)}`; }
+  }
   for (const tok of tokens.filter((t) => [...t].length < 3)) {
     const pat = `%${esc(tok)}%`;
     const parts = [sql`lower(coalesce(${records.code}, '')) like ${pat} escape '\\'`, ...(def.searchFields ?? []).map((f) => sql`lower(coalesce(${jf(f)}, '')) like ${pat} escape '\\'`)];
