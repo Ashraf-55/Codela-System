@@ -102,9 +102,9 @@ tbody tr { transition: background .1s; } tbody tr:hover { background: color-mix(
 details.more-details { border: 1px dashed var(--border); border-radius: calc(var(--radius) + 2px); padding: 10px 14px; } details.more-details > summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
 
 /* Phase 0B: guided tour + quick add */
-.tour { position: fixed; inset-inline-end: 20px; bottom: 20px; z-index: 60; max-width: 340px; background: var(--surface, #fff); color: var(--text, #111); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
-.tour-target { outline: 3px solid var(--accent, #e0a526); outline-offset: 2px; border-radius: 10px; position: relative; z-index: 59; }
-@media (max-width: 520px) { .tour { inset-inline: 12px; max-width: none; } }
+.tour { /* in the page flow, above the content: it explains the screen and never covers any of it (P0-3) */ margin: 0 0 16px; max-width: 560px; background: var(--surface, #fff); color: var(--text, #111); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+.tour-target { outline: 3px solid var(--accent, #e0a526); outline-offset: 2px; border-radius: 10px; } /* highlight only: never changes how the element is placed (the mobile menu drawer must stay fixed) */
+@media (max-width: 520px) { .tour { max-width: none; } }
 
 /* ---- Phase 7 step 5: calendar, content board, campaign cards, client portal (Business) ---- */
 .cal { display: grid; gap: 10px; }

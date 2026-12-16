@@ -99,8 +99,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span data-tour="lang" style={{ display: 'contents' }}><LocaleSwitch /></span><ThemeToggle /><button className="btn sm" onClick={logout}>{t('logout')}</button>
           </div>
           {anns.map((a) => <div key={a.id} className={`alert ${a.level === 'critical' ? 'error' : a.level === 'warning' ? 'warn' : 'info'}`} style={{ margin: '12px 24px 0' }} role="status"><b>{locale === 'ar' ? a.titleAr : a.titleEn}</b>{(locale === 'ar' ? a.bodyAr : a.bodyEn) && <span> — {locale === 'ar' ? a.bodyAr : a.bodyEn}</span>}</div>)}{access && access.access !== 'full' && <div className="alert warn" style={{ margin: '12px 24px 0' }} role="status">{t('readOnlyNote')} <Link href="/app/billing">{t('billing')}</Link></div>}
-          <main className="main-pane" id="main" tabIndex={-1}>{children}</main>
-          <Tour />
+          <main className="main-pane" id="main" tabIndex={-1}><Tour />{children}</main>
         </div>
       </div>
     </AppCtx.Provider>
