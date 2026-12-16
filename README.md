@@ -2,7 +2,7 @@
 
 Ten specialised SaaS products (Medical, Real Estate, E-Commerce, Restaurant, Automotive, Learning, Construction, Booking, Fleet & Delivery, Business) on one multi-tenant platform: each subscriber gets a branded website, a management dashboard, subscriptions, add-ons, global search and reports.
 
-> **Read docs/FINAL_REPORT.md first** — it states exactly what is finished, verified, simulated or missing. Current verification: lint + typecheck clean, 516 vitest tests, production build OK, Playwright 91 passed + 1 flaky / 0 failed, axe-core no violations (`docs/BROWSER_TESTING_REPORT.md`, `docs/ACCESSIBILITY_REPORT.md`, `docs/REMAINING_GAPS.md`). Browser tests: `docs/E2E.md`.
+> **Current status:** [`deliverables/STATUS_REPORT.md`](deliverables/STATUS_REPORT.md). **Documentation index:** [`docs/README.md`](docs/README.md); the plan and the state of the work are in `docs/CODELA_2_0/`. One command checks everything the way CI does: `npm run verify` (lint, types, unit tests, build, then the browser tests on a fresh database). Older status reports are kept in `docs/archive/`.
 
 ## Requirements
 Node.js ≥ 22 (uses `process.loadEnvFile` and native `better-sqlite3`), npm ≥ 10. bash + curl only for `npm run smoke`.
@@ -33,8 +33,8 @@ npm run dev:web                           # terminal 2 → http://localhost:3000
 | Create a super admin | `npm run create-admin` (env `ADMIN_EMAIL`, `ADMIN_PASSWORD`) |
 
 ## Documentation
-FINAL_REPORT · ARCHITECTURE · IMPLEMENTATION_PLAN · DATABASE_SCHEMA · API_DOCUMENTATION · SECURITY · TESTING · SUBSCRIPTION_SYSTEM · TENANT_ARCHITECTURE · DEPLOYMENT · CHANGELOG (all in `docs/`), `.env.example`, work log `docs/TASKS.md`.
+Start at [`docs/README.md`](docs/README.md): it lists every current document (architecture, database, API, security, testing, deployment, products) and where the older reports went. Also `.env.example`.
 
 
 ## Recent additions (2026-11-24)
-Public sites with built-in "who we are / what we do" content, an extended website builder (SEO, hours, team, gallery, theme), custom roles and CSV export, monthly add-on renewals, Super Admin settings / add-ons / announcements / notification templates / customer detail, medical lab-pharmacy-radiology screens, booking refunds. Status and gaps: `docs/REMAINING_GAPS.md`. Browser (Playwright) tests have **not** been run yet: `docs/E2E.md`.
+Public sites with built-in "who we are / what we do" content, an extended website builder (SEO, hours, team, gallery, theme), custom roles and CSV export, monthly add-on renewals, Super Admin settings / add-ons / announcements / notification templates / customer detail, medical lab-pharmacy-radiology screens, booking refunds. Status: [`deliverables/STATUS_REPORT.md`](deliverables/STATUS_REPORT.md). Browser tests: `docs/E2E.md` and `e2e/README.md`.

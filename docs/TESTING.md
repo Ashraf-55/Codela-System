@@ -11,7 +11,7 @@ All numbers below come from actual runs during this build (Node 22, Linux sandbo
 | HTTP smoke through the real proxy | `npm run build && npm run smoke` (bash + curl) | all assertions pass (register, CSRF, tenant site SSR, subdomain routing, public forms, admin analytics, 401/403/404 cases, headers) |
 | Dependency audit | `npm audit --omit=dev` | 0 vulnerabilities (11 moderate dev-tooling advisories remain, see SECURITY.md) |
 
-Method: tests were written first for each unit of behaviour and observed failing for the expected reason before implementation (red → green), then the whole suite re-run for regressions. Where a failure was caused by a wrong test expectation (not a code bug) the test was corrected and that is noted in the changelog of the work log (`docs/TASKS.md`).
+Method: tests were written first for each unit of behaviour and observed failing for the expected reason before implementation (red → green), then the whole suite re-run for regressions. Where a failure was caused by a wrong test expectation (not a code bug) the test was corrected and that is noted in the changelog of the work log (`docs/archive/TASKS.md`).
 
 ## Inventory
 | File | Tests |

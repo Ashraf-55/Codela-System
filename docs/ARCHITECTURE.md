@@ -1,6 +1,6 @@
 # ARCHITECTURE
 
-Status: describes what is **actually implemented** (see FINAL_REPORT.md for the feature-by-feature classification).
+Status: describes what is **actually implemented** (see docs/archive/FINAL_REPORT.md for the feature-by-feature classification).
 
 ## 1. Stack
 | Layer | Technology |

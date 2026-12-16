@@ -4,7 +4,7 @@
 * Ten tested product backends: Medical, Real Estate, E-Commerce, Restaurant, Automotive, Learning, Construction, Booking, Fleet & Delivery, Business.
 * Web: marketing site (ar/en, RTL/LTR, light/dark), onboarding, schema-driven tenant dashboards for all products, billing/site/domain/team/settings/outbox pages, Super Admin UI, server-rendered tenant websites.
 * Quality: 340+ automated tests, ESLint clean, strict TypeScript, production build, HTTP smoke test, dependency audit (0 prod vulnerabilities).
-* Known gaps: see FINAL_REPORT.md.
+* Known gaps: see docs/archive/FINAL_REPORT.md.
 
 ## Unreleased — fixes from the engineering audit (2026-11-10)
 - **Security:** `trust proxy` is no longer `true` (fixes ERR_ERL_PERMISSIVE_TRUST_PROXY). New `apps/api/src/trust-proxy.ts` (default `loopback`, hop counts, CIDRs; rejects `true`/`*`). The Next.js API proxy no longer relays the browser's X-Forwarded-For; it derives one client IP from `WEB_TRUST_PROXY_HOPS` (`apps/web/src/lib/client-ip.ts`).

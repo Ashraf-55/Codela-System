@@ -34,7 +34,7 @@ Create a platform admin for local runs with the existing helper (`createPlatform
 ```
 E2E_ADMIN_EMAIL=admin@codela.local E2E_ADMIN_PASSWORD='…' npm test --prefix e2e
 ```
-**Not run** in the authoring environment (no browser). `docs/BROWSER_TESTING_REPORT.md` says so.
+**Run** on every push by CI (`npm run verify`, `.github/workflows/verify.yml`); the nightly run adds Firefox, WebKit and Lighthouse. How to run it locally: `e2e/README.md`. (The November report that said "not run" is kept in `docs/archive/BROWSER_TESTING_REPORT.md`.)
 
 
 ## Exact commands used for the recorded run (sixth pass)

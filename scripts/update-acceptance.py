@@ -29,7 +29,7 @@ for name, prod in PRODUCTS.items():
     nav = [r for r in mine_rows if r[0] == 'product-sites-responsive.spec.ts']; ok_nav = bool(nav) and all(r[3] == 'passed' for r in nav)
     for kind in ('website', 'management'):
         p = docs / f'ACCEPTANCE_{name}_{kind}.md'; s = p.read_text(encoding='utf-8')
-        status = f"**Browser status: RUN {date}** — the last full Playwright run (Chromium desktop + mobile profile) had {passed} passed / {failed} failed, see `docs/BROWSER_TESTING_REPORT.md`. 'BROWSER' rows below are backed by tests that really passed in that run. Still not tested: real payment gateways, e-mail / SMS / WhatsApp delivery, DNS / SSL, screen readers.\n"
+        status = f"**Browser status: RUN {date}** — the last full Playwright run (Chromium desktop + mobile profile) had {passed} passed / {failed} failed, see `docs/archive/BROWSER_TESTING_REPORT.md`. 'BROWSER' rows below are backed by tests that really passed in that run. Still not tested: real payment gateways, e-mail / SMS / WhatsApp delivery, DNS / SSL, screen readers.\n"
         s = HEADER.sub(status, s)
         if kind == 'website' and ok_nav:
             s = re.sub(r"(\| Navigation links work \| BROWSER \| )❌ not run \| [^\n]*", r"\1✅ BROWSER | `product-sites-responsive.spec.ts` — every menu link of the published site was checked (anchor target exists / page answers) and an anchor was clicked, at desktop, tablet and mobile widths |", s)

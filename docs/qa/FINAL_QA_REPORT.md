@@ -25,4 +25,4 @@ The product-specialisation, portal-completion, exam-timer, recurring-billing and
 
 
 ## Update 2026-11-24
-`npm run check` ✅ (60 files / 510 tests, build ✅). Real-HTTP smoke of 10 published sites ✅. Browser tests ❌ not run (no browser available). Failures fixed this pass: 5 test defects (2-character slugs in `completion.test.ts`; missing `sku` in the pharmacist test). See `docs/BROWSER_TESTING_REPORT.md`, `docs/REMAINING_GAPS.md`.
+`npm run check` ✅ (60 files / 510 tests, build ✅). Real-HTTP smoke of 10 published sites ✅. Browser tests ❌ not run (no browser available). Failures fixed this pass: 5 test defects (2-character slugs in `completion.test.ts`; missing `sku` in the pharmacist test). See `docs/archive/BROWSER_TESTING_REPORT.md`, `docs/archive/REMAINING_GAPS.md`.

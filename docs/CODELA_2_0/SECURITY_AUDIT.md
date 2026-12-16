@@ -1,6 +1,6 @@
 # CODELA 2.0 — المراجعة الأمنية (Security Audit)
 
-- **الوثيقة دي بتكمّل:** `docs/SECURITY_AUDIT.md` و`docs/SECURITY.md`، ومش بتكررهم.
+- **الوثيقة دي بتكمّل:** `docs/archive/SECURITY_AUDIT.md` و`docs/SECURITY.md`، ومش بتكررهم.
 - **كل بند اتفحص بالكود أو بتشغيل فعلي يوم 16 ديسمبر 2026.**
 - **التصنيف:** بنفس مفتاح `CURRENT_STATE_AUDIT.md`.
 

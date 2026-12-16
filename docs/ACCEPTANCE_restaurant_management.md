@@ -4,7 +4,7 @@ Generated from the automated test suite on 2026-11-24 (`npm run check` ✅ — 6
 
 Evidence is attached to each criterion by matching keywords in the test titles: a ✅ row means relevant automated tests exist, not a line-by-line proof of that single criterion — read the listed titles.
 
-**Browser status: RUN 2026-11-26** — the last full Playwright run (Chromium desktop + mobile profile) had 91 passed / 0 failed, see `docs/BROWSER_TESTING_REPORT.md`. 'BROWSER' rows below are backed by tests that really passed in that run. Still not tested: real payment gateways, e-mail / SMS / WhatsApp delivery, DNS / SSL, screen readers.
+**Browser status: RUN 2026-11-26** — the last full Playwright run (Chromium desktop + mobile profile) had 91 passed / 0 failed, see `docs/archive/BROWSER_TESTING_REPORT.md`. 'BROWSER' rows below are backed by tests that really passed in that run. Still not tested: real payment gateways, e-mail / SMS / WhatsApp delivery, DNS / SSL, screen readers.
 
 | # | Criterion | Evidence level | Result | Evidence |
 |---|---|---|---|---|
@@ -50,7 +50,7 @@ Evidence is attached to each criterion by matching keywords in the test titles: 
 - `restaurant` — the ledger is system-written only and isolated between tenants
 
 ## Known gaps
-See `docs/REMAINING_GAPS.md` (browser run, a11y automation, product-specific screens still on generic entity pages).
+See `docs/archive/REMAINING_GAPS.md` (browser run, a11y automation, product-specific screens still on generic entity pages).
 
 ## Browser evidence (Playwright)
 
