@@ -28,7 +28,19 @@ npm run start:web      # Next.js
 Health: `GET /api/v1/health` (process) and `GET /api/v1/ready` (database). Point uptime monitoring at `/api/v1/ready`.
 
 ## 5. Backups (database + uploads)
-`npm run backup` writes a consistent, integrity-checked copy to `data/backups` (keeps `BACKUP_KEEP`=14). Schedule it, e.g. cron `15 2 * * * cd /srv/codela && npm run backup`, then copy `data/backups` AND `UPLOAD_DIR` off the machine (rsync/object storage). **Test a restore**: stop the API, replace `data/codela.db` with a backup, delete `-wal`/`-shm` files, start the API.
+`npm run backup` writes a consistent, integrity-checked copy to `data/backups` (keeps `BACKUP_KEEP`=14). Schedule it, e.g. cron `15 2 * * * cd /srv/codela && npm run backup`, then copy `data/backups` AND `UPLOAD_DIR` off the machine (rsync/object storage), **encrypted** (5.2).
+
+### 5.1 Restore (tested automatically: `apps/api/test/backup.test.ts`)
+1. `npm run restore -- data/backups/codela-YYYYMMDD-HHMMSS.db data/codela-restored.db` checks the backup (SQLite integrity check), writes it to a **new** file and checks that copy. It refuses to write over a file that exists, so the live database is never overwritten by mistake.
+2. Stop the API, point `DATABASE_FILE` at the new file (or move the old file aside and rename the new one), restore `UPLOAD_DIR` from the same date, start the API. Pending migrations run on start.
+3. Sign in and open a few records. The automated test does the same on every run: real data through the API, backup, restore to a new file, then **every table has the same number of rows** and the owner signs in to the same customers.
+Rehearse it on the staging machine once a month and after every upgrade.
+
+### 5.2 Encryption at rest (S6)
+- **The server disk:** the SQLite file is not encrypted by the app (only the sensitive secrets inside it are, with `SECRETS_KEY`). Use an encrypted volume: the provider's encrypted block storage (most providers turn it on per volume), or LUKS on your own machine. This is the hosting setup's job, done once when the server is created.
+- **Backups leaving the server:** encrypt before the copy leaves the machine, with a key that is **not** stored on that server. With [age](https://age-encryption.org): `age -r <public-key> -o codela-….db.age data/backups/codela-….db` (the private key stays offline). Or with OpenSSL: `openssl enc -aes-256-cbc -pbkdf2 -salt -in codela-….db -out codela-….db.enc -pass file:/root/backup.pass` (keep `/root/backup.pass` readable by root only and keep a copy of it outside the server). Do the same for the uploads archive.
+- To restore an encrypted copy: decrypt it to a file first (`age -d -i key.txt …` or `openssl enc -d -aes-256-cbc -pbkdf2 …`), then 5.1.
+- Never commit a backup, a key or `data/` to the repository.
 
 ## 6. Logging & monitoring
 The API logs unhandled errors to stdout (`[api] unhandled error METHOD path message`, no bodies/secrets); collect with journald/pm2 logs. No error-tracking service (Sentry etc.) is integrated; add one if needed.
@@ -40,7 +52,7 @@ Back up → `git pull`/new zip → `npm ci` → `npm run check` → restart API 
 - [ ] Staging run of `npm run check` and a manual walk-through
 - [ ] Paymob sandbox payment end to end (callback URL reachable over HTTPS), then live keys
 - [ ] E-mail/SMS/WhatsApp test messages to your own phone/mailbox
-- [ ] Backup + restore rehearsal
+- [ ] Backup + restore rehearsal (5.1), encrypted volume and encrypted off-server backups (5.2)
 - [ ] `/api/v1/ready` monitored; disk space alert
 - [ ] Super-admin created with a unique strong password
 

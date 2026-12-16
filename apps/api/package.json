@@ -8,6 +8,7 @@
     "start": "tsx src/server.ts",
     "create-admin": "tsx src/create-admin.ts",
     "backup": "tsx src/backup.ts",
+    "restore": "tsx src/backup.ts restore",
     "seed:demo": "tsx src/seed-demo.ts",
     "clean:test-data": "tsx src/clean-test-data.ts",
     "parties:backfill": "tsx src/parties-backfill.ts",
