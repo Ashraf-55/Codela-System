@@ -1,7 +1,7 @@
 # حالة التنفيذ — المرحلة 1 (Codela Core & Infrastructure)
 
 **الفرع:** `phase-12-core`، متفرع من `codela-2-0-discovery`. `main` ما اتلمسش.
-**الموافقة:** P0-1 لحد P0-9، ثم التوقف لموافقة قبل P1.
+**الموافقة:** P0-1 لحد P0-9، ثم التوقف لموافقة قبل P1. المستخدم وافق على P1 («أوافق»)، والنطاق P1-1 لحد P1-9 بس، من غير P2 ولا P3.
 
 | البند | الحالة | الملفات | الاختبار (اتشغّل فعلًا) |
 |---|---|---|---|
@@ -15,5 +15,20 @@
 | P0-8 `npm run verify` + CI | ✅ | scripts/verify.mjs، package.json (verify)، .github/workflows/verify.yml | محليًا: 905/905 + 138 نجح وواحد فشل (تقويم الاستوديو، اتصلح) ثم اتعاد. على GitHub Actions (run 49885824874): **success** — Vitest 905/905، Playwright 139/139، «verify: all green» |
 | P0-9 اختبار المعمارية | ✅ | apps/api/test/architecture.test.ts (جديد)، apps/api/src/reminders.ts، apps/api/src/products/store.ts (appointmentsOn) | 3 قواعد: (1) JSON جدول records بيتقري في store.ts بس (وperf.ts للفهارس) — الاختبار فشل قبل الإصلاح على reminders.ts:29، والقراءة اتنقلت لـ store.ts. (2) منتج ما يستوردش كود منتج تاني؛ الوحدات المشتركة اللي لسه شايلة اسم منتج (automotive-books، loyalty، estate-math، eta) مكتوبة بالاسم في الاختبار لحد P1-8. (3) الويب ما يستوردش كود الـ API. تكرار أسماء وروابط القائمة بيتفحص في المتصفح (navigation.spec). Vitest كله 905/905 |
 
+### P1
+
+| البند | الحالة | الملفات | الاختبار (اتشغّل فعلًا) |
+|---|---|---|---|
+| P1-1 القائمة الأساسية | ✅ (commit 68d6b6f) | apps/web/src/lib/essential-menu.ts (جديد)، AppShell.tsx، design-v2.css، e2e/tests/essential-menu.spec.ts (جديد)، helpers.ts، product-sites-responsive.spec.ts | قبل: فشل (من 29 لـ 57 رابط). بعد: 10/10 لكل منتج × صاحب الشغل وكل دور. 12 رابط بالكتير، والقائمة الكاملة لسه موجودة بنفس العدد أو أكتر وبزرار «كل الأقسام»، والاختيار بيتحفظ. navigation وtour وresponsive وessential-menu على chromium وmobile: 46 نجح |
+| P1-2 CSP صارم | ✅ (bc120cf) | apps/web/src/proxy.ts (شغال افتراضيًا، `CSP_STRICT=0` للرجوع)، lib/print.ts (الطباعة من غير سكربت inline)، e2e csp.spec.ts (جديد)، sweep.spec.ts | قبل إصلاح الطباعة: نافذة الإيصال فضلت مفتوحة. بعده: 2/2. ومع `CSP_STRICT=0` الاختبار بيفشل زي المتوقع. فحص الـ3 متصفحات: في الـverify الكامل |
+| P1-3 MFA لفريق المنصة | ✅ (d391798) | auth.ts، platform-admin.ts، login-gate.ts، app.ts، create-admin.ts، AdminShell.tsx، TwoFactor.tsx، verify.mjs، helpers.ts | session-security.test.ts: قبل 8 فشلوا، بعد 9/9. mfa-idle.spec: 3/3. platform-features وmanual-payment بتسجيل دخول بالكود: 18 نجح |
+| P1-4 مهلة الخمول وإلزام الفريق | ✅ (d391798) | migration 0030 (إضافة بس)، schema.ts، auth.ts (touchSession)، settings/page.tsx («أمان الفريق»)، AppShell.tsx، lib/api.ts، Forms.tsx | ضمن session-security.test.ts وmfa-idle.spec. لقطات p13 اتراجعت بالعين |
+| P1-5 سجل الطلبات | ✅ (d391798) | apps/api/src/request-log.ts (جديد)، app.ts، server.ts، monitoring.ts، parties.ts، store-holds.ts | request-log.test.ts: قبل 3 فشلوا، بعد 3/3، ومفيش كلمة سر ولا إيميل ولا query ولا cookie في السجل |
+| P1-6 تشغيل المهام في الخلفية | ✅ (d391798) | apps/api/src/jobs.ts (جديد)، outbox.ts، addon-lifecycle.ts، realestate.ts، جدول job_runs | jobs.test.ts: قبل «module not found»، بعد 6/6، ومع outbox وaddon وrealestate: 23 نجح |
+| P1-7 الاسترجاع من النسخة الاحتياطية | ✅ (a843e0e) | apps/api/src/backup.ts (restoreDatabase وأمر `npm run restore`)، docs/PRODUCTION.md §5.1 و§5.2 | backup.test.ts: قبل «restoreDatabase is not a function»، بعد 4/4 وعدد الصفوف في كل جدول مطابق. تشغيل حقيقي: records 1140، tenants 84، users 259 في الاتنين |
+| P1-8 الخدمات المشتركة في products/shared | ✅ (1069a48) | products/shared/books.ts، loyalty.ts، estate-math.ts، eta.ts (`git mv` من غير تعديل)، 12 ملف بيستوردهم، architecture.test.ts (القائمة المسموحة اتشالت) | قبل النقل: الاختبار فشل على 10 imports. بعده: نجح. Vitest كله 928/928 |
+| P1-9 فهرس التوثيق والأرشيف | ✅ (a986f96) | docs/README.md (جديد)، docs/archive/ (11 ملف اتنقلوا، ما اتمسحوش)، README.md | docs-index.test.ts: قبل 2 فشلوا، بعد 3/3، ومفيش روابط مكسورة |
+
+
 ## الخطوة الجاية بالظبط
-P0 خلص كله. **متوقف لموافقة المستخدم قبل P1** (التقرير: deliverables/phase-12/P0_REPORT.md). بعد الموافقة: P1-1.
+بنود P1 كلها اتنفذت واتعملها push. فاضل إثبات شروط القبول: `verify --all-browsers --lighthouse` محليًا، وCI الكامل (workflow_dispatch full=true، run 49908856038)، واختبار الحمل، وبعدين تقرير `deliverables/phase-12/P1_REPORT.md` وتحديث `deliverables/STATUS_REPORT.md`. ما تبدأش P2.
