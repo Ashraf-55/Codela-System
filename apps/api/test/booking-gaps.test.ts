@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
-import { notificationOutbox } from '@codela/db';
+import { notificationOutbox, records } from '@codela/db';
+import { FIND_MAX_ROWS } from '../src/products/store';
 import { setup, tenantClient, type TC } from './_helpers';
 
 // Salon gaps (plan 7.6): monthly memberships, segments + campaigns, suppliers / purchase orders / stock per branch, staff who see only their own
@@ -63,6 +64,24 @@ describe('segments and campaigns', () => {
     const out = ctx.db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, s.tenantId)).all().filter((o) => o.template === 'campaign');
     expect(out).toHaveLength(1); expect(out[0].toAddr).toBe('dina@x.test'); expect(JSON.stringify(out[0].payload)).toContain('BACK20');
     expect((await s.patch('campaign', cp.id, { message: 'changed' })).status).toBe(409); // a sent campaign is final
+  });
+});
+
+describe('segments for a salon with a large customer base (P0-5)', () => {
+  it('previews and sends to segments correctly when there are more customers than a hook may load at once', async () => {
+    const s = await salon(); const x = await seed(s);
+    const a = (await s.create('appointment', { customerId: x.cust.id, serviceId: x.facial.id, staffId: x.nora.id, date: MON, startTime: '10:00' })).body.data; await finish(s, a.id);
+    const n = FIND_MAX_ROWS + 50; // customers who never visited (imported from an old system), some of them with a phone
+    ctx.db.transaction(() => { for (let i = 0; i < n; i++) ctx.db.insert(records).values({ tenantId: s.tenantId, entityType: 'customer', code: `IMP-${i}`, data: { name: `Imported ${i}`, ...(i % 2 ? { phone: `0100${String(i).padStart(7, '0')}` } : {}) } }).run(); });
+    const plan = (await s.create('membershipPlan', { name: 'Gold', monthlyPrice: 50000, discountBp: 1000 })).body.data; await s.create('membership', { customerId: x.other.id, planId: plan.id, startDate: dayOffset(0), months: 1, paidAmount: 50000 });
+    const preview = async (data: object) => { const c = await s.create('customerSegment', { name: `S${Math.random()}`, ...data }); expect(c.status, JSON.stringify(c.body)).toBe(201); const seg = c.body.data; const t0 = performance.now(); const r = await s.agent.get(`/api/v1/tenant/booking/segments/${seg.id}/customers`); return { seg, r, ms: performance.now() - t0 }; };
+    const loyal = await preview({ minVisits: 1 }); expect(loyal.r.status, JSON.stringify(loyal.r.body)).toBe(200); expect(loyal.r.body.data).toMatchObject({ count: 1 }); expect(loyal.r.body.data.rows[0].name).toBe('Dina');
+    const away = await preview({ notVisitedForDays: 30 }); expect(away.r.body.data).toMatchObject({ count: n + 1, reachable: n, withPhone: Math.floor(n / 2) }); expect(away.r.body.data.rows).toHaveLength(200); expect(away.ms).toBeLessThan(3000); // Mona opted out
+    expect((await preview({ membership: 'members' })).r.body.data).toMatchObject({ count: 1, rows: [{ name: 'Mona' }] });
+    expect((await preview({ membership: 'non_members' })).r.body.data.count).toBe(n + 1);
+    const cp = (await s.create('campaign', { name: 'Back', segmentId: away.seg.id, channel: 'sms', message: 'Hi' })).body.data;
+    const t0 = performance.now(); const sent = await s.patch('campaign', cp.id, { status: 'sent' }); expect(sent.status, JSON.stringify(sent.body)).toBe(200); expect(performance.now() - t0).toBeLessThan(3000);
+    expect((await s.get('campaign', cp.id)).body.data.data).toMatchObject({ sentCount: Math.floor(n / 2), skippedCount: n + 1 - Math.floor(n / 2) });
   });
 });
 

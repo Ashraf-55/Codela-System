@@ -353,6 +353,24 @@ export function customerVisitStats(db: Db, tenantId: string): { customerId: stri
   return db.all(sql`select json_extract(data, '$.customerId') as customerId, count(*) as visits, coalesce(sum(json_extract(data, '$.price')), 0) as spend, max(json_extract(data, '$.date')) as lastDate
     from records where tenant_id = ${tenantId} and entity_type = 'appointment' and json_extract(data, '$.status') = 'completed' group by 1 limit 20000`) as { customerId: string; visits: number; spend: number; lastDate: string }[];
 }
+/** Salon segment members in one query (P0-5): each customer with completed visits, spend and last visit, filtered in SQL, so a segment works whatever the size of the customer base.
+ *  Bounds are dates already worked out by the caller; `membership` is matched against memberships active on `today`. */
+export function segmentMembers(db: Db, tenantId: string, f: { today: string; lastVisitFrom?: string; lastVisitBefore?: string; minVisits?: number; minSpend?: number; membership?: 'members' | 'non_members' }) {
+  const member = sql`exists (select 1 from records m where m.tenant_id = ${tenantId} and m.entity_type = 'membership' and json_extract(m.data, '$.status') = 'active' and json_extract(m.data, '$.endDate') >= ${f.today} and json_extract(m.data, '$.customerId') = c.id)`;
+  const conds = [
+    f.lastVisitFrom !== undefined ? sql` and v.lastDate >= ${f.lastVisitFrom}` : sql``,
+    f.lastVisitBefore !== undefined ? sql` and (v.lastDate is null or v.lastDate < ${f.lastVisitBefore})` : sql``,
+    f.minVisits ? sql` and coalesce(v.visits, 0) >= ${f.minVisits}` : sql``,
+    f.minSpend ? sql` and coalesce(v.spend, 0) >= ${f.minSpend}` : sql``,
+    f.membership === 'members' ? sql` and ${member}` : f.membership === 'non_members' ? sql` and not ${member}` : sql``,
+  ];
+  const rows = db.all(sql`with v as (select json_extract(data, '$.customerId') as customerId, count(*) as visits, coalesce(sum(json_extract(data, '$.price')), 0) as spend, max(json_extract(data, '$.date')) as lastDate
+      from records where tenant_id = ${tenantId} and entity_type = 'appointment' and json_extract(data, '$.status') = 'completed' group by 1)
+    select c.id, c.code, json_extract(c.data, '$.name') as name, json_extract(c.data, '$.phone') as phone, json_extract(c.data, '$.email') as email, json_extract(c.data, '$.acceptsMarketing') as am,
+      coalesce(v.visits, 0) as visits, coalesce(v.spend, 0) as spend, v.lastDate as lastVisit
+    from records c left join v on v.customerId = c.id where c.tenant_id = ${tenantId} and c.entity_type = 'customer'${sql.join(conds, sql``)}`) as { id: string; code: string | null; name: unknown; phone: string | null; email: string | null; am: number | null; visits: number; spend: number; lastVisit: string | null }[];
+  return rows.map((r) => ({ id: r.id, code: r.code, name: String(r.name), phone: r.phone ?? undefined, email: r.email ?? undefined, acceptsMarketing: r.am === null ? undefined : r.am === 1, visits: r.visits, spend: r.spend, lastVisit: r.lastVisit }));
+}
 /** Stock per product and branch from the stock ledger (in/adjust_up add, everything else takes away); rows without a branch are the main store. */
 export function stockByBranch(db: Db, tenantId: string, productId?: string): { productId: string; branchId: string | null; qty: number }[] {
   return db.all(sql`select json_extract(data, '$.productId') as productId, json_extract(data, '$.branchId') as branchId,
@@ -361,6 +379,21 @@ export function stockByBranch(db: Db, tenantId: string, productId?: string): { p
 }
 export function unpaidInvoices(db: Db, tenantId: string): { count: number; amount: number } {
   return db.get(sql`select count(*) as count, coalesce(sum(json_extract(data, '$.total') - coalesce(json_extract(data, '$.paidAmount'), 0)), 0) as amount from records where tenant_id = ${tenantId} and entity_type = 'invoice' and json_extract(data, '$.status') in ('issued', 'partially_paid')`) as { count: number; amount: number };
+}
+/** Whether a tenant has at least one record of a type: one indexed probe, whatever the history (P0-5). */
+export function hasRecord(db: Db, tenantId: string, entity: string): boolean {
+  if (!SAFE_NAME.test(entity)) throw new Error(`bad entity key ${entity}`);
+  return !!db.get(sql`select 1 from records where tenant_id = ${tenantId} and entity_type = ${entity} limit 1`);
+}
+/** Business: an issued or partly paid invoice other than `exceptId` exists (history that keeps the books from starting half-way). */
+export function openInvoiceExists(db: Db, tenantId: string, exceptId?: string): boolean {
+  return !!db.get(sql`select 1 from records where tenant_id = ${tenantId} and entity_type = 'invoice' and json_extract(data, '$.status') in ('issued', 'partially_paid')${exceptId ? sql` and id <> ${exceptId}` : sql``} limit 1`);
+}
+/** Business opening balances from the simple ledger, summed in SQL: cash = income - expenses, stock at cost (negative stock counts as none). */
+export function simpleLedgerTotals(db: Db, tenantId: string): { cash: number; stock: number } {
+  const cash = (db.get(sql`select coalesce(sum(case when json_extract(data, '$.type') = 'income' then json_extract(data, '$.amount') else -json_extract(data, '$.amount') end), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'ledgerEntry'`) as { n: number }).n;
+  const stock = (db.get(sql`select coalesce(sum(max(0, coalesce(json_extract(data, '$.stock'), 0)) * coalesce(json_extract(data, '$.cost'), 0)), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'product'`) as { n: number }).n;
+  return { cash, stock };
 }
 /** Patients whose last completed visit is before `cutoff` and who have no upcoming active appointment (newest first, at most 50). */
 export function patientsWithoutFollowUp(db: Db, tenantId: string, cutoff: string, today: string) {

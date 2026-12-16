@@ -1,6 +1,6 @@
 import { applyBasisPoints } from '@codela/shared';
-import { enqueue, type Channel } from '../../outbox';
-import { customerVisitStats } from '../store';
+import { enqueueMany, type Channel } from '../../outbox';
+import { segmentMembers } from '../store';
 import { tenantLocalNow, type EntityDef, type HookCtx, type RecordRow } from '../framework';
 import { addMonths } from './estate-math';
 
@@ -59,24 +59,22 @@ export const campaign: EntityDef = { key: 'campaign', module: 'campaigns', label
   afterSave: (ctx, { record, previous }) => {
     if (record.data.status !== 'sent' || previous?.data.status === 'sent') return;
     const seg = ctx.get(String(record.data.segmentId))!; const ch = String(record.data.channel) as Channel; let sent = 0, skipped = 0;
+    const out: { to: string; payload: Record<string, unknown> }[] = [];
     for (const c of segmentCustomers(ctx, seg)) {
       const to = ch === 'email' ? String(c.email ?? '') : String(c.phone ?? '');
       if (!to || c.acceptsMarketing === false) { skipped++; continue; }
-      enqueue(ctx.db, ctx.tenantId, ch, to, 'campaign', { name: c.name, message: record.data.message, coupon: record.data.couponCode ?? '' }); sent++;
+      out.push({ to, payload: { name: c.name, message: record.data.message, coupon: record.data.couponCode ?? '' } }); sent++;
     }
+    enqueueMany(ctx.db, ctx.tenantId, ch, 'campaign', out);
     ctx.patch(record.id, { sentCount: sent, skippedCount: skipped, sentAt: ctx.now.toISOString() });
   } };
 
 export interface SegmentRow { id: string; code: string | null; name: string; phone?: string; email?: string; acceptsMarketing?: boolean; visits: number; spend: number; lastVisit: string | null }
-/** The customers a segment matches today: visits, spend and last visit come from completed bookings (one grouped query). */
+/** The customers a segment matches today: visits, spend and last visit come from completed bookings; the filters run in SQL (P0-5). */
 export function segmentCustomers(ctx: HookCtx, seg: RecordRow): SegmentRow[] {
-  const s = seg.data; const today = tenantLocalNow(ctx).date; const stats = new Map(customerVisitStats(ctx.db, ctx.tenantId).map((x) => [x.customerId, x]));
-  const members = s.membership && s.membership !== 'any' ? new Set(ctx.find('membership', { status: 'active' }).filter((m) => String(m.data.endDate) >= today).map((m) => String(m.data.customerId))) : null;
-  return ctx.find('customer', {}).map((c) => { const st = stats.get(c.id); return { id: c.id, code: c.code, name: String(c.data.name), phone: c.data.phone as string | undefined, email: c.data.email as string | undefined, acceptsMarketing: c.data.acceptsMarketing as boolean | undefined, visits: st?.visits ?? 0, spend: st?.spend ?? 0, lastVisit: st?.lastDate ?? null }; })
-    .filter((c) => (!s.visitedWithinDays || (c.lastVisit !== null && c.lastVisit >= addDays(today, -Number(s.visitedWithinDays))))
-      && (!s.notVisitedForDays || c.lastVisit === null || c.lastVisit < addDays(today, -Number(s.notVisitedForDays)))
-      && (!s.minVisits || c.visits >= Number(s.minVisits)) && (!s.minSpend || c.spend >= Number(s.minSpend))
-      && (!members || (s.membership === 'members' ? members.has(c.id) : !members.has(c.id))))
+  const s = seg.data; const today = tenantLocalNow(ctx).date;
+  return segmentMembers(ctx.db, ctx.tenantId, { today, lastVisitFrom: s.visitedWithinDays ? addDays(today, -Number(s.visitedWithinDays)) : undefined, lastVisitBefore: s.notVisitedForDays ? addDays(today, -Number(s.notVisitedForDays)) : undefined,
+    minVisits: s.minVisits ? Number(s.minVisits) : undefined, minSpend: s.minSpend ? Number(s.minSpend) : undefined, membership: s.membership === 'members' || s.membership === 'non_members' ? s.membership : undefined })
     .sort((a, b) => b.spend - a.spend || a.name.localeCompare(b.name));
 }
 

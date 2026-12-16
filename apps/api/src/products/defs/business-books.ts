@@ -1,4 +1,5 @@
-import type { EntityDef, HookCtx, RecordRow } from '../framework';
+import type { EntityDef, HookCtx } from '../framework';
+import { hasRecord, openInvoiceExists, simpleLedgerTotals, unpaidInvoices } from '../store';
 import { cashCode, openAccount, post } from './automotive-books';
 
 /* Phase 7, step 4 (plan 7.7): the double-entry books for Business. They reuse the chart, journal and reports built for Auto.
@@ -7,7 +8,7 @@ import { cashCode, openAccount, post } from './automotive-books';
 
 /** Books are "started" once the chart exists. A shop that already has history must open its books first (opening balances), otherwise postings are held back so the journal never starts half-way. */
 function started(ctx: HookCtx) { return !!ctx.find('ledgerAccount', { code: '1000' })[0]; }
-function hasHistory(ctx: HookCtx, exceptId?: string) { return ctx.find('ledgerEntry', {}).length > 0 || ['issued', 'partially_paid'].some((st) => ctx.find('invoice', { status: st }).some((i) => i.id !== exceptId)); } // the record being posted right now is not history
+function hasHistory(ctx: HookCtx, exceptId?: string) { return hasRecord(ctx.db, ctx.tenantId, 'ledgerEntry') || openInvoiceExists(ctx.db, ctx.tenantId, exceptId); } // the record being posted right now is not history; EXISTS probes, so it costs the same after years of history (P0-5)
 export function bizPost(ctx: HookCtx, e: Parameters<typeof post>[1]) { if (!started(ctx) && hasHistory(ctx, e.refId)) return; post(ctx, e); }
 
 /** The ledger account of a till/bank the user picked, otherwise the general cash or bank account for the payment method. */
@@ -48,10 +49,8 @@ export const supplierPayment: EntityDef = { key: 'supplierPayment', module: 'sup
 
 /** Opening balances for a shop that already has history in the simple ledger: cash = income - expenses so far, receivables = unpaid issued invoices, inventory = stock at cost; the difference is capital. Returns what was posted. */
 export function openBooks(ctx: HookCtx) {
-  if (ctx.find('journalEntry', {}).length) ctx.fail(409, 'BOOKS_STARTED', 'The books are already open');
-  const ledger = ctx.find('ledgerEntry', {}); const cash = ledger.reduce((a, l) => a + (l.data.type === 'income' ? 1 : -1) * Number(l.data.amount), 0);
-  const open = ctx.find('invoice', {}).filter((i) => ['issued', 'partially_paid'].includes(String(i.data.status))); const receivables = open.reduce((a, i) => a + Number(i.data.total) - Number(i.data.paidAmount ?? 0), 0);
-  const stock = ctx.find('product', {}).reduce((a, p: RecordRow) => a + Math.max(0, Number(p.data.stock ?? 0)) * Number(p.data.cost ?? 0), 0);
+  if (hasRecord(ctx.db, ctx.tenantId, 'journalEntry')) ctx.fail(409, 'BOOKS_STARTED', 'The books are already open');
+  const { cash, stock } = simpleLedgerTotals(ctx.db, ctx.tenantId); const receivables = unpaidInvoices(ctx.db, ctx.tenantId).amount; // sums in SQL, however long the history (P0-5)
   const equity = cash + receivables + stock; // assets = capital
   const lines = [{ code: '1000', debit: Math.max(cash, 0), credit: Math.max(-cash, 0) }, { code: '1100', debit: receivables }, { code: '1200', debit: stock }, { code: '3000', credit: Math.max(equity, 0), debit: Math.max(-equity, 0) }];
   post(ctx, { memo: 'Opening balances (from the simple ledger)', source: 'opening', refId: 'opening', lines });

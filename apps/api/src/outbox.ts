@@ -24,11 +24,20 @@ const ENTITLEMENT: Record<Channel, string | null> = { email: null, sms: 'sms', w
 /** Queue a message (safe inside a transaction). Delivery happens afterwards via dispatchQueued. */
 /** Template -> the preference key that can switch it off (account e-mails such as verify/reset/billing are never switched off). */
 const PREF_OF: Record<string, 'reminders' | 'orders'> = { appointment_reminder: 'reminders', appointment_confirmed: 'reminders', booking_created: 'reminders', order_update: 'orders', status_update: 'orders' };
-export function enqueue(db: Db, tenantId: string, channel: Channel, to: string, template: string, payload: Record<string, unknown>) {
+/** Entitlement and preferences decide a message's first status; worked out once per batch. */
+function statusFor(db: Db, tenantId: string, channel: Channel, template: string): string {
   const ent = ENTITLEMENT[channel]; const entitled = !ent || getEntitlements(db, tenantId).limits[ent] === true;
   const prefs = db.select({ p: tenants.notifyPrefs }).from(tenants).where(eq(tenants.id, tenantId)).get()?.p ?? {};
   const kind = PREF_OF[template]; const optedOut = prefs[channel] === false || (kind !== undefined && prefs[kind] === false);
-  db.insert(notificationOutbox).values({ tenantId, channel, toAddr: to, template, payload, status: optedOut ? 'opted_out' : entitled ? 'queued' : 'not_entitled' }).run();
+  return optedOut ? 'opted_out' : entitled ? 'queued' : 'not_entitled';
+}
+export function enqueue(db: Db, tenantId: string, channel: Channel, to: string, template: string, payload: Record<string, unknown>) {
+  db.insert(notificationOutbox).values({ tenantId, channel, toAddr: to, template, payload, status: statusFor(db, tenantId, channel, template) }).run();
+}
+/** The same as enqueue for many recipients of one template (a campaign): the plan and preferences are read once, not per message (P0-5). */
+export function enqueueMany(db: Db, tenantId: string, channel: Channel, template: string, items: { to: string; payload: Record<string, unknown> }[]) {
+  if (!items.length) return; const status = statusFor(db, tenantId, channel, template);
+  for (let i = 0; i < items.length; i += 500) db.insert(notificationOutbox).values(items.slice(i, i + 500).map((m) => ({ tenantId, channel, toAddr: m.to, template, payload: m.payload, status }))).run();
 }
 /** Account-security mail (verification, password reset): ignores the tenant's notification preferences and plan entitlements - a business must never be able to switch off its own password reset. */
 export function enqueueSystem(db: Db, tenantId: string, to: string, template: string, payload: Record<string, unknown>) {
