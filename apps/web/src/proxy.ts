@@ -2,14 +2,15 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 // Hosts that serve the Codela product itself; every other host is a tenant website (custom domain or <slug>.<ROOT_DOMAIN>).
 const MAIN = (process.env.WEB_HOSTS ?? 'localhost,127.0.0.1').split(',').map((h) => h.trim().toLowerCase());
-// Opt-in strict Content-Security-Policy with a per-request nonce (CSP_STRICT=1). Scripts may only run if they carry the nonce Next.js adds to its own scripts;
-// inline styles stay allowed because the UI uses style attributes. Test every page before enabling it in production.
-const STRICT = process.env.CSP_STRICT === '1';
+// Strict Content-Security-Policy with a per-request nonce, ON by default (P1-2, after every menu page was swept in Chromium,
+// Firefox and WebKit with it on). Scripts may only run if they carry the nonce Next.js adds to its own scripts; inline styles
+// stay allowed because the UI uses style attributes. CSP_STRICT=0 switches it off (an emergency switch, not a setting).
+const STRICT = process.env.CSP_STRICT !== '0';
 const DEV = process.env.NODE_ENV !== 'production';
 
 function strictCsp(nonce: string): string {
   return ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${DEV ? " 'unsafe-eval'" : ''}`, "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "img-src 'self' data: blob: https:", "font-src 'self' data: https://fonts.gstatic.com", "frame-src https://www.google.com/maps/",
-    `connect-src 'self'${DEV ? ' ws: wss:' : ''}`, "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'"].join('; ');
+    `connect-src 'self'${DEV ? ' ws: wss:' : ''}`, "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'"].join('; ');
 }
 
 // Next.js 16 renamed the `middleware` file convention to `proxy` (the old name is deprecated and logs a warning).

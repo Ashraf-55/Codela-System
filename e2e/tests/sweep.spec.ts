@@ -43,6 +43,8 @@ for (const product of PRODUCTS) for (const width of WIDTHS) {
       if (/due to access control checks/.test(e.message) && e.message.includes(origin.replace(/^https?:\/\//, ''))) return;
       errs.push(`${cur} [script] ${e.message.slice(0, 150)}`);
     });
+    // P1-2: anything the Content-Security-Policy blocks is a failure (Chromium and WebKit say "Content Security Policy", Firefox "Content-Security-Policy")
+    page.on('console', (m) => { if (/Content.Security.Policy/i.test(m.text())) errs.push(`${cur} [csp] ${m.text().slice(0, 160)}`); });
     page.on('response', (r) => { const u = r.url(); if (u.includes('/api/') && r.status() >= 400 && r.status() !== 401 && !u.includes('/me/avatar')) errs.push(`${cur} [${r.status()}] ${r.request().method()} ${new URL(u).pathname}`); });
     try {
       await loginUi(page, `demo-${product}@demo.local`, DEMO_PW);
