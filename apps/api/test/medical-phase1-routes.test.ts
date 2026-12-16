@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
-import { setup, tenantClient, type TC } from './_helpers';
+import { localDay, setup, tenantClient, type TC } from './_helpers';
 
 // Phase 1 (plan 7.1): the multi-record screens (/tenant/medical/*).
 let env: ReturnType<typeof setup>;
 beforeEach(() => { env = setup(); });
 const PW = 'Emp-Pass-1234!'; const M = '/api/v1/tenant/medical';
 const clinic = (slug = 'alpha') => tenantClient(env.app, slug, 'medical');
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => localDay();
 async function seed(c: TC) {
   const doc = (await c.create('doctor', { name: 'Dr. Hany', consultationFee: 30000 })).body.data;
   const pat = (await c.create('patient', { name: 'Ahmed Ali', phone: '01112223334', email: 'ahmed@x.test' })).body.data;

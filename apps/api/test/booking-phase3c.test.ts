@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
-import { setup, tenantClient, type TC } from './_helpers';
+import { localDay, setup, tenantClient, type TC } from './_helpers';
 
 // Phase 3, batch 3 (plan 7.6): session packages, coupons, loyalty points, customer history.
 let ctx: ReturnType<typeof setup>;
 beforeEach(() => { ctx = setup(); });
 const salon = (slug = 'alpha') => tenantClient(ctx.app, slug, 'booking');
 const host = (slug = 'alpha') => `${slug}.codela.test`;
-const dayOffset = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const dayOffset = (n: number) => localDay(n);
 const weekdayOf = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
 const nextWeekday = (weekday: number, min = 10) => { let n = min; while (weekdayOf(dayOffset(n)) !== weekday) n++; return dayOffset(n); };
 const MON = nextWeekday(1);

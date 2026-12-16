@@ -12,7 +12,7 @@ import { HttpError, badRequest, forbidden, notFound } from '../errors';
 import { assertWithinLimit, assertWritable } from '../entitlements';
 import { requirePermission } from '../auth';
 import { getProduct } from './registry';
-import type { EntityDef, ProductDef } from './framework';
+import { tenantLocalNow, type EntityDef, type ProductDef } from './framework';
 import { alternativesOf } from './defs/automotive-ext';
 import { openBooks } from './defs/business-books';
 import { accountingSummary } from './shared/books';
@@ -366,7 +366,7 @@ export function productTenantRouter(db: Db) {
   r.get('/learn/arrears', (req, res, next) => {
     try {
       const p = productOf(db, req.auth!.tenantId); const E = (k: string) => p.entities.find((e) => e.key === k); const inv = E('feeInvoice'), st = E('student'), gl = E('guardianLink'), gd = E('guardian'); if (!inv || !st || !gl || !gd) throw notFound('Unknown report');
-      need(req, inv, 'read'); need(req, st, 'read'); const repo = repoFor(db, req.auth!.tenantId); const today = new Date().toISOString().slice(0, 10);
+      need(req, inv, 'read'); need(req, st, 'read'); const repo = repoFor(db, req.auth!.tenantId); const today = tenantLocalNow({ db, tenantId: req.auth!.tenantId, now: new Date() }).date;
       const students = new Map(repo.each(st, {}, 20_000).map((x) => [x.id, x] as const)); const guardians = new Map(repo.each(gd, {}, 20_000).map((x) => [x.id, x] as const)); const links = repo.each(gl, {}, 20_000);
       const rows = repo.each(inv, {}, 20_000).filter((i) => i.data.status !== 'void' && Number(i.data.dueAmount) > 0 && i.data.dueDate && String(i.data.dueDate) < today).sort((a, b) => String(a.data.dueDate).localeCompare(String(b.data.dueDate))).slice(0, 500).map((i) => {
         const kin = links.filter((l) => l.data.studentId === i.data.studentId).sort((a, b) => Number(b.data.primary === true) - Number(a.data.primary === true)).map((l) => guardians.get(String(l.data.guardianId))).filter(Boolean);
@@ -406,7 +406,7 @@ export function productTenantRouter(db: Db) {
   r.get('/auto/inbox', (req, res, next) => {
     try {
       const p = productOf(db, req.auth!.tenantId); const E = (k: string) => p.entities.find((e) => e.key === k); const br = E('bookingRequest'), ap = E('appointment'), ve = E('vehicle'), cu = E('customer'); if (!br || !ap || !ve || !cu) throw notFound('Unknown inbox');
-      need(req, br, 'read'); need(req, ap, 'read'); const repo = repoFor(db, req.auth!.tenantId); const today = new Date().toISOString().slice(0, 10);
+      need(req, br, 'read'); need(req, ap, 'read'); const repo = repoFor(db, req.auth!.tenantId); const today = tenantLocalNow({ db, tenantId: req.auth!.tenantId, now: new Date() }).date;
       const veh = new Map(repo.each(ve, {}, 20_000).map((v) => [v.id, v] as const)); const cus = new Map(repo.each(cu, {}, 20_000).map((c) => [c.id, c] as const));
       const rows = [
         ...repo.each(br, {}, 5_000).filter((b) => b.data.status === 'new').map((b) => ({ type: 'request', id: b.id, code: b.code, kind: b.data.kind, name: b.data.name, phone: b.data.phone, plate: b.data.plate ?? null, date: b.data.preferredDate ?? null, time: b.data.preferredTime ?? null, status: b.data.status })),

@@ -36,3 +36,10 @@ export async function employeeAgent(app: ReturnType<typeof createApp>, owner: TC
 /** P1-3: platform staff must use two-step sign-in. Test staff are created with this secret ({ totpSecret: STAFF_TOTP }) and sign in with staffOtp(). */
 export const STAFF_TOTP = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 export const staffOtp = () => totpAt(STAFF_TOTP, Math.floor(Date.now() / 30_000));
+
+/** The date `n` days from today as a business sees it (tenant timezone, default Africa/Cairo), YYYY-MM-DD.
+ *  The server works in the tenant's local day, so tests must too: a UTC date is a different day between 22:00 and 24:00 UTC. */
+export function localDay(n = 0, tz = 'Africa/Cairo'): string {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { createDb, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
-import { tenantClient, type TC } from './_helpers';
+import { localDay, tenantClient, type TC } from './_helpers';
 
 // Phase 6, batch 2 (plan 7.4): teacher pay and its approval cycle, fee structures / discounts / refunds / arrears / receipts, question bank and
 // exam builder, grade-change log, early warning, and the guardian and teacher portals.
@@ -14,7 +14,7 @@ async function portal(app: ReturnType<typeof build>, slug: string, email: string
   const csrf = r.body.data.csrfToken as string; const u = (p: string) => `/api/v1/public/portal/learning${p}`;
   return { get: (p: string) => agent.get(u(p)).set('Host', host(slug)), post: (p: string, b: object = {}) => agent.post(u(p)).set('Host', host(slug)).set('x-csrf-token', csrf).send(b) };
 }
-const plusDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const plusDays = (n: number) => localDay(n);
 const wk = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
 const nextSat = (min = 10) => { let n = min; while (wk(plusDays(n)) !== 6) n++; return plusDays(n); };
 
@@ -165,7 +165,7 @@ describe('automatic notices and child-data protection', () => {
     const mkG = async (name: string, email: string, student: string, consent: boolean) => { const g = (await c.create('guardian', { name, phone: consent ? '01001234567' : '01101234567', email })).body.data; expect((await c.create('guardianLink', { guardianId: g.id, studentId: student, primary: true, consent })).status).toBe(201); };
     await mkG('Hassan', 'h@x.test', x.ali.id, true); await mkG('Nadia', 'n@x.test', x.sara.id, false);
     const tomorrow = plusDays(1); const k = (await c.create('classSession', klass(x, tomorrow))).body.data; void k;
-    const past = (await c.create('classSession', klass(x, new Date().toISOString().slice(0, 10), { startTime: '16:00' }))).body.data; await c.create('classAttendance', { classSessionId: past.id, studentId: x.ali.id, status: 'absent' });
+    const past = (await c.create('classSession', klass(x, localDay(), { startTime: '16:00' }))).body.data; await c.create('classAttendance', { classSessionId: past.id, studentId: x.ali.id, status: 'absent' });
     await c.create('feeInvoice', { title: 'Fees', studentId: x.ali.id, dueDate: plusDays(-3), lines: [{ description: 'Fees', amount: 9900 }] });
     const n = queueLearningNotices(db); expect(n).toBe(3);
     const rows = db.select().from(notificationOutbox).all(); expect(rows.map((r) => r.toAddr)).toEqual(['h@x.test', 'h@x.test', 'h@x.test']); // Sara's guardian has not consented
