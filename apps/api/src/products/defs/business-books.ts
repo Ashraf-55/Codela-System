@@ -1,6 +1,6 @@
 import type { EntityDef, HookCtx } from '../framework';
 import { hasRecord, openInvoiceExists, simpleLedgerTotals, unpaidInvoices } from '../store';
-import { cashCode, openAccount, post } from './automotive-books';
+import { cashCode, openAccount, post } from '../shared/books';
 
 /* Phase 7, step 4 (plan 7.7): the double-entry books for Business. They reuse the chart, journal and reports built for Auto.
    Tills and bank accounts, supplier payments, and `bizPost()`, which every money movement (invoice, payment, expense, goods received) goes through.

@@ -1,8 +1,8 @@
 import { applyBasisPoints } from '@codela/shared';
 import { latinDigits, type EntityDef, type HookCtx, type ProductDef } from '../framework';
-import { AUTOMOTIVE_BOOK_ENTITIES, cashCode, post } from './automotive-books';
+import { AUTOMOTIVE_BOOK_ENTITIES, cashCode, post } from '../shared/books';
 import { AUTOMOTIVE_EXT2_ENTITIES } from './automotive-ext2';
-import { ETA_ENTITIES } from './eta';
+import { ETA_ENTITIES } from '../shared/eta';
 import { AUTOMOTIVE_EXT_ENTITIES, branchBalance, ledgerRow, partsByCar, reservedAt, stillExpected, unassignedQty, weightedPartCost } from './automotive-ext';
 
 const customer: EntityDef = { key: 'customer', module: 'carCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email'],

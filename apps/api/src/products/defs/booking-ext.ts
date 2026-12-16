@@ -7,8 +7,8 @@ import { enqueue } from '../../outbox';
 import { minutesUntilLocal, tenantLocalNow, type EntityDef, type HookCtx, type RecordRow } from '../framework';
 import { stockByBranch } from '../store';
 import { memberDiscount, membershipOn } from './booking-more';
-import { loyaltyEntryDef, loyaltyRule, pointsEntry, pointsFor, redeemValue } from './loyalty';
-export { loyaltyRule, pointsOf } from './loyalty';
+import { loyaltyEntryDef, loyaltyRule, pointsEntry, pointsFor, redeemValue } from '../shared/loyalty';
+export { loyaltyRule, pointsOf } from '../shared/loyalty';
 
 // Phase 3 (plan 7.6): rooms/resources, booking holds, booking rules + deposit, waitlist, staff commissions, and a database-level
 // lock per staff/room/5-minute cell so two bookings can never share a moment even if an application check is bypassed.

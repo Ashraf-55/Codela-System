@@ -1,5 +1,5 @@
 import { tenantLocalNow, type EntityDef, type HookCtx, type RecordRow } from '../framework';
-import { addMonths, splitAmount } from './estate-math';
+import { addMonths, splitAmount } from '../shared/estate-math';
 
 // Real estate, the rest of plan 7.5: developers, project phases and buildings, a timed hold on a unit, price quotes with a payment plan,
 // the office's expenses (one cash-out ledger with collections), and monthly sales targets. Additive: nothing existing is renamed or removed.

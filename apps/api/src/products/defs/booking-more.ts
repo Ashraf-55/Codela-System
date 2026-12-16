@@ -2,7 +2,7 @@ import { applyBasisPoints } from '@codela/shared';
 import { enqueueMany, type Channel } from '../../outbox';
 import { segmentMembers } from '../store';
 import { tenantLocalNow, type EntityDef, type HookCtx, type RecordRow } from '../framework';
-import { addMonths } from './estate-math';
+import { addMonths } from '../shared/estate-math';
 
 // Salon gaps (plan 7.6): monthly memberships that discount every visit, customer segments and campaigns sent through the outbox,
 // suppliers and purchase orders that bring stock in (per branch), and stock kept per branch.

@@ -22,14 +22,12 @@ describe('architecture', () => {
   });
 
   it('a product never imports another product\'s code; shared rules live in shared modules', () => {
-    // Shared modules that still carry a product's name (F9). P1-8 moves them to products/shared/ and this list goes away.
-    const SHARED = new Set(['automotive-books', 'loyalty', 'estate-math', 'eta']);
+    // Rules used by more than one product live in products/shared/ (imported as '../shared/x'), never in a product's file.
     const OWNER: Record<string, string> = { estate: 'realestate' };
     const dir = join(ROOT, 'apps/api/src/products/defs'); const bad: string[] = [];
     const product = (file: string) => { const p = file.replace(/\.ts$/, '').split('-')[0]; return OWNER[p] ?? p; };
     for (const f of readdirSync(dir).filter((n) => n.endsWith('.ts'))) {
-      const name = f.replace(/\.ts$/, ''); if (SHARED.has(name)) continue;
-      for (const m of readFileSync(join(dir, f), 'utf8').matchAll(/from '\.\/([\w-]+)'/g)) if (!SHARED.has(m[1]) && product(m[1]) !== product(f)) bad.push(`${f} -> ${m[1]}`);
+      for (const m of readFileSync(join(dir, f), 'utf8').matchAll(/from '\.\/([\w-]+)'/g)) if (product(m[1]) !== product(f)) bad.push(`${f} -> ${m[1]}`);
     }
     expect(bad, `cross-product imports:\n${bad.join('\n')}`).toEqual([]);
   });

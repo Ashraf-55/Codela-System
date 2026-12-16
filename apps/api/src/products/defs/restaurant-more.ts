@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { enqueue } from '../../outbox';
 import { latinDigits, type EntityDef, type HookCtx, type RecordRow } from '../framework';
-import { cashCode, post } from './automotive-books';
-import { loyaltyEntryDef, loyaltyRule, pointsEntry, pointsFor } from './loyalty';
+import { cashCode, post } from '../shared/books';
+import { loyaltyEntryDef, loyaltyRule, pointsEntry, pointsFor } from '../shared/loyalty';
 
 /* Phase 11 (plan 7.2 gaps): diners with loyalty points, the waitlist, branch menu prices, supplier returns, and the books (treasury)
    fed by every sale, purchase and stock movement. Additive only: existing records keep working without migration. */

@@ -8,7 +8,7 @@ import { HttpError, forbidden, notFound } from './errors';
 import { productOf } from './products/routes';
 import { makeHookCtx } from './products/store';
 import type { HookCtx, RecordRow } from './products/framework';
-import { buildEtaDocument } from './products/defs/eta';
+import { buildEtaDocument } from './products/shared/eta';
 
 /* Egyptian e-invoicing (ETA) for Auto: build and check the document, then send it with the company's own credentials.
  * - The client secret is typed once by the owner and kept encrypted (AES-256-GCM) with SECRETS_KEY from the server's environment;

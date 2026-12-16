@@ -1,5 +1,5 @@
 import type { RecordRow } from './framework';
-import { accountingSummary } from './defs/automotive-books';
+import { accountingSummary } from './shared/books';
 import type { Cell, Sheet } from '../xlsx';
 
 // Business performance report (plan 7.7, "reports and dashboard"): one period against the period of the same length just

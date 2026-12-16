@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 import { tenants } from '@codela/db';
 import { validateData, type EntityDef, type HookCtx, type ProductDef } from '../framework';
 import { cashOrdersTotalSince } from '../store';
-import { AUTOMOTIVE_BOOK_ENTITIES, post } from './automotive-books';
-import { redeemValue, pointsEntry } from './loyalty';
+import { AUTOMOTIVE_BOOK_ENTITIES, post } from '../shared/books';
+import { redeemValue, pointsEntry } from '../shared/loyalty';
 import { RESTAURANT_MORE_ENTITIES, branchBase, dinerFor, newQrToken, normPhone, postMovement, postSale, settleDiner } from './restaurant-more';
 import { RESTAURANT_EXT_ENTITIES, branchBalance, cancelTickets, createTickets, lowStockAlert, priceMenuLine, weightedCost, wireMoveOrder, type LineExtra, type OPart } from './restaurant-ext';
 

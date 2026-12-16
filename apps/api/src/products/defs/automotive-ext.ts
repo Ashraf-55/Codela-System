@@ -1,6 +1,6 @@
 import { applyBasisPoints } from '@codela/shared';
 import type { EntityDef, HookCtx } from '../framework';
-import { cashCode, post } from './automotive-books';
+import { cashCode, post } from '../shared/books';
 
 /* Phase 5 (plan 7.3), batch 1: parts catalog (barcodes, OEM, wholesale), car models and fitment, point of sale with
    returns and credit sales, weighted-average part cost. Additions only; the workshop, work orders and warranty are untouched. */

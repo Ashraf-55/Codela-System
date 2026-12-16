@@ -1,5 +1,5 @@
 import { applyBasisPoints } from '@codela/shared';
-import { AUTOMOTIVE_BOOK_ENTITIES } from './automotive-books';
+import { AUTOMOTIVE_BOOK_ENTITIES } from '../shared/books';
 import { BUSINESS_BOOK_ENTITIES, bizPost, checkCashAccount, moneyCode } from './business-books';
 import { BUSINESS_PROJECT_ENTITIES, recalcProject, recalcProjectMoney } from './business-projects';
 import { BUSINESS_STUDIO_ENTITIES } from './business-studio';

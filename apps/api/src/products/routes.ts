@@ -15,7 +15,7 @@ import { getProduct } from './registry';
 import type { EntityDef, ProductDef } from './framework';
 import { alternativesOf } from './defs/automotive-ext';
 import { openBooks } from './defs/business-books';
-import { accountingSummary } from './defs/automotive-books';
+import { accountingSummary } from './shared/books';
 import { stockAnalytics } from './defs/automotive-ext2';
 import { createRecord, deleteRecord, makeHookCtx, getRecord, publicCatalog, publicRow, updateRecord } from './store';
 import { repoFor } from './repo';

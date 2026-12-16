@@ -1,5 +1,5 @@
 import type { EntityDef, HookCtx, RecordRow } from '../framework';
-import { post, cashCode } from './automotive-books';
+import { post, cashCode } from '../shared/books';
 import { receivedSoFar } from './automotive-ext';
 
 /* Phase 5 (plan 7.3), batch 3: more than one supplier per part, supplier bills with partial payments, purchase returns,
