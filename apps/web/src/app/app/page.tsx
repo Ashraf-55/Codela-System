@@ -12,7 +12,7 @@ interface Dash { kpis: Record<string, number>; labels: Record<string, { en: stri
 const QUICK: Record<string, { href: string; ar: string; en: string }[]> = {
   booking: [{ href: '/app/calendar', ar: 'التقويم', en: 'Calendar' }, { href: '/app/e/appointment/new', ar: 'حجز جديد', en: 'New booking' }],
   medical: [{ href: '/app/calendar', ar: 'جدول المواعيد', en: 'Schedule' }, { href: '/app/e/appointment/new', ar: 'موعد جديد', en: 'New appointment' }, { href: '/app/e/patient/new', ar: 'مريض جديد', en: 'New patient' }],
-  restaurant: [{ href: '/app/pos', ar: 'نقطة البيع', en: 'Point of sale' }, { href: '/app/board', ar: 'شاشة المطبخ', en: 'Kitchen display' }],
+  restaurant: [{ href: '/app/pos', ar: 'نقطة البيع', en: 'Point of sale' }, { href: '/app/kitchen', ar: 'شاشة المطبخ', en: 'Kitchen display' }],
   construction: [{ href: '/app/crew', ar: 'حضور العمال اليوم', en: "Today's crew" }, { href: '/app/e/siteReport/new', ar: 'تقرير موقع', en: 'Site report' }, { href: '/app/e/quoteRequest', ar: 'الطلبات الواردة', en: 'Incoming requests' }],
   ecommerce: [{ href: '/app/board', ar: 'مسار الطلبات', en: 'Order pipeline' }, { href: '/app/e/order/new', ar: 'طلب جديد', en: 'New order' }, { href: '/app/e/product/new', ar: 'منتج جديد', en: 'New product' }],
 };

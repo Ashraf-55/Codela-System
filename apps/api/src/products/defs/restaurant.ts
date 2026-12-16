@@ -2,6 +2,7 @@ import { applyBasisPoints } from '@codela/shared';
 import { eq } from 'drizzle-orm';
 import { tenants } from '@codela/db';
 import { validateData, type EntityDef, type HookCtx, type ProductDef } from '../framework';
+import { cashOrdersTotalSince } from '../store';
 import { AUTOMOTIVE_BOOK_ENTITIES, post } from './automotive-books';
 import { redeemValue, pointsEntry } from './loyalty';
 import { RESTAURANT_MORE_ENTITIES, branchBase, dinerFor, newQrToken, normPhone, postMovement, postSale, settleDiner } from './restaurant-more';
@@ -262,7 +263,7 @@ const shift: EntityDef = { key: 'shift', module: 'shifts', labelEn: 'Cashier shi
     const out = { ...existing!.data, ...data };
     if (data.status === 'closed') {
       if (data.closingCash === undefined || data.closingCash === null) ctx.fail(400, 'VALIDATION_ERROR', 'closingCash is required to close the shift');
-      const cash = ctx.find('order', { paymentStatus: 'paid', paymentMethod: 'cash' }).filter((o) => String(o.data.paidAt) >= String(existing!.data.openedAt)).reduce((a, o) => a + Number(o.data.total), 0);
+      const cash = cashOrdersTotalSince(ctx.db, ctx.tenantId, String(existing!.data.openedAt));
       const expected = Number(existing!.data.openingCash) + cash;
       return { ...out, closedAt: ctx.now.toISOString(), expectedCash: expected, difference: Number(data.closingCash) - expected };
     }

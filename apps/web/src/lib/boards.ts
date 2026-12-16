@@ -16,7 +16,8 @@ export const BOARDS: Record<string, BoardCfg> = {
   booking: { entity: 'appointment', title: { ar: 'حجوزات اليوم', en: "Today's bookings" }, today: true, timeField: 'startTime',
     refs: [['customerId', 'customer'], ['serviceId', 'service'], ['staffId', 'staff']],
     columns: [{ status: 'pending', next: ['confirmed', 'cancelled', 'no_show'] }, { status: 'confirmed', next: ['completed', 'no_show', 'cancelled'] }, { status: 'completed', next: [] }] },
-  restaurant: { entity: 'order', title: { ar: 'شاشة المطبخ', en: 'Kitchen display' }, refs: [], extra: ['type', 'total'],
+  restaurant: { entity: 'order', title: { ar: 'مسار الطلبات', en: 'Order pipeline' }, // the kitchen display itself is /app/kitchen (tickets per station)
+    refs: [], extra: ['type', 'total'],
     columns: [{ status: 'new', next: ['preparing', 'cancelled'] }, { status: 'preparing', next: ['ready', 'cancelled'] }, { status: 'ready', next: ['served', 'out_for_delivery'] }] },
   ecommerce: { entity: 'order', title: { ar: 'مسار الطلبات', en: 'Order pipeline' }, refs: [['customerId', 'customer']], extra: ['total', 'paymentStatus', 'carrier', 'trackingNumber'],
     payable: { field: 'paymentStatus', from: 'unpaid', to: 'paid', record: { entity: 'payment', amountField: 'total', methodRefField: 'paymentMethodId' } }, shipping: { from: 'processing', to: 'shipped' },

@@ -1,0 +1,36 @@
+import { expect, type Browser, type Page } from '@playwright/test';
+
+/** Shared by the specs (one copy only): a throw-away business per journey, the owner's password, the problem watcher and the UI login. */
+export const PW = 'Str0ng-Pass!1';
+export const PRODUCTS = ['medical', 'realestate', 'ecommerce', 'restaurant', 'automotive', 'learning', 'construction', 'booking', 'fleet', 'business'] as const;
+export const uid = () => `e2e${Math.random().toString(36).slice(2, 9)}`;
+
+/** Registers a new business through the API; its browser context is already signed in as the owner. */
+export async function business(browser: Browser, product: string, opts: { name?: string; publish?: boolean } = {}) {
+  const slug = uid(); const ctx = await browser.newContext(); const api = ctx.request;
+  const r = await api.post('/api/v1/auth/register-business', { data: { businessName: `${opts.name ?? 'E2E'} ${product} ${slug}`, slug, productSlug: product, name: 'Owner', email: `o@${slug}.test`, password: PW } });
+  expect(r.status(), await r.text()).toBe(201); const csrf = (await r.json()).data.csrfToken as string;
+  const call = (m: 'post' | 'put' | 'patch', u: string, data: object = {}) => api[m](`/api/v1${u}`, { data, headers: { 'x-csrf-token': csrf } });
+  if (opts.publish) { const pub = await call('post', '/tenant/site/publish'); expect(pub.status(), await pub.text()).toBe(200); }
+  return { ctx, api, slug, csrf, call, email: `o@${slug}.test` };
+}
+
+/** Collects script errors, failed requests and 5xx answers while a page is used. Browser-cancelled requests and unreachable font hosts are not problems. */
+export function watch(page: Page) {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  page.on('requestfailed', (r) => { const err = r.failure()?.errorText ?? ''; if (err.includes('ERR_ABORTED') || /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(r.url())) return; problems.push(`requestfailed: ${r.url()} ${err}`); });
+  page.on('response', (r) => { if (r.status() >= 500) problems.push(`HTTP ${r.status()}: ${r.url()}`); });
+  return problems;
+}
+
+export async function loginUi(page: Page, email: string, password = PW) {
+  await page.goto('/login'); await page.getByLabel(/email|البريد/i).fill(email); await page.getByLabel(/password|كلمة/i).fill(password);
+  await page.getByRole('button', { name: /login|دخول/i }).click(); await page.waitForURL(/\/app/);
+}
+
+/** Every link of the side menu with its visible name (emoji and icons stripped), all groups opened. */
+export async function menuLinks(page: Page) {
+  await page.locator('aside details:not([open]) > summary').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()));
+  return page.locator('aside a[href^="/app"]').evaluateAll((as) => as.map((a) => ({ href: a.getAttribute('href') ?? '', name: (a.textContent ?? '').replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim() })));
+}

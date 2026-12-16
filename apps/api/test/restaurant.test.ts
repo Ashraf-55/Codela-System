@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { setup, tenantClient, employeeAgent, type TC } from './_helpers';
+import { records } from '@codela/db';
+import { FIND_MAX_ROWS } from '../src/products/store';
 
 let ctx: ReturnType<typeof setup>;
 beforeEach(() => { ctx = setup(); });
@@ -109,6 +111,18 @@ describe('cashier shifts', () => {
     expect(c.status).toBe(200); expect(c.body.data.data.expectedCash).toBe(10000 + 57456); expect(c.body.data.data.difference).toBe(-456); expect(c.body.data.data.closedAt).toBeTruthy();
     expect((await r.patch('shift', sh.id, { closingCash: 1 })).body.error.code).toBe('IMMUTABLE');
     expect((await r.create('shift', { openingCash: 5 })).status).toBe(201);
+  });
+  it('closing a shift counts only this shift\'s cash orders, however many cash orders the restaurant has had before (P0-1)', async () => {
+    const r = await rest(); const x = await seed(r);
+    // months of history: more cash orders than a hook may load at once (FIND_MAX_ROWS), all paid before this shift opened
+    const old = new Date(Date.now() - 30 * 86_400_000).toISOString(); const n = FIND_MAX_ROWS + 50;
+    ctx.db.transaction(() => { for (let i = 0; i < n; i++) ctx.db.insert(records).values({ tenantId: r.tenantId, entityType: 'order', code: `OLD-${i}`, data: { type: 'takeaway', status: 'completed', paymentStatus: 'paid', paymentMethod: 'cash', total: 1000, paidAt: old }, createdAt: old }).run(); });
+    const sh = (await r.create('shift', { openingCash: 5000 })).body.data;
+    const o = (await r.create('order', { type: 'takeaway', lines: [{ itemId: x.fries.id, qty: 1 }] })).body.data; await r.patch('order', o.id, { paymentStatus: 'paid', paymentMethod: 'cash' });
+    const total = (await r.get('order', o.id)).body.data.data.total as number;
+    const t0 = performance.now(); const c = await r.patch('shift', sh.id, { status: 'closed', closingCash: 5000 + total }); const ms = performance.now() - t0;
+    expect(c.status, JSON.stringify(c.body)).toBe(200); expect(c.body.data.data.expectedCash).toBe(5000 + total); expect(c.body.data.data.difference).toBe(0);
+    expect(ms).toBeLessThan(500);
   });
   it('closing requires closingCash', async () => { const r = await rest(); const sh = (await r.create('shift', { openingCash: 0 })).body.data; expect((await r.patch('shift', sh.id, { status: 'closed' })).status).toBe(400); });
 });
