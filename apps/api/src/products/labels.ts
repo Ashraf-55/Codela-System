@@ -4,6 +4,9 @@
 export type Bi = readonly [ar: string, en: string];
 
 export const FIELD_LABELS: Record<string, Bi> = {
+  etaCode: ['الكود الضريبي للصنف (EGS/GS1)', 'Tax item code (EGS/GS1)'], rin: ['رقم التسجيل الضريبي', 'Tax registration number'], activityCode: ['كود النشاط', 'Activity code'], branchCode: ['كود الفرع لدى المصلحة', 'Branch code at the Tax Authority'],
+  governate: ['المحافظة', 'Governorate'], regionCity: ['المدينة / الحي', 'City / district'], street: ['الشارع', 'Street'], buildingNumber: ['رقم المبنى', 'Building number'], defaultItemCode: ['الكود الضريبي الافتراضي للأصناف', 'Default item code'],
+  environment: ['البيئة', 'Environment'], refEntity: ['نوع المستند', 'Document source'], internalId: ['رقم الفاتورة الداخلي', 'Internal number'], docType: ['نوع المستند الضريبي', 'Tax document type'], uuid: ['الرقم الموحد لدى المصلحة', 'Tax Authority UUID'], error: ['سبب الرفض', 'Rejection reason'],
   posX: ['الموضع أفقيًا (%)', 'Position across (%)'], posY: ['الموضع رأسيًا (%)', 'Position down (%)'], shape: ['شكل الطاولة', 'Table shape'], qrToken: ['رمز QR', 'QR code'],
   returnedAmount: ['قيمة المرتجع', 'Returned'], pickupAt: ['موعد الاستلام', 'Pickup time'], carNote: ['وصف السيارة', 'Car'], hold: ['تعليق الطلب', 'Park the order'], cancelReason: ['سبب الإلغاء', 'Cancellation reason'],
   pointsDiscount: ['خصم النقاط', 'Points discount'], voids: ['الأصناف الملغاة', 'Voided items'], visits: ['عدد الزيارات', 'Visits'], spend: ['إجمالي الإنفاق', 'Total spend'], lastOrderAt: ['آخر طلب', 'Last order'],
@@ -180,7 +183,7 @@ export const FIELD_LABELS: Record<string, Bi> = {
   availableFrom: ['متاح من الساعة', 'Available from'], availableTo: ['متاح حتى الساعة', 'Available until'], stationId: ['محطة التحضير', 'Prep station'], minSelect: ['أقل عدد اختيارات', 'Minimum choices'], maxSelect: ['أقصى عدد اختيارات', 'Maximum choices'],
   dueAt: ['موعد التسليم المتوقع', 'Due at'], readyAt: ['وقت الجاهزية', 'Ready at'], countedQty: ['الكمية المعدودة', 'Counted quantity'], expectedQty: ['الكمية بالدفاتر', 'Book quantity'], variance: ['الفرق', 'Variance'], varianceCost: ['قيمة الفرق', 'Variance value'],
   makeId: ['الماركة', 'Make'], modelId: ['الموديل', 'Model'], yearFrom: ['من سنة', 'From year'], yearTo: ['إلى سنة', 'To year'], engine: ['المحرك', 'Engine'], saleId: ['فاتورة البيع', 'Sale'],
-  dueAmount: ['المتبقي على العميل', 'Amount due'], idempotencyKey: ['مفتاح منع التكرار', 'Duplicate guard key'], payments: ['الدفعات', 'Payments'], returnedTotal: ['إجمالي المرتجع', 'Returned total'], soldAt: ['وقت البيع', 'Sold at'], tier: ['شريحة السعر', 'Price tier'],
+  dueAmount: ['المتبقي على العميل', 'Amount due'], idempotencyKey: ['مفتاح منع التكرار', 'Duplicate guard key'], offlineAt: ['وقت البيع بدون إنترنت', 'Sold offline at'], payments: ['الدفعات', 'Payments'], returnedTotal: ['إجمالي المرتجع', 'Returned total'], soldAt: ['وقت البيع', 'Sold at'], tier: ['شريحة السعر', 'Price tier'],
   cashRefund: ['المرتد نقدًا', 'Cash refunded'], creditedAmount: ['خُصم من المتبقي', 'Credited to balance'], lossCost: ['تكلفة التالف', 'Written-off cost'], alternatives: ['قطع بديلة', 'Alternative parts'], oemNumber: ['رقم OEM', 'OEM number'], shelf: ['موقع الرف', 'Shelf'], wholesalePrice: ['سعر الجملة', 'Wholesale price'],
   requestedAt: ['وقت الطلب', 'Requested at'], shippedAt: ['وقت الصرف', 'Shipped at'], purchaseOrderId: ['أمر الشراء', 'Purchase order'],
   classSessionId: ['الحصة', 'Class'], makeupOf: ['تعويض عن حصة', 'Make-up for'], repeatWeeks: ['تكرار أسبوعي (عدد الأسابيع)', 'Repeat weekly (weeks)'], skippedHolidays: ['إجازات تم تخطيها', 'Skipped holidays'], stageId: ['المرحلة', 'Stage'],

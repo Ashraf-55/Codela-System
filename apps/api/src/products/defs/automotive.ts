@@ -2,24 +2,25 @@ import { applyBasisPoints } from '@codela/shared';
 import { latinDigits, type EntityDef, type HookCtx, type ProductDef } from '../framework';
 import { AUTOMOTIVE_BOOK_ENTITIES, cashCode, post } from './automotive-books';
 import { AUTOMOTIVE_EXT2_ENTITIES } from './automotive-ext2';
+import { ETA_ENTITIES } from './eta';
 import { AUTOMOTIVE_EXT_ENTITIES, branchBalance, ledgerRow, partsByCar, reservedAt, stillExpected, unassignedQty, weightedPartCost } from './automotive-ext';
 
 const customer: EntityDef = { key: 'customer', module: 'carCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email'],
-  fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' }, notes: { type: 'text' } } };
+  fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' }, taxId: { type: 'string', max: 30 }, notes: { type: 'text' } } };
 const plateKey = (p: string) => p.replace(/\s+/g, '').toLowerCase();
 const vehicle: EntityDef = { key: 'vehicle', module: 'vehicles', labelEn: 'Vehicle', labelAr: 'مركبة', titleField: 'plate', subtitleField: '$code', autoCode: 'VH-', searchFields: ['plate', 'plateSearch', 'vin', 'make', 'model'], filterable: ['customerId', 'make'],
   fields: { customerId: { type: 'ref', entity: 'customer', required: true }, plate: { type: 'string', required: true, unique: true, max: 20 }, plateSearch: { type: 'string', readonly: true }, make: { type: 'string', required: true }, model: { type: 'string', required: true },
     year: { type: 'int', min: 1950, max: 2100 }, vin: { type: 'string', max: 30 }, color: { type: 'string' }, odometer: { type: 'int', min: 0, default: 0 }, notes: { type: 'text' } },
   beforeSave: (_c, { data }) => { const plate = String(data.plate).trim().replace(/\s+/g, ' ').toUpperCase(); return { ...data, plate, plateSearch: plateKey(plate) }; } };
 const service: EntityDef = { key: 'service', module: 'services', labelEn: 'Service', labelAr: 'خدمة', titleField: 'name', searchFields: ['name'], filterable: ['active'],
-  fields: { name: { type: 'string', required: true, unique: true }, price: { type: 'money', required: true }, durationMin: { type: 'int', min: 5, max: 1440, default: 60 }, description: { type: 'text' }, active: { type: 'bool', default: true } },
+  fields: { name: { type: 'string', required: true, unique: true }, price: { type: 'money', required: true }, durationMin: { type: 'int', min: 5, max: 1440, default: 60 }, description: { type: 'text' }, etaCode: { type: 'string', max: 100 }, active: { type: 'bool', default: true } },
   public: { fields: ['name', 'price', 'durationMin', 'description'], filter: { active: true } } };
 const technician: EntityDef = { key: 'technician', module: 'technicians', labelEn: 'Technician', labelAr: 'فني', titleField: 'name', searchFields: ['name', 'specialty'], filterable: ['active'],
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, specialty: { type: 'string' }, active: { type: 'bool', default: true } } };
 const supplier: EntityDef = { key: 'supplier', module: 'suppliers', labelEn: 'Supplier', labelAr: 'مورد', titleField: 'name', searchFields: ['name', 'phone'],
   fields: { name: { type: 'string', required: true, unique: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' } } };
 const sparePart: EntityDef = { key: 'sparePart', module: 'parts', labelEn: 'Spare part', labelAr: 'قطعة غيار', titleField: 'name', subtitleField: 'sku', searchFields: ['sku', 'name', 'brand', 'compatibility', 'oemNumber'], filterable: ['brand', 'active', 'supplierId', 'category'],
-  fields: { category: { type: 'enum', values: ['part', 'battery', 'oil', 'tire', 'accessory'], default: 'part' }, sku: { type: 'string', required: true, unique: true, max: 60 }, name: { type: 'string', required: true }, brand: { type: 'string' }, compatibility: { type: 'text' }, price: { type: 'money', required: true }, wholesalePrice: { type: 'money' }, cost: { type: 'money' }, oemNumber: { type: 'string', max: 60 }, unit: { type: 'enum', values: ['piece', 'set', 'carton'], default: 'piece' }, shelf: { type: 'string', max: 40 }, imageUrl: { type: 'url' },
+  fields: { category: { type: 'enum', values: ['part', 'battery', 'oil', 'tire', 'accessory'], default: 'part' }, sku: { type: 'string', required: true, unique: true, max: 60 }, name: { type: 'string', required: true }, brand: { type: 'string' }, compatibility: { type: 'text' }, price: { type: 'money', required: true }, wholesalePrice: { type: 'money' }, cost: { type: 'money' }, oemNumber: { type: 'string', max: 60 }, unit: { type: 'enum', values: ['piece', 'set', 'carton'], default: 'piece' }, shelf: { type: 'string', max: 40 }, imageUrl: { type: 'url' }, etaCode: { type: 'string', max: 100 },
     alternatives: { type: 'lines', max: 20, fields: { partId: { type: 'ref', entity: 'sparePart', required: true } } },
     stock: { type: 'int', readonly: true }, reorderLevel: { type: 'int', min: 0 }, supplierId: { type: 'ref', entity: 'supplier' }, active: { type: 'bool', default: true } },
   beforeSave: (_c, { action, data, existing }) => ({ ...data, stock: action === 'create' ? 0 : existing!.data.stock }),
@@ -199,7 +200,7 @@ const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payme
 
 export const automotive: ProductDef = {
   slug: 'automotive',
-  entities: [customer, vehicle, service, technician, supplier, branch, supportedMake, sparePart, partMovement, purchaseOrder, appointment, bookingRequest, workOrder, warranty, invoice, payment, ...AUTOMOTIVE_EXT_ENTITIES, ...AUTOMOTIVE_EXT2_ENTITIES, ...AUTOMOTIVE_BOOK_ENTITIES],
+  entities: [customer, vehicle, service, technician, supplier, branch, supportedMake, sparePart, partMovement, purchaseOrder, appointment, bookingRequest, workOrder, warranty, invoice, payment, ...AUTOMOTIVE_EXT_ENTITIES, ...AUTOMOTIVE_EXT2_ENTITIES, ...AUTOMOTIVE_BOOK_ENTITIES, ...ETA_ENTITIES],
   kpis: [
     { key: 'vehicles', labelEn: 'Vehicles', labelAr: 'المركبات', entity: 'vehicle', agg: 'count' },
     { key: 'openWorkOrders', labelEn: 'Open work orders', labelAr: 'أوامر شغل مفتوحة', entity: 'workOrder', agg: 'count', where: { status: ['open', 'diagnosing', 'awaiting_parts', 'in_progress', 'ready'] } },

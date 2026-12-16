@@ -178,7 +178,7 @@ export const sale: EntityDef = { key: 'sale', module: 'sales', labelEn: 'Sale', 
     lines: { type: 'lines', required: true, max: 100, fields: { partId: { type: 'ref', entity: 'sparePart', required: true }, qty: { type: 'int', min: 1, max: 100000, required: true } } },
     discount: { type: 'money', min: 0, default: 0 }, discountApprovalId: { type: 'ref', entity: 'discountApproval' }, taxBp: { type: 'int', min: 0, max: 10000, default: 0 },
     payments: { type: 'lines', max: 6, fields: { method: { type: 'enum', values: ['cash', 'card', 'transfer', 'wallet'], required: true }, amount: { type: 'money', min: 1, required: true } } },
-    idempotencyKey: { type: 'string', unique: true, max: 80 }, notes: { type: 'string', max: 300 },
+    idempotencyKey: { type: 'string', unique: true, max: 80 }, notes: { type: 'string', max: 300 }, offlineAt: { type: 'datetime' },
     items: { type: 'lines', readonly: true, fields: {} }, subtotal: { type: 'money', readonly: true }, tax: { type: 'money', readonly: true }, total: { type: 'money', readonly: true },
     paidAmount: { type: 'money', readonly: true }, dueAmount: { type: 'money', readonly: true }, returnedTotal: { type: 'money', readonly: true }, status: { type: 'enum', values: ['completed', 'partially_returned', 'returned'], readonly: true }, soldAt: { type: 'datetime', readonly: true } },
   beforeSave: (ctx, { data }) => {
@@ -201,6 +201,7 @@ export const sale: EntityDef = { key: 'sale', module: 'sales', labelEn: 'Sale', 
     const paid = ((data.payments as { amount: number }[] | undefined) ?? []).reduce((a, p) => a + Number(p.amount), 0);
     if (paid > total) ctx.fail(409, 'OVERPAYMENT', `Only ${total} is outstanding`);
     if (paid < total && !data.customerId) ctx.fail(409, 'PAYMENT_SHORT', 'The payment is less than the total; pick a customer to sell on credit');
+    if (data.offlineAt && (Date.parse(String(data.offlineAt)) > ctx.now.getTime() + 300_000 || Date.parse(String(data.offlineAt)) < ctx.now.getTime() - 14 * 86_400_000)) ctx.fail(400, 'VALIDATION_ERROR', 'An offline sale must be synced within 14 days');
     return { ...data, discount, items, subtotal, tax, total, paidAmount: paid, dueAmount: total - paid, returnedTotal: 0, status: 'completed', soldAt: ctx.now.toISOString() };
   },
   afterSave: (ctx, { record }) => {

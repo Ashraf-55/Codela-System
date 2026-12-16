@@ -25,6 +25,7 @@ import { medicalRouter } from './medical';
 import { realestateRouter } from './realestate';
 import { bookingRouter } from './booking-routes';
 import { restaurantRouter } from './restaurant-routes';
+import { etaRouter } from './eta-routes';
 import { parseTrustProxy, type TrustProxySetting } from './trust-proxy';
 import { providersFromEnv } from './providers/notify';
 import { filesRouters } from './uploads';
@@ -323,6 +324,7 @@ export function createApp(opts: AppOptions) {
   fleetDriverRoutes(authed, db, { uploadDir, hashPassword, assertWithinLimit, audit, isUnique });
   buildRoutes(authed, db);
   authed.use(outboxRouter(db, providers));
+  authed.use('/tenant/auto/eta', etaRouter(db));
   authed.use('/tenant', productTenantRouter(db));
   authed.use('/tenant/medical', medicalRouter(db));
   authed.use('/tenant/realestate', realestateRouter(db));

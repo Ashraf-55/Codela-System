@@ -46,6 +46,7 @@ const BY_KEY: Record<string, GroupKey> = {
 const BY_PRODUCT: Record<string, Record<string, GroupKey>> = {
   realestate: { project: 'catalog' },
   learning: { attendance: 'operations' },
+  automotive: { etaProfile: 'finance', etaSubmission: 'finance' },
   restaurant: { waitlistParty: 'operations', branchPrice: 'catalog', purchaseReturn: 'inventory' },
   business: { attendance: 'people' },
 };

@@ -197,6 +197,16 @@ export function productTenantRouter(db: Db) {
       res.json({ data: { id: part.id, sku: part.data.sku, name: part.data.name, brand: part.data.brand, oemNumber: part.data.oemNumber, unit: part.data.unit, price: part.data.price, wholesalePrice: part.data.wholesalePrice ?? null, stock: Number(part.data.stock ?? 0), shelf: part.data.shelf, alternatives: alternativesOf(c, part.data) } });
     } catch (e) { next(e); }
   });
+  /** Offline counter catalog: every active part with its barcodes, so the counter can keep scanning while the connection is down (at most 5,000 parts and 20,000 barcodes). */
+  r.get('/auto/catalog', (req, res, next) => {
+    try {
+      const p = productOf(db, req.auth!.tenantId); const sp = p.entities.find((e) => e.key === 'sparePart'), pb = p.entities.find((e) => e.key === 'partBarcode'); if (!sp || !pb) throw notFound('Unknown lookup');
+      need(req, sp, 'read'); const repo = repoFor(db, req.auth!.tenantId); const codes = new Map<string, string[]>();
+      for (const b of repo.each(pb, {}, 20_000)) { const k = String(b.data.partId); codes.set(k, [...(codes.get(k) ?? []), String(b.data.code)]); }
+      const parts = repo.each(sp, {}, 5_000).filter((x) => x.data.active !== false).map((x) => ({ id: x.id, sku: x.data.sku, name: x.data.name, oemNumber: x.data.oemNumber ?? null, price: x.data.price, wholesalePrice: x.data.wholesalePrice ?? null, stock: Number(x.data.stock ?? 0), shelf: x.data.shelf, codes: codes.get(x.id) ?? [] }));
+      res.json({ data: parts, meta: { at: new Date().toISOString() } });
+    } catch (e) { next(e); }
+  });
   /** Auto books (plan 7.3): trial balance, profit and loss for [from, to], balance sheet and VAT payable, worked out from the journal (at most 20,000 entries are read). */
   r.get('/auto/accounting', (req, res, next) => {
     try {
