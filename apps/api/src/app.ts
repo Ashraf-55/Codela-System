@@ -24,6 +24,7 @@ import { productPublicRouter, productTenantRouter } from './products/routes';
 import { medicalRouter } from './medical';
 import { realestateRouter } from './realestate';
 import { bookingRouter } from './booking-routes';
+import { restaurantRouter } from './restaurant-routes';
 import { parseTrustProxy, type TrustProxySetting } from './trust-proxy';
 import { providersFromEnv } from './providers/notify';
 import { filesRouters } from './uploads';
@@ -326,6 +327,7 @@ export function createApp(opts: AppOptions) {
   authed.use('/tenant/medical', medicalRouter(db));
   authed.use('/tenant/realestate', realestateRouter(db));
   authed.use('/tenant/booking', bookingRouter(db));
+  authed.use('/tenant/restaurant', restaurantRouter(db));
 
   // ---- subscription ----
   const subView = (tenantId: string) => {

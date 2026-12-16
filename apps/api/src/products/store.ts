@@ -383,3 +383,9 @@ export function businessAlertRows(db: Db, tenantId: string, today: string, soon:
   return { late: rows('task', sql`${jf('status')} != 'done' and ${jf('dueDate')} < ${today}`),
     ending: rows('project', sql`${jf('status')} in ('planning', 'active') and ${jf('endDate')} between ${today} and ${soon}`) };
 }
+/** Restaurant: ingredient movements in [from, dayAfterTo) grouped by ingredient, source and type (theoretical vs actual usage). */
+export function ingredientUsage(db: Db, tenantId: string, from: string, dayAfterTo: string, branchId?: string): { ingredientId: string; source: string; type: string; qty: number; cost: number }[] {
+  return db.all(sql`select json_extract(data, '$.ingredientId') as ingredientId, json_extract(data, '$.source') as source, json_extract(data, '$.type') as type, sum(json_extract(data, '$.qty')) as qty, coalesce(sum(json_extract(data, '$.cost')), 0) as cost
+    from records where tenant_id = ${tenantId} and entity_type = 'ingredientMovement' and json_extract(data, '$.at') >= ${from} and json_extract(data, '$.at') < ${dayAfterTo}${branchId ? sql` and json_extract(data, '$.branchId') = ${branchId}` : sql``}
+    group by 1, 2, 3 limit 20000`) as { ingredientId: string; source: string; type: string; qty: number; cost: number }[];
+}

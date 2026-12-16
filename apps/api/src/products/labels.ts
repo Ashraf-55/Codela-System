@@ -4,6 +4,10 @@
 export type Bi = readonly [ar: string, en: string];
 
 export const FIELD_LABELS: Record<string, Bi> = {
+  posX: ['الموضع أفقيًا (%)', 'Position across (%)'], posY: ['الموضع رأسيًا (%)', 'Position down (%)'], shape: ['شكل الطاولة', 'Table shape'], qrToken: ['رمز QR', 'QR code'],
+  returnedAmount: ['قيمة المرتجع', 'Returned'], pickupAt: ['موعد الاستلام', 'Pickup time'], carNote: ['وصف السيارة', 'Car'], hold: ['تعليق الطلب', 'Park the order'], cancelReason: ['سبب الإلغاء', 'Cancellation reason'],
+  pointsDiscount: ['خصم النقاط', 'Points discount'], voids: ['الأصناف الملغاة', 'Voided items'], visits: ['عدد الزيارات', 'Visits'], spend: ['إجمالي الإنفاق', 'Total spend'], lastOrderAt: ['آخر طلب', 'Last order'],
+  quotedMin: ['الانتظار المتوقع (دقيقة)', 'Quoted wait (min)'], seatedAt: ['وقت الجلوس', 'Seated at'],
   acceptsMarketing: ['يقبل العروض والرسائل', 'Accepts offers'], memberDiscount: ['خصم العضوية', 'Membership discount'], membershipId: ['العضوية', 'Membership'], monthlyPrice: ['السعر الشهري', 'Monthly price'],
   discountBp: ['الخصم (نقطة أساس: 1000 = 10%)', 'Discount (basis points: 1000 = 10%)'], visitedWithinDays: ['زار خلال (يوم)', 'Visited within (days)'], notVisitedForDays: ['لم يزر منذ (يوم)', 'Not visited for (days)'], minVisits: ['أقل عدد زيارات', 'Minimum visits'],
   minSpend: ['أقل إنفاق', 'Minimum spend'], membership: ['العضوية', 'Membership'], segmentId: ['الشريحة', 'Segment'], sentCount: ['أُرسلت إلى', 'Sent to'], skippedCount: ['لم تُرسل إلى', 'Skipped'], sentAt: ['تاريخ الإرسال', 'Sent at'], expectedOn: ['موعد التوريد المتوقع', 'Expected on'],
@@ -250,6 +254,8 @@ export const FIELD_LABELS: Record<string, Bi> = {
 
 // Per-entity overrides for keys that mean different things in different places (plan 4.1 last bullet / 3.2: title vs address).
 export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
+  order: { mergedIntoId: ['دُمج في الطلب', 'Merged into'] },
+  restaurantTable: { mergedIntoId: ['مضمومة إلى الطاولة', 'Joined to table'] },
   membership: { planId: ['الخطة', 'Plan'], months: ['المدة (شهور)', 'Duration (months)'] },
   unitHold: { hours: ['مدة الحجز (ساعة)', 'Hold for (hours)'] },
   area: { branchId: ['فرع التسليم', 'Delivery branch'] },
@@ -268,6 +274,7 @@ export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
 };
 
 export const ENUM_LABELS: Record<string, Bi> = {
+  qr: ['من QR الطاولة', 'Table QR'], drive_thru: ['درايف ثرو', 'Drive-thru'], pickup: ['استلام بموعد', 'Pickup'], long: ['مستطيلة', 'Long'], round: ['دائرية', 'Round'], square: ['مربعة', 'Square'], left: ['غادر', 'Left'],
   any: ['الكل', 'Any'], members: ['الأعضاء فقط', 'Members only'], non_members: ['غير الأعضاء فقط', 'Non-members only'], sms: ['رسالة نصية', 'SMS'],
   office_rent: ['إيجار المكتب', 'Office rent'], commission: ['عمولة', 'Commission'], legal: ['قانونية', 'Legal'],
   materials: ['مواد وخامات', 'Materials'], subcontractor: ['مقاول باطن', 'Subcontractor'], services: ['خدمات', 'Services'], owned: ['ملك الشركة', 'Owned'], on_site: ['في الموقع', 'On site'], quoted: ['أُرسل له عرض سعر', 'Quoted'],

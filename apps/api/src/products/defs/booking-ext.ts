@@ -7,6 +7,8 @@ import { enqueue } from '../../outbox';
 import { minutesUntilLocal, tenantLocalNow, type EntityDef, type HookCtx, type RecordRow } from '../framework';
 import { stockByBranch } from '../store';
 import { memberDiscount, membershipOn } from './booking-more';
+import { loyaltyEntryDef, loyaltyRule, pointsEntry, pointsFor, redeemValue } from './loyalty';
+export { loyaltyRule, pointsOf } from './loyalty';
 
 // Phase 3 (plan 7.6): rooms/resources, booking holds, booking rules + deposit, waitlist, staff commissions, and a database-level
 // lock per staff/room/5-minute cell so two bookings can never share a moment even if an application check is bypassed.
@@ -138,29 +140,7 @@ export const coupon: EntityDef = { key: 'coupon', module: 'coupons', labelEn: 'C
   beforeSave: (_ctx, { action, data, existing }) => ({ ...data, code: String(data.code).toUpperCase(), usedCount: action === 'create' ? 0 : existing!.data.usedCount }) };
 
 /** Earn rule: `earnPoints` points for every `earnPer` spent; one point is worth `pointValue` when redeemed. */
-export const loyaltyRule: EntityDef = { key: 'loyaltyRule', module: 'loyalty', labelEn: 'Loyalty rule', labelAr: 'قاعدة الولاء', titleField: 'name',
-  fields: { name: { type: 'string', required: true }, earnPer: { type: 'money', min: 1, required: true }, earnPoints: { type: 'int', min: 1, max: 1000, default: 1 }, pointValue: { type: 'money', min: 0, default: 0 }, active: { type: 'bool', default: true } } };
-
-const PTS_PLUS = ['earn', 'refund', 'adjust_up'];
-/** The points ledger: never edited or deleted. Earning, redeeming and refunds happen by themselves with visits; staff can only adjust by hand, with a reason. */
-export const loyaltyEntry: EntityDef = { key: 'loyaltyEntry', module: 'loyaltyLedger', labelEn: 'Loyalty entry', labelAr: 'حركة نقاط', titleField: '$code', subtitleField: 'type', autoCode: 'LP-', noUpdate: true, noDelete: true, filterable: ['customerId', 'type', 'appointmentId'],
-  fields: { customerId: { type: 'ref', entity: 'customer', required: true }, type: { type: 'enum', values: ['earn', 'redeem', 'refund', 'adjust_up', 'adjust_down'], required: true }, points: { type: 'int', min: 1, required: true },
-    balanceAfter: { type: 'int', readonly: true }, reason: { type: 'string' }, appointmentId: { type: 'ref', entity: 'appointment', readonly: true } },
-  beforeSave: (ctx, { data }) => {
-    if (!['adjust_up', 'adjust_down'].includes(String(data.type))) ctx.fail(400, 'VALIDATION_ERROR', 'Points are earned and redeemed automatically with visits; only manual adjustments can be added');
-    if (!String(data.reason ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'A reason is required for a manual points adjustment');
-    const bal = pointsOf(ctx, String(data.customerId)); const delta = data.type === 'adjust_up' ? Number(data.points) : -Number(data.points);
-    if (bal + delta < 0) ctx.fail(409, 'INSUFFICIENT_POINTS', `Only ${bal} points available`);
-    return { ...data, balanceAfter: bal + delta };
-  },
-  afterSave: (ctx, { record }) => { ctx.patch(String(record.data.customerId), { points: Number(record.data.balanceAfter) }); } };
-
-export const pointsOf = (ctx: HookCtx, customerId: string) => Number(ctx.get(customerId)?.data.points ?? 0);
-function pointsEntry(ctx: HookCtx, customerId: string, type: 'earn' | 'redeem' | 'refund', points: number, appointmentId: string, reason: string) {
-  if (points <= 0) return; const bal = pointsOf(ctx, customerId) + (PTS_PLUS.includes(type) ? points : -points);
-  ctx.create('loyaltyEntry', { customerId, type, points, balanceAfter: bal, reason, appointmentId }); ctx.patch(customerId, { points: bal });
-}
-const activeLoyalty = (ctx: HookCtx) => ctx.find('loyaltyRule', { active: true }).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+export const loyaltyEntry = loyaltyEntryDef('appointmentId', 'appointment');
 
 export interface Benefits { discount: number; cover: number; couponAmount: number; pointsValue: number; memberAmount: number; membershipId?: string; couponId?: string; packageId?: string }
 /** What a customer's package, membership, coupon and redeemed points take off a visit worth `gross`. Order: package session, membership, then coupon, then points. Never goes below zero, and each benefit is checked before anything is used. */
@@ -186,22 +166,20 @@ export function planBenefits(ctx: HookCtx, d: { customerId: string; date?: strin
     couponAmount = Math.min(left, q.kind === 'percent' ? applyBasisPoints(left, Number(q.bp ?? 0)) : Number(q.amount ?? 0)); left -= couponAmount; couponId = c!.id;
   }
   if (d.redeemPoints) {
-    const rule = activeLoyalty(ctx); if (!rule || !Number(rule.data.pointValue)) ctx.fail(409, 'LOYALTY_OFF', 'Points cannot be redeemed right now');
-    if (d.redeemPoints > pointsOf(ctx, d.customerId)) ctx.fail(409, 'INSUFFICIENT_POINTS', `Only ${pointsOf(ctx, d.customerId)} points available`);
-    pointsValue = d.redeemPoints * Number(rule!.data.pointValue); if (pointsValue > left) ctx.fail(409, 'REDEEM_TOO_HIGH', 'The points are worth more than what is left to pay');
+    pointsValue = redeemValue(ctx, d.customerId, d.redeemPoints, left);
   }
   return { discount: cover + memberAmount + couponAmount + pointsValue, cover, couponAmount, pointsValue, memberAmount, membershipId: memberAmount ? mem!.id : undefined, couponId, packageId: d.customerPackageId };
 }
 /** A new visit that used a coupon or points: count the coupon use and take the points. */
 export function useBenefits(ctx: HookCtx, a: RecordRow) {
   const c = a.data.couponCode ? ctx.find('coupon', { code: String(a.data.couponCode) })[0] : undefined; if (c) ctx.patch(c.id, { usedCount: Number(c.data.usedCount ?? 0) + 1 });
-  pointsEntry(ctx, String(a.data.customerId), 'redeem', Number(a.data.redeemPoints ?? 0), a.id, 'Redeemed on a booking');
+  pointsEntry(ctx, String(a.data.customerId), 'redeem', Number(a.data.redeemPoints ?? 0), { appointmentId: a.id }, 'Redeemed on a booking');
 }
 /** The visit was cancelled or missed: the coupon use and the redeemed points go back, once. A package session is only used at completion, so nothing to return. */
 export function releaseBenefits(ctx: HookCtx, a: RecordRow) {
   if (a.data.benefitsReleased) return; const c = a.data.couponCode ? ctx.find('coupon', { code: String(a.data.couponCode) })[0] : undefined;
   if (c && Number(c.data.usedCount ?? 0) > 0) ctx.patch(c.id, { usedCount: Number(c.data.usedCount) - 1 });
-  pointsEntry(ctx, String(a.data.customerId), 'refund', Number(a.data.redeemPoints ?? 0), a.id, 'Booking cancelled'); ctx.patch(a.id, { benefitsReleased: true });
+  pointsEntry(ctx, String(a.data.customerId), 'refund', Number(a.data.redeemPoints ?? 0), { appointmentId: a.id }, 'Booking cancelled'); ctx.patch(a.id, { benefitsReleased: true });
 }
 /** Completion: use up one package session (once) and give the loyalty points the customer earned on what they actually pay. */
 export function settleVisit(ctx: HookCtx, a: RecordRow) {
@@ -209,8 +187,8 @@ export function settleVisit(ctx: HookCtx, a: RecordRow) {
     const cp = ctx.get(String(a.data.customerPackageId)); if (cp) { const left = Math.max(0, Number(cp.data.remaining ?? 0) - 1); ctx.patch(cp.id, { remaining: left, status: left === 0 ? 'used_up' : cp.data.status }); }
     ctx.patch(a.id, { packageConsumed: true });
   }
-  const rule = activeLoyalty(ctx); if (!rule || ctx.find('loyaltyEntry', { appointmentId: a.id, type: 'earn' }).length) return;
-  pointsEntry(ctx, String(a.data.customerId), 'earn', Math.floor(Number(a.data.price ?? 0) / Number(rule.data.earnPer)) * Number(rule.data.earnPoints ?? 1), a.id, 'Earned on a completed visit');
+  if (ctx.find('loyaltyEntry', { appointmentId: a.id, type: 'earn' }).length) return;
+  pointsEntry(ctx, String(a.data.customerId), 'earn', pointsFor(ctx, Number(a.data.price ?? 0)), { appointmentId: a.id }, 'Earned on a completed visit');
 }
 
 export const BOOKING_EXT_ENTITIES: EntityDef[] = [room, bookingRule, bookingHold, waitlistEntry, commissionRule, staffCommission, product, stockMovement, servicePackage, customerPackage, coupon, loyaltyRule, loyaltyEntry];

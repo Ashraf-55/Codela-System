@@ -54,7 +54,8 @@ const SAMPLES: Record<string, [string, object][]> = {
     ['menuItem', { name: 'نص فرخة مشوية', categoryId: '@menuCategory#0', price: 18000, description: 'متبلة بخلطة البيت', prepTimeMin: 20, available: true }],
     ['menuItem', { name: 'عصير مانجو فريش', categoryId: '@menuCategory#1', price: 4500, available: true }], ['menuItem', { name: 'ليمون نعناع', categoryId: '@menuCategory#1', price: 3500, available: true }],
     ['branch', { name: 'فرع المعادي', address: 'شارع 9، المعادي', phone: '0225556666', hours: 'يوميًا 12 ظ – 2 ص' }],
-    ['restaurantTable', { number: 'T1', seats: 4 }], ['restaurantTable', { number: 'T2', seats: 2 }], ['restaurantTable', { number: 'T3', seats: 6 }],
+    ['restaurantTable', { number: 'T1', seats: 4, zone: 'الصالة', posX: 8, posY: 12, shape: 'square' }], ['restaurantTable', { number: 'T2', seats: 2, zone: 'الصالة', posX: 30, posY: 12, shape: 'round' }], ['restaurantTable', { number: 'T3', seats: 6, zone: 'الصالة', posX: 52, posY: 12, shape: 'long' }],
+    ['restaurantTable', { number: 'T4', seats: 4, zone: 'الصالة', posX: 8, posY: 52, shape: 'square' }], ['restaurantTable', { number: 'T5', seats: 4, zone: 'الصالة', posX: 30, posY: 52, shape: 'square' }], ['restaurantTable', { number: 'G1', seats: 4, zone: 'الحديقة', posX: 78, posY: 20, shape: 'round' }], ['restaurantTable', { number: 'G2', seats: 8, zone: 'الحديقة', posX: 76, posY: 60, shape: 'long' }],
     ['promotion', { title: 'خصم 20% على الطلبات الأونلاين', description: 'كل يوم خميس', validUntil: '@d+30', active: true }],
     ['reservation', { name: 'عمر خالد', phone: '01077788899', date: '@d+1', time: '20:00', partySize: 4 }]],
   automotive: [['service', { name: 'تغيير زيت وفلتر', price: 60000, durationMin: 30, description: 'زيت أصلي وفحص 20 نقطة', active: true }], ['service', { name: 'صيانة فرامل', price: 90000, durationMin: 60, active: true }], ['service', { name: 'ضبط زوايا', price: 40000, durationMin: 45, active: true }],
@@ -206,6 +207,42 @@ async function main() {
       if (tooth) await agent.post(`/api/v1/tenant/files?purpose=medical&entityType=toothRecord&entityId=${tooth}`).set('x-csrf-token', csrf).set('content-type', 'application/octet-stream').set('x-file-name', 'xray-36.png').send(scenePng('xray', 320, 240));
       const inv = (await agent.post('/api/v1/tenant/p/invoice').set('x-csrf-token', csrf).send({ patientId: made.patient[0], lines: [{ desc: 'كشف باطنة', qty: 1, unitPrice: 30000 }, { desc: 'تحليل صورة دم كاملة', qty: 1, unitPrice: 15000 }] })).body.data?.id as string | undefined;
       if (inv) await agent.patch(`/api/v1/tenant/p/invoice/${inv}`).set('x-csrf-token', csrf).send({ status: 'issued' }); // an issued invoice to take payment on
+    }
+    if (p === 'restaurant' && made.menuItem?.length > 3 && made.restaurantTable?.length > 6) { // a second branch with its prices, stock with recipes, a full purchase cycle with a return, loyalty, a held QR order, a merged bill, the waitlist and the till
+      const mk = async (entity: string, body: object) => { const x = await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body); if (x.status !== 201) console.error(`[seed:demo] restaurant.${entity} failed: ${x.status} ${x.body?.error?.message}`); return x.body.data?.id as string | undefined; };
+      const set = async (entity: string, id: string | undefined, body: object) => { if (!id) return; const x = await agent.patch(`/api/v1/tenant/p/${entity}/${id}`).set('x-csrf-token', csrf).send(body); if (x.status !== 200) console.error(`[seed:demo] restaurant.${entity} update failed: ${x.status} ${x.body?.error?.message}`); };
+      const call = async (path: string, body: object) => { const x = await agent.post(`/api/v1/tenant/restaurant${path}`).set('x-csrf-token', csrf).send(body); if (x.status >= 300) console.error(`[seed:demo] restaurant${path} failed: ${x.status} ${x.body?.error?.message}`); return x.body.data; };
+      const [grill, chicken, mango] = made.menuItem; const [t1, t2, t3, t4, , g1] = made.restaurantTable; const maadi = made.branch[0];
+      const nasr = await mk('branch', { name: 'فرع مدينة نصر', address: 'شارع عباس العقاد، مدينة نصر', phone: '0222223333', hours: 'يوميًا 1 ظ – 1 ص' });
+      await mk('branchPrice', { branchId: nasr, itemId: grill, price: 34000 }); await mk('branchPrice', { branchId: nasr, itemId: mango, available: false });
+      const kofta = await mk('ingredient', { name: 'لحم مفروم', unit: 'g', reorderLevel: 2000, unitCost: 45 }); const rice = await mk('ingredient', { name: 'أرز', unit: 'g', reorderLevel: 3000, unitCost: 4 }); const chick = await mk('ingredient', { name: 'فراخ', unit: 'pcs', reorderLevel: 6, unitCost: 9000 });
+      await mk('recipe', { itemId: grill, lines: [{ ingredientId: kofta, qty: 350 }, { ingredientId: rice, qty: 200 }] }); await mk('recipe', { itemId: chicken, lines: [{ ingredientId: chick, qty: 1 }, { ingredientId: rice, qty: 150 }] });
+      const sup = await mk('supplier', { name: 'جزارة الأمانة', phone: '01011223344' });
+      const pu = await mk('purchase', { supplierId: sup, branchId: maadi, reference: 'فاتورة 5521', lines: [{ ingredientId: kofta, qty: 12000, unitCost: 45 }, { ingredientId: rice, qty: 20000, unitCost: 4 }, { ingredientId: chick, qty: 30, unitCost: 9000 }] });
+      await set('purchase', pu, { status: 'ordered' }); await set('purchase', pu, { status: 'received' });
+      await mk('purchaseReturn', { purchaseId: pu, reason: 'فراخ غير مطابقة للمواصفات', lines: [{ ingredientId: chick, qty: 2 }] });
+      await mk('supplierPayment', { purchaseId: pu, amount: 500000, method: 'cash' });
+      await mk('purchase', { supplierId: sup, branchId: maadi, reference: 'طلب الأسبوع القادم', lines: [{ ingredientId: kofta, qty: 8000, unitCost: 46 }] });
+      const acc = (await agent.get('/api/v1/tenant/p/ledgerAccount?pageSize=100')).body.data as { id: string; data: { code: string } }[]; const ac = (c: string) => acc.find((x) => x.data.code === c)?.id; // the chart opened with the first purchase
+      if (ac('1000') && ac('1010') && ac('3000')) await mk('journalEntry', { memo: 'رأس المال الافتتاحي', lines: [{ accountId: ac('1000'), debit: 2000000, credit: 0 }, { accountId: ac('1010'), debit: 5000000, credit: 0 }, { accountId: ac('3000'), debit: 0, credit: 7000000 }] });
+      await mk('loyaltyRule', { name: 'نقطة لكل 10 جنيه', earnPer: 1000, earnPoints: 1, pointValue: 50 });
+      await mk('shift', { openingCash: 100000 }); // an open till for the cashier
+      const paid = async (body: object, method = 'cash') => { const id = await mk('order', { branchId: maadi, ...body }); await set('order', id, { status: 'preparing' }); await set('order', id, { paymentStatus: 'paid', paymentMethod: method }); return id; };
+      const o1 = await paid({ type: 'takeaway', customerName: 'منى سمير', customerPhone: '01066655544', lines: [{ itemId: grill, qty: 2 }, { itemId: mango, qty: 2 }] });
+      await set('order', o1, { status: 'ready' }); await set('order', o1, { status: 'completed' });
+      await paid({ type: 'drive_thru', carNote: 'كيا بيضاء', lines: [{ itemId: chicken, qty: 1 }] }, 'card');
+      await mk('order', { type: 'pickup', branchId: maadi, customerName: 'منى سمير', customerPhone: '01066655544', pickupAt: '21:30', lines: [{ itemId: chicken, qty: 2 }] });
+      const a = await mk('order', { type: 'dine_in', branchId: maadi, tableId: t1, lines: [{ itemId: grill, qty: 3 }, { itemId: mango, qty: 3 }] }); await set('order', a, { status: 'preparing' });
+      if (a) await call(`/orders/${a}/void`, { index: 1, qty: 1, reason: 'العميل غيّر رأيه' });
+      const b = await mk('order', { type: 'dine_in', branchId: maadi, tableId: t2, lines: [{ itemId: chicken, qty: 1 }] }); if (a && b) await call('/orders/merge', { fromId: b, intoId: a });
+      await mk('order', { type: 'dine_in', branchId: maadi, tableId: t4, channel: 'qr', hold: true, customerName: 'ضيف الطاولة', notes: 'QR — T4', lines: [{ itemId: chicken, qty: 2 }, { itemId: mango, qty: 2 }] });
+      await mk('order', { type: 'takeaway', branchId: nasr, lines: [{ itemId: grill, qty: 1 }] }); // the Nasr City price
+      await mk('ingredientMovement', { ingredientId: rice, type: 'waste', qty: 400, reason: 'أرز محروق', branchId: maadi });
+      await mk('stockCount', { ingredientId: kofta, branchId: maadi, countedQty: 9500, note: 'جرد آخر الأسبوع' });
+      await call('/tables/merge', { intoId: t3, tableIds: [g1] });
+      await mk('waitlistParty', { name: 'عائلة الشريف', phone: '01099988877', partySize: 5, quotedMin: 20 }); const w2 = await mk('waitlistParty', { name: 'أحمد يوسف', phone: '01055544433', partySize: 2, quotedMin: 10 }); await set('waitlistParty', w2, { status: 'notified' });
+      await mk('expense', { category: 'utilities', amount: 85000, method: 'cash', note: 'فاتورة الكهرباء' }); await mk('expense', { category: 'rent', amount: 1500000, method: 'bank', note: 'إيجار الشهر' });
+      rows.push('restaurant: floor plan, QR codes, two branches, purchases with a return, loyalty, a merged bill, the waitlist and the treasury');
     }
     if (p === 'booking' && made.staff?.length > 1 && made.customer?.length) { // a second branch with its own stock, a membership, a segment with a draft campaign, a received purchase, a staff login, a paid deposit rule and a completed visit
       const mk = async (entity: string, body: object) => { const x = await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body); if (x.status !== 201) console.error(`[seed:demo] booking.${entity} failed: ${x.status} ${x.body?.error?.message}`); return x.body.data?.id as string | undefined; };

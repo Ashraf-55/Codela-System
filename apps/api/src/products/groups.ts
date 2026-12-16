@@ -46,6 +46,7 @@ const BY_KEY: Record<string, GroupKey> = {
 const BY_PRODUCT: Record<string, Record<string, GroupKey>> = {
   realestate: { project: 'catalog' },
   learning: { attendance: 'operations' },
+  restaurant: { waitlistParty: 'operations', branchPrice: 'catalog', purchaseReturn: 'inventory' },
   business: { attendance: 'people' },
 };
 /** Business has its own sections (plan 7.7): sales, projects & services, production & marketing, finance, purchasing & stock, HR, settings. Dashboard and reports are fixed links; empty sections stay hidden until their entities exist. */
