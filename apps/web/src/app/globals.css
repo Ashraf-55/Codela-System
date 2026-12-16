@@ -74,3 +74,10 @@ footer.site-footer { background: var(--ink); color: #b9c9d8; padding: 36px 0; } 
 .tsite .stack { position: relative; }
 
 .est-pin span { display: block; width: 22px; height: 22px; background: var(--color-primary, #0f766e); border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+/* route planning (fleet /app/routes): depot and numbered stop pins, forecast bars (one measure = series slot 1), hover tooltip */
+:root { --or-series: #257de0; --or-series-soft: color-mix(in srgb, #257de0 22%, transparent); }
+[data-theme="dark"] { --or-series: #338ced; --or-series-soft: color-mix(in srgb, #338ced 26%, transparent); }
+.or-depot span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 999px; background: #fff; border: 3px solid #191919; font-size: 17px; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.or-stop span { display: grid; place-items: center; min-width: 34px; height: 22px; padding: 0 4px; border-radius: 999px; color: #fff; font: 700 11px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); direction: ltr; }
+.or-hatch { background: repeating-linear-gradient(45deg, var(--or-series) 0 1.5px, var(--or-series-soft) 1.5px 4px); display: inline-block; }
+.or-tip { position: absolute; top: 0; width: 140px; padding: 6px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: .8rem; pointer-events: none; }

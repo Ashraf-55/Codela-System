@@ -5,7 +5,7 @@ import { ApiError, api, toApiError } from '@/lib/api';
 import { enumLabel, fmtMoney } from '@/lib/i18n';
 import { useI18n } from '@/components/Providers';
 
-interface Ship { id: string; code: string; status: string; onRoute?: boolean; recipientName: string; recipientPhone: string; recipientAddress: string; recipientCity: string; description: string; notes: string; codAmount: number; attempts: number; failureReason: string; deliveredAt: string | null; hasProof: boolean; collectedAmount: number | null }
+interface Ship { id: string; code: string; status: string; onRoute?: boolean; recipientName: string; recipientPhone: string; recipientAddress: string; recipientCity: string; description: string; notes: string; codAmount: number; attempts: number; failureReason: string; deliveredAt: string | null; hasProof: boolean; collectedAmount: number | null; routeSeq?: number | null; windowFrom?: string | null; windowTo?: string | null }
 interface Me { id: string; name: string; active: number; delivered: number; cashPending: number; statusLabels?: Record<string, readonly [string, string]> }
 interface Auth { permissions: string[]; tenant: { currency: string } }
 
@@ -85,9 +85,10 @@ export default function DriverPortal() {
       {rows && rows.length === 0 && <div className="card"><p className="muted">{tab === 'active' ? t('لا توجد شحنات مسندة لك الآن.', 'No shipments assigned to you right now.') : t('لا يوجد سجل بعد.', 'No history yet.')}</p></div>}
       {rows?.map((s) => (
         <article key={s.id} className="card stack" aria-label={s.code}>
-          <div className="row between"><b className="mono">{s.code}</b><span className="badge info">{enumLabel(s.status, locale, { valueLabels: me?.statusLabels })}</span></div>
+          <div className="row between"><span className="row" style={{ gap: 8 }}>{tab === 'active' && s.routeSeq ? <span className="badge" style={{ background: 'var(--color-primary)', color: '#fff', borderColor: 'transparent' }} title={t('ترتيبها في مسارك', 'Order in your route')}>#{s.routeSeq}</span> : null}<b className="mono">{s.code}</b></span><span className="badge info">{enumLabel(s.status, locale, { valueLabels: me?.statusLabels })}</span></div>
           <div><b>{s.recipientName}</b><br /><a className="ltr" href={`tel:${s.recipientPhone}`}>{s.recipientPhone}</a></div>
           <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.recipientAddress}, ${s.recipientCity}`)}`} target="_blank" rel="noopener noreferrer">{s.recipientAddress}، {s.recipientCity}</a>
+          {(s.windowFrom || s.windowTo) && <span className="small">⏱ {t('موعد التسليم', 'Delivery window')}: <bdi dir="ltr" className="mono">{s.windowFrom ?? '—'} – {s.windowTo ?? '—'}</bdi></span>}
           {s.description && <span className="small muted">{s.description}</span>}{s.notes && <span className="small">{s.notes}</span>}
           {s.codAmount > 0 && <div className="alert warn">{t('حصّل نقدًا', 'Collect cash')}: <b className="mono">{money(s.codAmount)}</b></div>}
           {s.attempts > 0 && <span className="small muted">{t('محاولات فاشلة', 'Failed attempts')}: {s.attempts}{s.failureReason ? ` — ${s.failureReason}` : ''}</span>}

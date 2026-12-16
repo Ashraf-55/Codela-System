@@ -13,6 +13,7 @@ import { absPath, send } from './uploads';
 import { productOf } from './products/routes';
 import { createRecord, getRecord, listRecords, makeHookCtx, updateRecord } from './products/store';
 import { suggest } from './products/defs/fleet-dispatch';
+import { applyRoute, branchesOverview, forecastDemand, planBranch } from './products/defs/fleet-or';
 
 /**
  * Driver portal API (fleet). A driver is a normal login whose role has ONLY the `driver.use` permission, so no generic dashboard/API module is reachable;
@@ -38,7 +39,7 @@ export function fleetDriverRoutes(r: Router, db: Db, d: FleetDriverDeps) {
   }
   const own = (x: ReturnType<typeof driverOf>, id: string) => { const s = getRecord(db, x.a.tenantId, id); if (!s || s.entityType !== 'shipment' || s.data.driverId !== x.drv.id) throw notFound('Shipment not found'); return s; };
   const view = (s: { id: string; code?: string | null; data: Record<string, unknown>; createdAt: string }) => ({ id: s.id, code: s.code, status: s.data.status, recipientName: s.data.recipientName, recipientPhone: s.data.recipientPhone, recipientAddress: s.data.recipientAddress, recipientCity: s.data.recipientCity,
-    description: s.data.description ?? '', notes: s.data.notes ?? '', codAmount: Number(s.data.codAmount ?? 0), attempts: Number(s.data.attempts ?? 0), failureReason: s.data.failureReason ?? '', deliveredAt: s.data.deliveredAt ?? null, onRoute: !!s.data.nextLineId, proofName: s.data.proofName ?? '', hasProof: !!s.data.proofFileId, collectedAmount: s.data.collectedAmount ?? null, createdAt: s.createdAt });
+    description: s.data.description ?? '', notes: s.data.notes ?? '', codAmount: Number(s.data.codAmount ?? 0), attempts: Number(s.data.attempts ?? 0), failureReason: s.data.failureReason ?? '', deliveredAt: s.data.deliveredAt ?? null, onRoute: !!s.data.nextLineId, proofName: s.data.proofName ?? '', hasProof: !!s.data.proofFileId, collectedAmount: s.data.collectedAmount ?? null, routeSeq: s.data.routeSeq ?? null, windowFrom: s.data.windowFrom ?? null, windowTo: s.data.windowTo ?? null, createdAt: s.createdAt });
 
   r.get('/tenant/driver/me', requirePermission('driver.use'), (req, res, next) => {
     try { const x = driverOf(req); const all = listRecords(db, x.a.tenantId, x.def('shipment'), { forced: { driverId: x.drv.id }, page: 1, pageSize: 500, params: {} }).rows;
@@ -48,6 +49,7 @@ export function fleetDriverRoutes(r: Router, db: Db, d: FleetDriverDeps) {
     try {
       const x = driverOf(req); const scope = req.query.scope === 'history' ? 'history' : 'active';
       const rows = listRecords(db, x.a.tenantId, x.def('shipment'), { forced: { driverId: x.drv.id }, page: 1, pageSize: 500, sort: 'createdAt', dir: 'desc', params: {} }).rows.filter((s) => (scope === 'history') === TERMINAL.includes(String(s.data.status)));
+      if (scope === 'active') rows.sort((p, q) => Number(p.data.routeSeq ?? 1e9) - Number(q.data.routeSeq ?? 1e9)); // in the order of the planned route
       res.json({ data: rows.slice(0, 100).map(view) });
     } catch (e) { next(e); }
   });
@@ -60,7 +62,7 @@ export function fleetDriverRoutes(r: Router, db: Db, d: FleetDriverDeps) {
         const cod = Number(s.data.codAmount ?? 0); if ((b.collected ?? 0) !== cod) throw new HttpError(409, 'COD_MISMATCH', cod > 0 ? `Collect exactly the COD amount (${cod}); report any difference to the dispatcher instead of delivering` : 'This shipment has no cash to collect');
       }
       const sdef = x.def('shipment'); const upd = updateRecord(x.ctx, sdef, s.id, { status: b.status, ...(b.status === 'failed_attempt' ? { failureReason: b.reason } : {}) });
-      if (b.lat !== undefined && b.lng !== undefined) makeHookCtx(x.ctx, db).patch(s.id, { lastLocation: `${b.lat.toFixed(5)},${b.lng.toFixed(5)}`, lastLocationAt: new Date().toISOString() });
+      if (b.lat !== undefined && b.lng !== undefined) { const h = makeHookCtx(x.ctx, db), at = new Date().toISOString(); h.patch(s.id, { lastLocation: `${b.lat.toFixed(5)},${b.lng.toFixed(5)}`, lastLocationAt: at }); h.patch(x.drv.id, { lastLat: b.lat.toFixed(5), lastLng: b.lng.toFixed(5), lastSeenAt: at }); } // the driver's position also feeds dispatch by distance
       if (b.status === 'delivered') makeHookCtx(x.ctx, db).patch(s.id, { proofName: b.recipientName, proofNote: b.note || undefined, collectedAmount: b.collected ?? 0 });
       res.json({ data: view(getRecord(db, x.a.tenantId, upd.id)!) });
     } catch (e) { next(e); }
@@ -129,6 +131,26 @@ export function fleetDriverRoutes(r: Router, db: Db, d: FleetDriverDeps) {
       d.audit('fleet.dispatch.applied', a.tenantId, a.userId, 'assignment', String(done.length));
       res.json({ data: { assigned: done.length, failed } });
     } catch (e) { next(e); }
+  });
+  // route planning (fleet-or.ts): today's routes for one branch, applying a route, and the demand forecast
+  const orCtx = (req: Request) => { const a = req.auth!; const p = fleetOnly(a.tenantId); return { a, p, c: makeHookCtx({ db, tenantId: a.tenantId, userId: a.userId, product: p }, db) }; };
+  r.get('/tenant/fleet/or/branches', requirePermission('dispatch.create'), (req, res, next) => {
+    try { res.json({ data: branchesOverview(orCtx(req).c) }); } catch (e) { next(e); }
+  });
+  r.get('/tenant/fleet/or/plan', requirePermission('dispatch.create'), (req, res, next) => {
+    try { const { c } = orCtx(req); const branchId = z.string().min(1).max(64).parse(req.query.branchId); res.json({ data: planBranch(c, branchId) }); } catch (e) { next(e); }
+  });
+  const routeBody = z.object({ branchId: z.string().min(1).max(64), driverId: z.string().min(1).max(64), shipmentIds: z.array(z.string().min(1).max(64)).min(1).max(200) });
+  r.post('/tenant/fleet/or/apply', requirePermission('dispatch.create'), (req, res, next) => {
+    try {
+      const { a, p } = orCtx(req); assertWritable(db, a.tenantId); const b = routeBody.parse(req.body); assertWithinLimit(db, a.tenantId, 'maxRecords');
+      const out = db.transaction((tx) => applyRoute(makeHookCtx({ db: tx as unknown as Db, tenantId: a.tenantId, userId: a.userId, product: p }, tx as unknown as Db), b.branchId, b.driverId, b.shipmentIds));
+      if (out.route) d.audit('fleet.route.applied', a.tenantId, a.userId, 'deliveryRoute', out.route.id);
+      res.status(out.route ? 201 : 409).json({ data: out });
+    } catch (e) { next(e); }
+  });
+  r.get('/tenant/fleet/or/forecast', requirePermission('shipments.read'), (req, res, next) => {
+    try { const { c } = orCtx(req); const q = z.object({ days: z.coerce.number().int().min(1).max(28).default(7), branchId: z.string().min(1).max(64).optional() }).parse(req.query); res.json({ data: forecastDemand(c, q.days, q.branchId) }); } catch (e) { next(e); }
   });
   r.post('/tenant/fleet/driver-accounts', requirePermission('employees.manage'), async (req, res, next) => {
     try {

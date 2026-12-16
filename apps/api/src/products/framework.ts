@@ -76,6 +76,16 @@ export const tenantArabic = (ctx: Pick<HookCtx, 'db' | 'tenantId'>) => ctx.db.se
 
 const ARABIC = '٠١٢٣٤٥٦٧٨٩', PERSIAN = '۰۱۲۳۴۵۶۷۸۹';
 export const latinDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(ARABIC.indexOf(d))).replace(/[۰-۹]/g, (d) => String(PERSIAN.indexOf(d)));
+/** Optional map point in decimal degrees ("30.0444"): both or neither, inside the valid range (realestate listings, fleet places). */
+export function checkCoords(ctx: Pick<HookCtx, 'fail'>, data: Record<string, unknown>): { lat: string; lng: string } | null {
+  const lat = latinDigits(String(data.lat ?? '')).trim(), lng = latinDigits(String(data.lng ?? '')).trim();
+  if (!lat && !lng) return null;
+  const ok = (v: string, max: number) => /^-?\d{1,3}(\.\d{1,8})?$/.test(v) && Math.abs(Number(v)) <= max;
+  if (!lat || !lng) ctx.fail(400, 'VALIDATION_ERROR', 'Enter both latitude and longitude, or neither');
+  if (!ok(lat, 90)) ctx.fail(400, 'VALIDATION_ERROR', 'Latitude must be between -90 and 90');
+  if (!ok(lng, 180)) ctx.fail(400, 'VALIDATION_ERROR', 'Longitude must be between -180 and 180');
+  return { lat, lng };
+}
 
 function validDate(v: string) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); if (!m) return false;

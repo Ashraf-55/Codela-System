@@ -4,6 +4,8 @@ import request from 'supertest';
 import { createDb, seedPlatform } from '@codela/db';
 import { createApp } from './app';
 import { databaseFile, loadEnv } from './env';
+import { productOf } from './products/routes';
+import { makeHookCtx } from './products/store';
 
 // LOCAL DEMO DATA ONLY.   npm run seed:demo
 // Never runs with NODE_ENV=production (plan rule 9). Creates one demo business per product (demo-<product>) with a few Arabic records.
@@ -94,13 +96,13 @@ const SAMPLES: Record<string, [string, object][]> = {
     ['customer', { name: 'سارة يحيى', phone: '01044455566' }],
     ['appointment', { customerId: '@customer#0', serviceId: '@service#0', staffId: '@staff#0', date: '@d+1', startTime: '13:00' }]],
   fleet: [['alertRecipient', { name: 'مدير العمليات', channel: 'email', address: 'ops@demo.local', onIncident: true, onEscalation: true, onSettlement: true }], ['alertRecipient', { name: 'هاتف غرفة العمليات', channel: 'whatsapp', address: '01000000000', onIncident: true, onEscalation: true, onSettlement: false }],
-    ['branch', { name: 'مركز فرز القاهرة', kind: 'hub', address: 'الطريق الدائري، العبور', dailyCapacity: 5000, active: true }], ['branch', { name: 'مركز فرز قنا', kind: 'hub', address: 'الطريق الصحراوي الغربي، قنا', dailyCapacity: 1500, active: true }],
-    ['branch', { name: 'فرع العبور', hubId: '@branch#0', address: 'المنطقة الصناعية، العبور', phone: '0244445555', active: true }], ['branch', { name: 'فرع أسوان', hubId: '@branch#1', address: 'كورنيش النيل، أسوان', phone: '0972223333', active: true }],
+    ['branch', { name: 'مركز فرز القاهرة', kind: 'hub', address: 'الطريق الدائري، العبور', dailyCapacity: 5000, active: true, lat: '30.1950', lng: '31.4400' }], ['branch', { name: 'مركز فرز قنا', kind: 'hub', address: 'الطريق الصحراوي الغربي، قنا', dailyCapacity: 1500, active: true, lat: '26.1551', lng: '32.7160' }],
+    ['branch', { name: 'فرع العبور', hubId: '@branch#0', address: 'المنطقة الصناعية، العبور', phone: '0244445555', active: true, lat: '30.2286', lng: '31.4778' }], ['branch', { name: 'فرع أسوان', hubId: '@branch#1', address: 'كورنيش النيل، أسوان', phone: '0972223333', active: true, lat: '24.0910', lng: '32.8990' }],
     ['transportLine', { fromHubId: '@branch#0', toHubId: '@branch#1', departureTime: '21:00', durationHours: 9, capacityKg: 800, costPerTrip: 350000, active: true }], ['transportLine', { fromHubId: '@branch#1', toHubId: '@branch#0', departureTime: '22:00', durationHours: 9, capacityKg: 800, costPerTrip: 350000, active: true }],
-    ['area', { name: 'القاهرة', governorate: 'القاهرة', branchId: '@branch#2', estimatedDays: 1, active: true }], ['area', { name: 'الإسكندرية', governorate: 'الإسكندرية', estimatedDays: 2, active: true }],
+    ['area', { name: 'القاهرة', governorate: 'القاهرة', branchId: '@branch#2', estimatedDays: 1, active: true, lat: '30.0444', lng: '31.2357' }], ['area', { name: 'الإسكندرية', governorate: 'الإسكندرية', estimatedDays: 2, active: true, lat: '31.2001', lng: '29.9187' }],
     ['shippingFeeRule', { name: 'عادي', serviceType: 'standard', baseFee: 4500, perKgFee: 500, includedKg: 2, active: true }], ['shippingFeeRule', { name: 'سريع', serviceType: 'express', baseFee: 7500, perKgFee: 800, includedKg: 2, active: true }],
     ['customer', { name: 'متجر لمسة', phone: '01088899900' }], ['fleetVehicle', { plate: 'س ص ع 555', type: 'van', capacityKg: 800, costPerKm: 450 }], ['fleetVehicle', { plate: 'م ن ل 21', type: 'bike', capacityKg: 15, costPerKm: 120 }],
-    ['area', { name: 'أسوان', governorate: 'أسوان', branchId: '@branch#3', estimatedDays: 4, active: true }],
+    ['area', { name: 'أسوان', governorate: 'أسوان', branchId: '@branch#3', estimatedDays: 4, active: true, lat: '24.0889', lng: '32.8998' }],
     // drivers with their zones, usual vehicle and shift (smart dispatch scores them)
     ['driver', { name: 'حسن المندوب', phone: '01099988877', branchId: '@branch#2', vehicleId: '@fleetVehicle#0', shiftStart: '08:00', shiftEnd: '20:00', zones: [{ areaId: '@area#0' }] }],
     ['driver', { name: 'سامي الموتوسيكل', phone: '01099911122', branchId: '@branch#2', vehicleId: '@fleetVehicle#1', shiftStart: '10:00', shiftEnd: '22:00', zones: [{ areaId: '@area#0' }, { areaId: '@area#1' }] }],
@@ -116,6 +118,11 @@ const SAMPLES: Record<string, [string, object][]> = {
     ['assignment', { shipmentId: '@shipment#4', driverId: '@driver#1' }], ['assignment', { shipmentId: '@shipment#5', driverId: '@driver#1' }], ['assignment', { shipmentId: '@shipment#6', driverId: '@driver#0', vehicleId: '@fleetVehicle#0' }],
     ...[4, 5, 6].flatMap((i) => ['picked_up', 'out_for_delivery', 'delivered'].map((status) => [`shipment@${i}`, { status }] as [string, Record<string, unknown>])),
     ['cashHandover', { driverId: '@driver#1', countedAmount: 180000, receiptNo: '101' }], ['fleetExpense', { vehicleId: '@fleetVehicle#1', driverId: '@driver#1', type: 'fuel', amount: 15000, date: '@d+0', note: 'بنزين الموتوسيكل' }],
+    // route planning: today's parcels waiting at فرع العبور, each with its drop point on the map (two with a delivery window)
+    ...([['ريهام نبيل', '01110000001', '14 شارع مكرم عبيد، مدينة نصر', '30.0566', '31.3301', 1800], ['شادي فؤاد', '01110000002', '6 ميدان الكوربة، مصر الجديدة', '30.0911', '31.3225', 2500, '12:00', '15:00'],
+      ['لبنى صبري', '01110000003', 'الحي الأول، التجمع الخامس', '30.0074', '31.4913', 3200], ['مروان حمدي', '01110000004', 'الحي الثالث، الشروق', '30.1210', '31.6070', 1200], ['أسماء رضا', '01110000005', 'الحي الأول، العبور', '30.2120', '31.4630', 900],
+      ['زياد مجدي', '01110000006', 'B6، مدينتي', '30.0960', '31.6380', 4100, '10:00', '13:00'], ['هبة الله سمير', '01110000007', 'المرحلة الثانية، الرحاب', '30.0580', '31.4920', 2200], ['عمرو صلاح', '01110000008', 'شارع النزهة، النزهة', '30.1080', '31.3510', 1500]] as [string, string, string, string, string, number, string?, string?][])
+      .map(([recipientName, recipientPhone, recipientAddress, lat, lng, weightGrams, windowFrom, windowTo]) => ['shipment', { senderId: '@customer#0', branchId: '@branch#2', recipientName, recipientPhone, recipientAddress, areaId: '@area#0', serviceType: 'standard', weightGrams, lat, lng, ...(windowFrom ? { windowFrom, windowTo } : {}) }] as [string, Record<string, unknown>]),
     ['shippingRequest', { name: 'متجر بيتي أونلاين', phone: '01155566677', pickupAddress: 'قنا، شارع الجمهورية', dropAddress: 'القاهرة، مدينة نصر، 12 شارع مكرم عبيد', weightGrams: 2000, serviceType: 'express', description: 'ملابس' }]],
 };
 // a sample value '@entity#n' is the id of the n-th sample row of that entity made above it; '@d+n' is the date n days from today;
@@ -403,6 +410,17 @@ async function main() {
         const ms = await cashier.post('/api/v1/tenant/p/merchantSettlement').set('x-csrf-token', c).send({ customerId: made.customer[0], note: 'تسوية الأسبوع' }); if (ms.status !== 201) console.error(`[seed:demo] settlement failed: ${ms.status}`);
       }
       rows.push('fleet: staff logins fleet-acc@demo.local (accountant), cashier@demo.local (prepares settlements), dispatch@demo.local, hub@demo.local, cs@demo.local');
+      // eight weeks of delivered parcels (quieter Fridays, a steady rise) so the demand forecast has a history, and this month's completed routes for the cost per kilometre
+      const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+      const fx = makeHookCtx({ db, tenantId: r.body.data.tenant.id, userId: '', product: productOf(db, r.body.data.tenant.id) }, db); let seedN = 7; const rnd = () => ((seedN = (seedN * 9301 + 49297) % 233280) / 233280);
+      db.transaction(() => { for (let k = 56; k >= 1; k--) {
+        const date = day(-k), wd = new Date(`${date}T00:00:00Z`).getUTCDay(); const n = Math.round((wd === 5 ? 2 : wd === 6 ? 5 : 7) * (1 + (56 - k) / 160) + rnd() * 3);
+        for (let i = 0; i < n; i++) fx.create('shipment', { senderId: made.customer[0], branchId: made.branch[2], destBranchId: made.branch[2], areaId: made.area[0], recipientName: 'عميل سابق', recipientPhone: `0111${String(k * 100 + i).padStart(7, '0')}`, recipientAddress: 'القاهرة', recipientCity: 'القاهرة',
+          serviceType: 'standard', weightGrams: 1000 + Math.round(rnd() * 3000), status: 'delivered', fee: 4500, codFee: 0, attempts: 0, createdDate: date, expectedDate: day(-k + 1), deliveredDate: day(-k + 1), deliveredAt: `${day(-k + 1)}T12:00:00.000Z`, onTime: true, driverId: made.driver[i % 2], codAmount: 0 });
+        if (day(-k).slice(0, 7) === day(0).slice(0, 7)) fx.create('deliveryRoute', { date, branchId: made.branch[2], driverId: made.driver[k % 2], vehicleId: made.fleetVehicle[k % 2], stops: [], stopCount: n, km: 38 + Math.round(rnd() * 25), minutes: 240 + Math.round(rnd() * 90), cost: 0, status: 'completed' });
+        // (route cost stays 0 here: the real operating cost comes from the expenses and line trips)
+        if (day(-k).slice(0, 7) === day(0).slice(0, 7) && k % 3 === 0) fx.create('fleetExpense', { vehicleId: made.fleetVehicle[0], driverId: made.driver[0], type: 'fuel', amount: 60000 + Math.round(rnd() * 20000), date, note: 'وقود الفان' });
+      } });
     }
     rows.push(`${p}: created ${slug} (${ok} sample records${bad ? `, ${bad} failed` : ''})`);
   }

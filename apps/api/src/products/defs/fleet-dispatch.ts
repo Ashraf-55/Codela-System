@@ -1,10 +1,12 @@
 import { productSetting, tenantArabic, tenantLocalNow, type HookCtx, type ProductSetting, type RecordRow } from '../framework';
+import { OR_SETTINGS, proximity } from './fleet-or';
 
 /*
  * Smart dispatch (plan 7.8 / 8.3 "assignment with weighted scores"): every eligible driver gets a score out of 100 for a shipment
  * from four things the owner weighs in Settings — the driver's zone, how few tasks they hold, room left in their vehicle and
  * whether they are on shift — and the reason is written in words. The system only suggests: the dispatcher approves or changes
- * each one, and the reason of the driver actually chosen is stored on the assignment. Distance needs coordinates (later phase).
+ * each one, and the reason of the driver actually chosen is stored on the assignment. A fifth weight, distance to the address, counts
+ * only when both the driver's position and the address are known on the map (fleet-or.ts), so a missing location never lowers a score.
  */
 const G = { groupAr: 'التوزيع الذكي للمناديب', groupEn: 'Smart dispatch' };
 export const DISPATCH_SETTINGS: Record<string, ProductSetting> = {
@@ -30,11 +32,11 @@ export function currentPool(ctx: HookCtx): Pool {
   return p;
 }
 
-interface Env { w: { zone: number; load: number; cap: number; shift: number }; maxTasks: number; ar: boolean; minutes: number; today: string }
+interface Env { w: { zone: number; load: number; cap: number; shift: number; near: number }; maxTasks: number; ar: boolean; minutes: number; today: string }
 export function dispatchEnv(ctx: HookCtx): Env {
   const s = (k: string) => productSetting(ctx, DISPATCH_SETTINGS, k); const n = tenantLocalNow(ctx);
   const ar = tenantArabic(ctx);
-  return { w: { zone: s('dispatchZoneWeight'), load: s('dispatchLoadWeight'), cap: s('dispatchCapacityWeight'), shift: s('dispatchShiftWeight') }, maxTasks: s('dispatchMaxTasks'), ar, minutes: n.minutes, today: n.date };
+  return { w: { zone: s('dispatchZoneWeight'), load: s('dispatchLoadWeight'), cap: s('dispatchCapacityWeight'), shift: s('dispatchShiftWeight'), near: productSetting(ctx, OR_SETTINGS, 'dispatchProximityWeight') }, maxTasks: s('dispatchMaxTasks'), ar, minutes: n.minutes, today: n.date };
 }
 
 export type Verdict = { ok: true; score: number; reason: string; vehicleId: string | null } | { ok: false; why: string };
@@ -45,13 +47,13 @@ export function evaluate(ctx: HookCtx, env: Env, s: RecordRow, d: RecordRow, poo
   const L = (ar: string, en: string) => (env.ar ? ar : en);
   if (d.data.active === false) return { ok: false, why: L('غير نشط', 'inactive') };
   if (d.data.licenseExpiry && String(d.data.licenseExpiry) < env.today) return { ok: false, why: L('رخصته منتهية', 'licence expired') };
-  const tasks = pool.tasks.get(d.id) ?? 0; if (tasks >= env.maxTasks) return { ok: false, why: L('وصل لأقصى عدد مهام', 'at the task limit') };
+  const tasks = pool.tasks.get(d.id) ?? 0; if (tasks >= env.maxTasks) return { ok: false, why: L('بلغ أقصى عدد للمهام', 'at the task limit') };
   const w = Number(s.data.weightGrams); let cap = 0.5, vehicleId: string | null = null, capWhy = L('بدون مركبة', 'no vehicle');
   if (d.data.vehicleId) {
     const v = ctx.get(String(d.data.vehicleId));
     if (v && v.data.status === 'active') {
       const total = Number(v.data.capacityKg) * 1000; const left = total - (pool.grams.get(v.id) ?? 0) - w;
-      if (left < 0) return { ok: false, why: L('مركبته مليانة', 'vehicle full') };
+      if (left < 0) return { ok: false, why: L('مركبته ممتلئة', 'vehicle full') };
       cap = left / total; vehicleId = v.id; capWhy = L(`مساحة المركبة ${Math.round(cap * 100)}٪`, `vehicle ${Math.round(cap * 100)}% free`);
     }
   }
@@ -62,11 +64,12 @@ export function evaluate(ctx: HookCtx, env: Env, s: RecordRow, d: RecordRow, poo
   if (start !== null && end !== null) {
     const on = start <= end ? env.minutes >= start && env.minutes < end : env.minutes >= start || env.minutes < end; // a night shift crosses midnight
     if (on) { shift = 1; shiftWhy = L('في ورديته', 'on shift'); } else if (start > env.minutes) { shift = 0.6; shiftWhy = L(`ورديته تبدأ ${d.data.shiftStart}`, `shift starts ${d.data.shiftStart}`); }
-    else { shift = s.data.expectedDate && String(s.data.expectedDate) <= env.today ? 0 : 0.2; shiftWhy = L('خلصت ورديته', 'shift over'); }
+    else { shift = s.data.expectedDate && String(s.data.expectedDate) <= env.today ? 0 : 0.2; shiftWhy = L('انتهت ورديته', 'shift over'); }
   }
-  const load = 1 - tasks / env.maxTasks; const sum = env.w.zone + env.w.load + env.w.cap + env.w.shift || 1;
-  const score = Math.round(((env.w.zone * zone + env.w.load * load + env.w.cap * cap + env.w.shift * shift) / sum) * 100);
-  const reason = [zoneWhy, L(`مهامه المفتوحة: ${tasks}`, `open tasks: ${tasks}`), capWhy, shiftWhy].filter(Boolean).join(' · ');
+  const near = proximity(ctx, s, d); const nearW = near ? env.w.near : 0;
+  const load = 1 - tasks / env.maxTasks; const sum = env.w.zone + env.w.load + env.w.cap + env.w.shift + nearW || 1;
+  const score = Math.round(((env.w.zone * zone + env.w.load * load + env.w.cap * cap + env.w.shift * shift + nearW * (near?.score ?? 0)) / sum) * 100);
+  const reason = [zoneWhy, near ? L(`على بُعد ${near.km} كم`, `${near.km} km away`) : '', L(`مهامه المفتوحة: ${tasks}`, `open tasks: ${tasks}`), capWhy, shiftWhy].filter(Boolean).join(' · ');
   return { ok: true, score, reason, vehicleId };
 }
 

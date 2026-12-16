@@ -1,6 +1,6 @@
 import { applyBasisPoints } from '@codela/shared';
 import { notifyTenant } from '../../notify';
-import { validateData, type EntityDef, type HookCtx, type ProductDef, type RecordRow } from '../framework';
+import { checkCoords, validateData, type EntityDef, type HookCtx, type ProductDef, type RecordRow } from '../framework';
 import { AMENITIES, REALESTATE_EXT_ENTITIES } from './realestate-ext';
 import { REALESTATE_MORE_ENTITIES, buyable, holdFor, releaseExpiredHolds } from './realestate-more';
 import { GOV_LABELS, GOV_VALUES } from '../../geo';
@@ -40,20 +40,14 @@ const property: EntityDef = { key: 'property', module: 'properties', labelEn: 'P
     if (!data.locationId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the area (or a project that has one)');
     if (!data.typeId && !proj) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the property type');
     // coordinates are optional decimal degrees ("30.0444"); both or neither, inside the valid range
-    const lat = String(data.lat ?? '').trim(), lng = String(data.lng ?? '').trim();
-    if (lat || lng) {
-      const ok = (v: string, max: number) => /^-?\d{1,3}(\.\d{1,8})?$/.test(v) && Math.abs(Number(v)) <= max;
-      if (!lat || !lng) ctx.fail(400, 'VALIDATION_ERROR', 'Enter both latitude and longitude, or neither');
-      if (!ok(lat, 90)) ctx.fail(400, 'VALIDATION_ERROR', 'Latitude must be between -90 and 90');
-      if (!ok(lng, 180)) ctx.fail(400, 'VALIDATION_ERROR', 'Longitude must be between -180 and 180');
-    }
+    const pt = checkCoords(ctx, data); const lat = pt?.lat, lng = pt?.lng;
     // the advert title is built from type + area + place when left empty (the owner can still type their own); the map links come from the one map point
     const out: Record<string, unknown> = { ...data, inProject: !!proj };
     if (!String(data.title ?? '').trim()) {
       const ty = data.typeId ? ctx.get(String(data.typeId)) : undefined, lo = ctx.get(String(data.locationId));
       out.title = (proj && data.unitNumber ? `${proj.data.name} — ${data.unitNumber}` : [ty?.data.name, data.area ? `${data.area} m²` : '', lo?.data.name].filter(Boolean).join(' ')).slice(0, 160) || 'Property';
     }
-    if (lat && lng) { out.mapUrl = `https://www.google.com/maps?q=${lat},${lng}`; out.mapEmbedUrl = `https://maps.google.com/maps?q=${lat},${lng}&z=15&output=embed`; }
+    if (lat && lng) { out.lat = lat; out.lng = lng; out.mapUrl = `https://www.google.com/maps?q=${lat},${lng}`; out.mapEmbedUrl = `https://maps.google.com/maps?q=${lat},${lng}&z=15&output=embed`; }
     const items = ((data.amenities as { item: string }[] | undefined) ?? []).map((a) => a.item);
     if (new Set(items).size !== items.length) ctx.fail(400, 'VALIDATION_ERROR', 'Each amenity can be chosen once');
     const st = String(data.status ?? 'available');
