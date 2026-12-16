@@ -5,10 +5,13 @@
   "scripts": {
     "test": "playwright test",
     "test:headed": "playwright test --headed",
-    "install:browsers": "playwright install chromium"
+    "install:browsers": "playwright install chromium firefox webkit",
+    "lighthouse": "node scripts/lighthouse.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@playwright/test": "^1.48.0"
+    "@playwright/test": "^1.48.0",
+    "chrome-launcher": "^1.2.3",
+    "lighthouse": "^12.8.2"
   }
 }

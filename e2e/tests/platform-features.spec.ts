@@ -1,28 +1,15 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { notice } from './helpers';
+import { expect, test } from '@playwright/test';
+import { notice, business, watch, loginUi } from './helpers';
 
 /**
  * Features added in the completion pass: website builder output, server-side store catalogue, custom roles, medical role screens,
  * Super Admin screens, announcements. Each journey creates its own business through the API (fast, deterministic) and then
  * asserts what a real visitor / owner SEES in the browser.
- * NOTE: written without a browser in the authoring environment: NOT RUN. Treat the first run as a calibration pass (selectors, timing).
  * Super Admin journeys need a platform account: set E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD, otherwise they are skipped.
  */
-const PW = 'Str0ng-Pass!1';
-const uid = () => `e2e${Math.random().toString(36).slice(2, 9)}`;
-async function business(browser: Browser, product: string) {
-  const slug = uid(); const ctx = await browser.newContext(); const api = ctx.request;
-  const r = await api.post('/api/v1/auth/register-business', { data: { businessName: `Nile ${product} ${slug}`, slug, productSlug: product, name: 'Owner', email: `o@${slug}.test`, password: PW } });
-  expect(r.status(), await r.text()).toBe(201); const csrf = (await r.json()).data.csrfToken as string;
-  const call = (m: 'post' | 'put' | 'patch', u: string, data: object = {}) => api[m](`/api/v1${u}`, { data, headers: { 'x-csrf-token': csrf } });
-  return { ctx, api, slug, csrf, call, email: `o@${slug}.test` };
-}
-const watch = (page: Page) => { const p: string[] = []; page.on('pageerror', (e) => p.push(`pageerror: ${e.message}`)); page.on('requestfailed', (r) => { if ((r.failure()?.errorText ?? '').includes('ERR_ABORTED') || /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(r.url())) return; p.push(`requestfailed: ${r.url()}`); }); page.on('response', (r) => { if (r.status() >= 500) p.push(`HTTP ${r.status()}: ${r.url()}`); }); return p; };
-async function loginUi(page: Page, email: string) { await page.goto('/login'); await page.getByLabel(/email|البريد/i).fill(email); await page.getByLabel(/password|كلمة/i).fill(PW); await page.getByRole('button', { name: /login|دخول/i }).click(); await page.waitForURL(/\/app/); }
-
 test.describe('website builder -> published site', () => {
   test('a new site already explains who we are and what we do; the owner\'s edits (SEO, hours, team, theme) appear after publishing and drafts stay hidden', async ({ browser }) => {
-    const b = await business(browser, 'booking'); const page = await b.ctx.newPage(); const problems = watch(page);
+    const b = await business(browser, 'booking', { name: 'Nile' }); const page = await b.ctx.newPage(); const problems = watch(page);
     await b.call('post', '/tenant/site/publish');
     await page.goto(`/sites/${b.slug}`);
     await expect(page.locator('#sec-about')).toBeVisible(); // "what we do": a new salon lists its own starter services (the catalogue) in place of the template's generic list; either way the menu link leads to them
@@ -43,7 +30,7 @@ test.describe('website builder -> published site', () => {
   });
 
   test('the builder screen saves what the owner types', async ({ browser, page }) => {
-    const b = await business(browser, 'business'); await loginUi(page, b.email); await page.goto('/app/site');
+    const b = await business(browser, 'business', { name: 'Nile' }); await loginUi(page, b.email); await page.goto('/app/site');
     await page.getByLabel(/page title|عنوان الصفحة/i).fill('My Company — Consulting'); await page.getByRole('button', { name: /save|حفظ/i }).first().click();
     await expect(notice(page).first()).toContainText(/saved|حفظ/i); const site = (await (await b.api.get('/api/v1/tenant/site')).json()).data; expect(site.draft.seo.title).toBe('My Company — Consulting');
   });
@@ -51,7 +38,7 @@ test.describe('website builder -> published site', () => {
 
 test.describe('store catalogue is searched, filtered and paged by the server', () => {
   test('30 products: page 1 of 3, Next requests page 2 from the API, search narrows the result', async ({ browser }) => {
-    const b = await business(browser, 'ecommerce'); const page = await b.ctx.newPage(); const problems = watch(page);
+    const b = await business(browser, 'ecommerce', { name: 'Nile' }); const page = await b.ctx.newPage(); const problems = watch(page);
     for (let i = 1; i <= 30; i++) expect((await b.call('post', '/tenant/p/product', { name: `Item ${String(i).padStart(2, '0')}${i === 7 ? ' unicorn' : ''}`, basePrice: i * 1000, status: 'active' })).status()).toBe(201);
     await b.call('post', '/tenant/site/publish'); await page.goto(`/sites/${b.slug}`);
     await expect(page.getByText(/Page 1 of 3|صفحة 1 من 3/)).toBeVisible(); expect(await page.getByText(/^Item \d\d/).count()).toBeLessThanOrEqual(12);
@@ -64,7 +51,7 @@ test.describe('store catalogue is searched, filtered and paged by the server', (
 
 test.describe('custom roles', () => {
   test('the owner creates a role in the UI and the API enforces it for a staff member', async ({ browser, page }) => {
-    const b = await business(browser, 'learning'); await loginUi(page, b.email); await page.goto('/app/roles');
+    const b = await business(browser, 'learning', { name: 'Nile' }); await loginUi(page, b.email); await page.goto('/app/roles');
     await page.getByRole('button', { name: /new role|دور جديد/i }).click(); await page.getByLabel(/role name|اسم الدور/i).fill('front_desk');
     await page.getByLabel('students read').check(); await page.getByRole('button', { name: /^(save|حفظ)$/i }).click(); await expect(page.getByText('front_desk')).toBeVisible();
     expect((await b.call('post', '/tenant/employees', { name: 'Desk Staff', email: `d@${b.slug}.test`, password: 'Emp-Pass-1234!', role: 'front_desk' })).status()).toBe(201);
@@ -75,7 +62,7 @@ test.describe('custom roles', () => {
 
 test.describe('medical staff roles', () => {
   test('a lab technician only sees the laboratory screen; results appear in the patient portal', async ({ browser }) => {
-    const b = await business(browser, 'medical'); const spec = await (await b.call('post', '/tenant/p/specialty', { name: 'General' })).json(); const doc = await (await b.call('post', '/tenant/p/doctor', { name: 'Dr Y', specialtyId: spec.data.id })).json();
+    const b = await business(browser, 'medical', { name: 'Nile' }); const spec = await (await b.call('post', '/tenant/p/specialty', { name: 'General' })).json(); const doc = await (await b.call('post', '/tenant/p/doctor', { name: 'Dr Y', specialtyId: spec.data.id })).json();
     const pat = await (await b.call('post', '/tenant/p/patient', { name: 'Pat One', email: `pat@${b.slug}.test`, phone: '01011112222' })).json();
     const lab = await (await b.call('post', '/tenant/p/labRequest', { patientId: pat.data.id, doctorId: doc.data.id, test: 'CBC' })).json();
     expect((await b.call('post', '/tenant/employees', { name: 'Lab Tech', email: `lab@${b.slug}.test`, password: 'Emp-Pass-1234!', role: 'lab_technician' })).status()).toBe(201);
@@ -99,7 +86,7 @@ test.describe('Super Admin screens', () => {
   });
 });
 
-test.describe('specialised screens load for the right product, without console errors (NOT RUN)', () => {
+test.describe('specialised screens load for the right product, without console errors', () => {
   const screens: [string, string[]][] = [['business', ['/app/stock']], ['fleet', ['/app/cash']], ['automotive', ['/app/workorders', '/app/warranties']], ['construction', ['/app/estimates']], ['realestate', ['/app/commissions', '/app/contracts']], ['learning', ['/app/course-builder']], ['medical', ['/app/pharmacy', '/app/lab', '/app/radiology']]];
   for (const [product, paths] of screens) {
     test(`${product}: ${paths.join(', ')}`, async ({ browser, page }) => {
@@ -109,7 +96,7 @@ test.describe('specialised screens load for the right product, without console e
     });
   }
   test('realestate: the stand-alone property page has its own URL and unknown ids are 404', async ({ browser }) => {
-    const b = await business(browser, 'realestate'); const page = await b.ctx.newPage();
+    const b = await business(browser, 'realestate', { name: 'Nile' }); const page = await b.ctx.newPage();
     const loc = await (await b.call('post', '/tenant/p/location', { name: 'New Cairo' })).json(); const ty = await (await b.call('post', '/tenant/p/propertyType', { name: 'Apartment' })).json();
     const pr = await (await b.call('post', '/tenant/p/property', { title: 'Garden apartment', purpose: 'sale', price: 350000000, status: 'available', locationId: loc.data.id, typeId: ty.data.id })).json(); await b.call('post', '/tenant/site/publish');
     await page.goto(`/sites/${b.slug}/properties/${pr.data.id}`); await expect(page.getByRole('heading', { name: 'Garden apartment' })).toBeVisible(); await expect(page).toHaveTitle(/Garden apartment/);

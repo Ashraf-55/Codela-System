@@ -1,12 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { business } from './helpers';
 
-const PW = 'Str0ng-Pass!1'; const uid = () => `em${Math.random().toString(36).slice(2, 9)}`;
 
 test('Estate: map plots only listings with real coordinates, rejects bad ones, links to each property URL', async ({ browser }) => {
-  const slug = uid(); const ctx = await browser.newContext(); const api = ctx.request;
-  const r = await api.post('/api/v1/auth/register-business', { data: { businessName: `Estate ${slug}`, slug, productSlug: 'realestate', name: 'Owner', email: `o@${slug}.test`, password: PW } });
-  expect(r.status(), await r.text()).toBe(201); const h = { 'x-csrf-token': (await r.json()).data.csrfToken as string };
-  const mk = async (entity: string, data: object) => { const x = await api.post(`/api/v1/tenant/p/${entity}`, { data, headers: h }); expect(x.status(), await x.text()).toBe(201); return (await x.json()).data.id as string; };
+  const { ctx, api, slug, h, mk } = await business(browser, 'realestate', { name: 'Estate' });
   const loc = await mk('location', { name: 'New Cairo' }); const typ = await mk('propertyType', { name: 'Apartment' });
   const base = { purpose: 'sale', typeId: typ, locationId: loc, price: 250000000 };
   const a = await mk('property', { ...base, title: 'Alpha flat with coordinates', lat: '30.0300', lng: '31.4700' });

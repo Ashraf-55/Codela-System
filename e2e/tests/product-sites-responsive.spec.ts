@@ -1,8 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { PRODUCTS, business } from './helpers';
 
 /** For every one of the ten products: the published site and the owner dashboard at desktop / tablet / mobile widths — no horizontal overflow, every menu link of the site really leads somewhere (anchor target exists / page answers 200), clicking works, and the main controls stay reachable. */
-const PW = 'Str0ng-Pass!1'; const uid = () => `rs${Math.random().toString(36).slice(2, 8)}`;
-const PRODUCTS = ['medical', 'realestate', 'ecommerce', 'restaurant', 'automotive', 'learning', 'construction', 'booking', 'fleet', 'business'] as const;
 const VIEWPORTS = [{ n: 'desktop', width: 1280, height: 800 }, { n: 'tablet', width: 820, height: 1180 }, { n: 'mobile', width: 390, height: 844 }];
 const overflow = (page: Page) => page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
 /** What the visitor can actually do: try to scroll sideways. (scrollWidth alone is inflated by the closed off-canvas menu on the non-scrollable side.) */
@@ -11,10 +10,7 @@ const sidewaysScroll = (page: Page) => page.evaluate(() => { window.scrollTo(500
 for (const product of PRODUCTS) {
   test(`${product}: site + dashboard at desktop / tablet / mobile, working menu links`, async ({ browser }) => {
     test.setTimeout(180_000); // 3 viewports x site + dashboard + every menu link; the default 60 s is too tight when workers run in parallel
-    const slug = uid(); const ctx = await browser.newContext(); const api = ctx.request;
-    const r = await api.post('/api/v1/auth/register-business', { data: { businessName: `Resp ${product} ${slug}`, slug, productSlug: product, name: 'Owner', email: `o@${slug}.test`, password: PW } });
-    expect(r.status(), await r.text()).toBe(201); const h = { 'x-csrf-token': (await r.json()).data.csrfToken as string };
-    expect((await api.post('/api/v1/tenant/site/publish', { data: {}, headers: h })).status()).toBe(200);
+    const { ctx, slug } = await business(browser, product, { name: 'Resp', publish: true });
     const page = await ctx.newPage(); const problems: string[] = []; page.on('pageerror', (e) => problems.push(e.message));
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });

@@ -12,7 +12,10 @@ export async function business(browser: Browser, product: string, opts: { name?:
   expect(r.status(), await r.text()).toBe(201); const csrf = (await r.json()).data.csrfToken as string;
   const call = (m: 'post' | 'put' | 'patch', u: string, data: object = {}) => api[m](`/api/v1${u}`, { data, headers: { 'x-csrf-token': csrf } });
   if (opts.publish) { const pub = await call('post', '/tenant/site/publish'); expect(pub.status(), await pub.text()).toBe(200); }
-  return { ctx, api, slug, csrf, call, email: `o@${slug}.test` };
+  const h = { 'x-csrf-token': csrf };
+  /** Creates a record through the API (must succeed) and returns its id. */
+  const mk = async (entity: string, data: object) => { const x = await api.post(`/api/v1/tenant/p/${entity}`, { data, headers: h }); expect(x.status(), await x.text()).toBe(201); return (await x.json()).data.id as string; };
+  return { ctx, api, slug, csrf, h, call, mk, name: `${opts.name ?? 'E2E'} ${product} ${slug}`, email: `o@${slug}.test` };
 }
 
 /** Collects script errors, failed requests and 5xx answers while a page is used. Browser-cancelled requests and unreachable font hosts are not problems. */
@@ -31,6 +34,7 @@ export async function loginUi(page: Page, email: string, password = PW) {
 
 /** Every link of the side menu with its visible name (emoji and icons stripped), all groups opened. */
 export async function menuLinks(page: Page) {
+  await page.locator('aside a[href^="/app"]').first().waitFor({ state: 'attached' }); // the menu is drawn once the app has loaded the user (a cold server is slower)
   await page.locator('aside details:not([open]) > summary').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()));
   return page.locator('aside a[href^="/app"]').evaluateAll((as) => as.map((a) => ({ href: a.getAttribute('href') ?? '', name: (a.textContent ?? '').replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim() })));
 }

@@ -1,16 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { notice } from './helpers';
+import { notice, business } from './helpers';
 
 /** The UI shows Arabic-Indic digits and separators in Arabic; compare on plain digits. */
 const plain = (x: string) => x.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[٬,]/g, '').replace(/٫/g, '.');
 const hasNum = async (loc: import('@playwright/test').Locator, ...nums: string[]) => { for (const n of nums) await expect.poll(async () => plain(await loc.innerText())).toContain(n); };
 const lacksNum = async (loc: import('@playwright/test').Locator, n: string) => expect.poll(async () => plain(await loc.innerText())).not.toContain(n);
-const PW = 'Str0ng-Pass!1'; const uid = () => `qt${Math.random().toString(36).slice(2, 8)}`;
 
 test('Business quotations: create, edit, status flow, locking, statistics, search, tenant isolation', async ({ browser }) => {
-  const slug = uid(); const ctx = await browser.newContext(); const api = ctx.request;
-  const r = await api.post('/api/v1/auth/register-business', { data: { businessName: `Biz ${slug}`, slug, productSlug: 'business', name: 'Owner', email: `o@${slug}.test`, password: PW } });
-  expect(r.status(), await r.text()).toBe(201); const h = { 'x-csrf-token': (await r.json()).data.csrfToken as string };
+  const { ctx, api, h } = await business(browser, 'business', { name: 'Biz' });
   const cu = await api.post('/api/v1/tenant/p/customer', { data: { name: 'Acme Trading' }, headers: h }); expect(cu.status(), await cu.text()).toBe(201);
   const page = await ctx.newPage(); await page.goto('/app/quotations'); await expect(page.getByRole('heading', { name: /quotations|عروض الأسعار/i })).toBeVisible();
   await page.getByRole('button', { name: /new quotation|عرض سعر جديد/i }).first().click();
@@ -45,6 +42,6 @@ test('Business quotations: create, edit, status flow, locking, statistics, searc
   // details / print view shows the real figures
   await row.getByRole('button', { name: /^(view|عرض)$/i }).click(); const det = page.getByRole('region', { name: /quotation details|تفاصيل/i }); await expect(det).toContainText('Desks'); await hasNum(det, '10830'); await expect(det).toContainText('Acme Trading');
   // another business never sees it
-  const other = await browser.newContext(); const s2 = uid(); const r2 = await other.request.post('/api/v1/auth/register-business', { data: { businessName: `Other ${s2}`, slug: s2, productSlug: 'business', name: 'Owner', email: `o@${s2}.test`, password: PW } }); expect(r2.status()).toBe(201);
+  const other = (await business(browser, 'business', { name: 'Other' })).ctx;
   expect((await (await other.request.get('/api/v1/tenant/p/quotation')).json()).meta.total).toBe(0); expect((await other.request.get(`/api/v1/tenant/p/quotation/${qid}`)).status()).toBe(404);
 });

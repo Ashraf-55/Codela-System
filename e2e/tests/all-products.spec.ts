@@ -1,30 +1,14 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { PRODUCTS, business, watch } from './helpers';
 
 /**
  * One generic journey per product (all 10): register -> publish the site -> public site renders without script errors or failed
  * requests -> no horizontal scroll at desktop / tablet / mobile -> dashboard loads -> logout -> protected route bounces.
  * Product-specific workflows live in the dedicated specs (medical-journey, security-and-isolation) and in the API test-suite.
- * NOTE: written without being able to run it in the authoring environment; treat the first run as a calibration pass.
  */
-const PW = 'Str0ng-Pass!1';
-const PRODUCTS = ['medical', 'realestate', 'ecommerce', 'restaurant', 'automotive', 'learning', 'construction', 'booking', 'fleet', 'business'] as const;
 const VIEWPORTS = [{ name: 'desktop', width: 1280, height: 800 }, { name: 'tablet', width: 768, height: 1024 }, { name: 'mobile', width: 390, height: 844 }];
-const uid = () => `e2e${Math.random().toString(36).slice(2, 9)}`;
 
-async function register(browser: Browser, product: string) {
-  const slug = uid(); const ctx = await browser.newContext(); const api = ctx.request;
-  const r = await api.post('/api/v1/auth/register-business', { data: { businessName: `E2E ${product} ${slug}`, slug, productSlug: product, name: 'Owner', email: `o@${slug}.test`, password: PW } });
-  expect(r.status(), await r.text()).toBe(201); const csrf = (await r.json()).data.csrfToken as string;
-  const pub = await api.post('/api/v1/tenant/site/publish', { data: {}, headers: { 'x-csrf-token': csrf } }); expect(pub.status(), await pub.text()).toBe(200);
-  return { ctx, api, slug, csrf };
-}
-function watch(page: Page) {
-  const problems: string[] = [];
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  page.on('requestfailed', (r) => { const err = r.failure()?.errorText ?? ''; /* ERR_ABORTED = the browser cancelled a prefetch / superseded navigation; third-party font hosts are unreachable in offline CI */ if (err.includes('ERR_ABORTED') || /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(r.url())) return; problems.push(`requestfailed: ${r.url()} ${err}`); });
-  page.on('response', (r) => { if (r.status() >= 500) problems.push(`HTTP ${r.status()}: ${r.url()}`); });
-  return problems;
-}
+const register = (browser: Browser, product: string) => business(browser, product, { publish: true });
 const noHScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
 for (const product of PRODUCTS) {

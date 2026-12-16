@@ -1,14 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { notice } from './helpers';
+import { notice, business, PW } from './helpers';
 
-const PW = 'Str0ng-Pass!1'; const uid = () => `lm${Math.random().toString(36).slice(2, 8)}`;
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(8), Buffer.alloc(2048, 7)]);
 
 test('Learn: owner uploads a lesson video + material in the course builder; a paid student streams and downloads them in the portal', async ({ browser }) => {
-  const slug = uid(); const ctx = await browser.newContext(); const api = ctx.request;
-  const r = await api.post('/api/v1/auth/register-business', { data: { businessName: `Learn ${slug}`, slug, productSlug: 'learning', name: 'Owner', email: `o@${slug}.test`, password: PW } });
-  expect(r.status(), await r.text()).toBe(201); const h = { 'x-csrf-token': (await r.json()).data.csrfToken as string };
-  const mk = async (e: string, data: object) => { const x = await api.post(`/api/v1/tenant/p/${e}`, { data, headers: h }); expect(x.status(), await x.text()).toBe(201); return (await x.json()).data.id as string; };
+  const { ctx, api, slug, h, mk } = await business(browser, 'learning', { name: 'Learn' });
   const ins = await mk('instructor', { name: 'Dr X' }); const course = await mk('course', { title: 'Hosted media', instructorId: ins, price: 5000 });
   await mk('lesson', { courseId: course, title: 'Intro video', position: 1, kind: 'video' }); await mk('lesson', { courseId: course, title: 'Course notes', position: 2, kind: 'file' });
   expect((await api.patch(`/api/v1/tenant/p/course/${course}`, { data: { status: 'published' }, headers: h })).status()).toBe(200);

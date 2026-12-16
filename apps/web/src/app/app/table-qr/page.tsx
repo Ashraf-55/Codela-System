@@ -23,7 +23,7 @@ export default function TableQr() {
         {codes.map((c) => <figure key={c.id} className="card stack" style={{ alignItems: 'center', margin: 0, breakInside: 'avoid', textAlign: 'center' }}>
           <b>{app.me.tenant.name}</b><div style={{ width: 150, height: 150 }} dangerouslySetInnerHTML={{ __html: c.svg }} />
           <figcaption><b style={{ fontSize: '1.3rem' }}>{t('طاولة', 'Table')} {c.number}</b>{c.zone ? <div className="small muted">{c.zone}</div> : null}<div className="small muted">{t('امسح لتطلب', 'Scan to order')}</div></figcaption>
-          <a className="small no-print" href={c.url} target="_blank" rel="noreferrer">{t('افتح الرابط', 'Open link')}</a></figure>)}
+          <a className="btn sm no-print" href={c.url} target="_blank" rel="noreferrer">{t('افتح الرابط', 'Open link')}</a></figure>)}
       </div>
       {!codes.length && <p className="muted">{t('لا توجد طاولات بعد.', 'No tables yet.')}</p>}
     </>

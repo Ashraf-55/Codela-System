@@ -1,18 +1,12 @@
 import { expect, test, type Browser } from '@playwright/test';
 import { deflateSync } from 'node:zlib';
-import { notice } from './helpers';
+import { notice, business } from './helpers';
 
-const PW = 'Str0ng-Pass!1'; const uid = () => `sb${Math.random().toString(36).slice(2, 9)}`;
 function crc(b: Buffer) { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; }
 const chunk = (t: string, d: Buffer) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
 /** A real PNG: left half red, right half blue. */
 function png(w: number, h: number) { const raw = Buffer.alloc((w * 3 + 1) * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = x < w / 2 ? 220 : 20; raw[o + 1] = 20; raw[o + 2] = x < w / 2 ? 20 : 220; } const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2; return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]); }
-async function owner(browser: Browser, product = 'booking') {
-  const slug = uid(); const ctx = await browser.newContext(); const api = ctx.request;
-  const r = await api.post('/api/v1/auth/register-business', { data: { businessName: `Builder ${slug}`, slug, productSlug: product, name: 'Owner', email: `o@${slug}.test`, password: PW } });
-  expect(r.status(), await r.text()).toBe(201); const csrf = (await r.json()).data.csrfToken as string;
-  return { ctx, api, csrf, slug, h: { 'x-csrf-token': csrf } };
-}
+const owner = (browser: Browser, product = 'booking') => business(browser, product, { name: 'Builder' });
 
 test.describe('Website builder', () => {
   test('drag-and-drop section order is saved in the database and used by the published site', async ({ browser }) => {

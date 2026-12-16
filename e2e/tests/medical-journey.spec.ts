@@ -1,12 +1,11 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { PW } from './helpers';
 
 /**
  * Codela Med end-to-end journey (the checklist from the engineering brief), driven through the real web app + API:
  * register a business -> log in -> dashboard -> specialty/doctor/patient -> appointment -> persistence -> status change -> invoice -> KPIs -> role permissions.
  * Data is created through the same same-origin proxy the browser uses; the browser context shares the session, so pages below are really signed in.
- * NOTE: written without being able to run it in the authoring environment; adjust selectors/payloads if the product changes.
  */
-const PW = 'Str0ng-Pass!1';
 const slug = `e2e${Date.now().toString(36)}`.slice(0, 20);
 const today = new Date().toLocaleDateString('en-CA');
 

@@ -141,7 +141,7 @@ details.more-details { border: 1px dashed var(--border); border-radius: calc(var
 .datebox { width: 54px; height: 58px; border-radius: 12px; display: grid; place-content: center; text-align: center; background: color-mix(in srgb, var(--color-primary) 12%, var(--surface)); color: var(--color-primary); line-height: 1.1; }
 .datebox b { font-size: 1.3rem; } .datebox span { font-size: .75rem; }
 /* phones: each item becomes a coloured status bar (the day stays tappable; details are in the list and board views) */
-@media (max-width: 640px) { .cal-day { min-height: 58px; padding: 4px; } .cal-chip { font-size: 0; padding: 0; height: 6px; border: 0; border-radius: 3px; background: var(--st, #94a3b8); } .cal-chip .ptag { display: none; } }
+@media (max-width: 640px) { .cal-day { min-height: 58px; padding: 4px; } .cal-chip { font-size: 0; padding: 0; height: 24px; border: 0; border-radius: 4px; background: var(--st, #94a3b8); } /* a colour bar that can still be tapped (24px, WCAG 2.5.8) */ .cal-chip .ptag { display: none; } }
 
 /* client portal - Business */
 .pb { display: grid; gap: 16px; }

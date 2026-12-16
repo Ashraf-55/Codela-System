@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
+import { business } from './helpers';
 
 /**
  * Manual payment journey in a real browser: configure InstaPay -> a new business submits a receipt on /app/billing
  * -> Super Admin approves on /admin/payments -> the subscription becomes active.
  * Needs a Super Admin: create one first (npm run create-admin) and export E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD.
  */
-const PW = 'Str0ng-Pass!1';
 const slug = `mp${Date.now().toString(36)}`.slice(0, 20);
 const adminEmail = process.env.E2E_ADMIN_EMAIL; const adminPassword = process.env.E2E_ADMIN_PASSWORD;
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(`e2e-receipt-${slug}`.padEnd(80, 'x'))]);
@@ -21,9 +21,7 @@ test('manual payment: submit receipt, staff approves, subscription becomes activ
   expect(cfg.status(), await cfg.text()).toBe(200);
 
   // New business (owner session)
-  const tctx = await browser.newContext(); const tenant = await tctx.newPage();
-  const reg = await tctx.request.post('/api/v1/auth/register-business', { data: { businessName: `E2E Pay ${slug}`, slug, productSlug: 'medical', name: 'Owner', email: `o@${slug}.test`, password: PW } });
-  expect(reg.status(), await reg.text()).toBe(201);
+  const biz = await business(browser, 'medical', { name: 'E2E Pay' }); const tctx = biz.ctx; const tenant = await tctx.newPage();
 
   // Tenant: the panel shows the configured method, the receipt is uploaded and the request is pending
   await tenant.goto('/app/billing');
@@ -40,11 +38,11 @@ test('manual payment: submit receipt, staff approves, subscription becomes activ
   const list = await (await tctx.request.get('/api/v1/tenant/subscription/manual-payments')).json();
   const row = list.data[0] as { amount: number };
   await admin.goto('/admin/payments');
-  await expect(admin.getByText(`E2E Pay ${slug}`)).toBeVisible();
-  const card = admin.locator('section').filter({ hasText: `E2E Pay ${slug}` });
+  await expect(admin.getByText(biz.name)).toBeVisible();
+  const card = admin.locator('section').filter({ hasText: biz.name });
   await card.getByLabel('amount').fill((row.amount / 100).toFixed(2));
   await card.getByRole('button', { name: /^(Approve|موافقة)$/ }).click();
-  await expect(admin.getByText(`E2E Pay ${slug}`)).toBeHidden({ timeout: 10_000 }); // leaves the "pending" list
+  await expect(admin.getByText(biz.name)).toBeHidden({ timeout: 10_000 }); // leaves the "pending" list
 
   // Tenant: approved and active
   await tenant.reload();
