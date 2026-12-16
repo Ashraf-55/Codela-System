@@ -6,6 +6,7 @@ import { themeToCssVars, type ProductSlug } from '@codela/design';
 import { api, ApiError, onRefTitles } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
 import { BOARDS } from '@/lib/boards';
+import { essentialOf, type MenuItem } from '@/lib/essential-menu';
 import { fontsHref } from '@/lib/fonts';
 import { LocaleSwitch, ThemeToggle, useI18n } from '../Providers';
 import { QuickAdd } from './QuickAdd';
@@ -22,6 +23,7 @@ interface Ctx {
   can: (perm: string) => boolean; money: (n: number) => string;
 }
 const AppCtx = createContext<Ctx | null>(null);
+const MENU_KEY = 'codela.menu';
 export const useApp = () => { const c = useContext(AppCtx); if (!c) throw new Error('outside AppShell'); return c; };
 
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
@@ -42,6 +44,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [state, setState] = useState<{ me: Me; entities: EntityMeta[]; groups: Record<string, GroupMeta> } | null>(null); const [err, setErr] = useState<ApiError | null>(null); const [open, setOpen] = useState(false);
   const [refs, setRefs] = useState<Record<string, { id: string; title: string }[]>>({}); const asked = useRef(new Set<string>());
   const [anns, setAnns] = useState<{ id: string; titleAr: string; titleEn: string; bodyAr: string; bodyEn: string; level: string }[]>([]); const [unread, setUnread] = useState(0); const [access, setAccess] = useState<{ access: string; status: string; trialEndsAt: string | null } | null>(null);
+  // P1-1: the essential menu by default; a user who prefers the full menu keeps it (remembered on this device)
+  const [fullMenu, setFullMenu] = useState(false);
+  useEffect(() => { try { setFullMenu(localStorage.getItem(MENU_KEY) === 'full'); } catch { /* storage blocked: essential menu */ } }, []);
 
   useEffect(() => {
     api<Me>('/auth/me').then(async (m) => {
@@ -70,9 +75,76 @@ export function AppShell({ children }: { children: ReactNode }) {
     refTitle: (k, id) => (id ? (k ? refs[k]?.find((x) => x.id === id)?.title : undefined) ?? String(id).slice(0, 8) : '—'),
     can: (perm) => me.permissions.includes('*') || me.permissions.includes(perm) || me.permissions.includes(perm.split('.')[0] + '.*'), money: (n) => fmtMoney(n, currency, locale) };
   // one menu entry per destination and per name: workflow pages and their board shortcuts used to list the same thing twice (plan 3.4)
+  const P = me.tenant.productSlug; const L = (ar: string, en: string) => (locale === 'ar' ? ar : en);
+  const work: [unknown, string, string][] = [
+    [P === 'medical' && ctx.can('appointments.read'), '/app/today', L('📅 اليوم', '📅 Today')],
+    [P === 'medical' && (ctx.can('inquiries.read') || ctx.can('appointmentRequests.read')), '/app/inbox', L('📥 الطلبات الواردة', '📥 Inbox')],
+    [P === 'medical' && (ctx.can('dentalChart.read') || ctx.can('dentalPlans.read')), '/app/dental', L('🦷 وحدة الأسنان', '🦷 Dental unit')],
+    [P === 'construction' && ctx.can('workLogs.create'), '/app/crew', L('👷 حضور العمال', '👷 Crew attendance')],
+    [P === 'booking' && ctx.can('appointments.create'), '/app/book', L('➕ حجز جديد', '➕ New booking')],
+    [P === 'booking' && ctx.can('inventory.read'), '/app/salon-stock', L('📦 المخزون حسب الفرع', '📦 Stock by branch')],
+    [P === 'learning' && ctx.can('timetable.read'), '/app/timetable', L('🗓️ جدول الحصص', '🗓️ Timetable')],
+    [P === 'automotive' && ctx.can('sales.create'), '/app/counter', L('🧾 كاشير المحل', '🧾 Parts counter')],
+    [P === 'automotive' && ctx.can('eInvoice.read'), '/app/e-invoice', L('🏛️ الفاتورة الإلكترونية', '🏛️ E-invoicing')],
+    [P === 'restaurant' && ctx.can('recipes.read'), '/app/food-cost', L('📊 تكلفة الأصناف', '📊 Food cost')],
+    [P === 'restaurant' && ctx.can('kitchen.read'), '/app/kitchen', L('👨‍🍳 شاشة المطبخ', '👨‍🍳 Kitchen')],
+    [P === 'realestate' && ctx.can('properties.create'), '/app/property-new', L('🏠 عقار جديد', '🏠 New property')],
+    [P === 'realestate' && ctx.can('installments.read'), '/app/collections', L('💰 التحصيل والأقساط', '💰 Collections')],
+    [P === 'realestate' && (ctx.can('installments.read') || ctx.can('expenses.read') || (ctx.can('brokers.read') && ctx.can('sales.read'))), '/app/estate-money', L('💼 المالية والمستهدفات', '💼 Finance & targets')],
+    [P === 'medical' && ctx.can('appointments.read'), '/app/clinic-reports', L('📊 تقارير العيادة', '📊 Clinic reports')],
+    [BOARDS[P] && entities.some((e) => e.key === BOARDS[P].entity), '/app/board', BOARDS[P]?.title[locale] ?? ''],
+    [P === 'realestate' && ctx.can('leads.read'), '/app/lead-performance', L('أداء العملاء المحتملين', 'Lead performance')],
+    [P === 'business' && ctx.can('quotations.read'), '/app/quotations', L('عروض الأسعار', 'Quotations')],
+    [P === 'business' && ctx.can('journal.read'), '/app/finance', L('💰 الدفاتر والتقارير المالية', '💰 Books & financial reports')],
+    [P === 'business' && (ctx.can('tasks.read') || ctx.can('projects.read')), '/app/work', L('🗂️ المشاريع والمهام', '🗂️ Projects & tasks')],
+    [P === 'business' && (ctx.can('content.read') || ctx.can('campaigns.read') || ctx.can('shoots.read')), '/app/studio', L('🎬 استوديو المحتوى والحملات', '🎬 Content & campaigns studio')],
+    [P === 'business', '/app/reports', L('📊 التقارير والتحليلات', '📊 Reports & analytics')],
+    [P === 'business' && ctx.can('stock.read'), '/app/stock', L('المخزون حسب المخزن', 'Stock by warehouse')],
+    [P === 'fleet' && ctx.can('collections.read'), '/app/cash', L('تحصيلات المناديب', 'Driver cash')],
+    [P === 'fleet' && ctx.can('dispatch.create'), '/app/routes', L('🗺️ تخطيط المسارات', '🗺️ Route planning')],
+    [P === 'automotive' && ctx.can('workOrders.read'), '/app/workorders', L('أوامر الشغل', 'Work orders')],
+    [P === 'automotive' && ctx.can('warranties.read'), '/app/warranties', L('الضمان', 'Warranties')],
+    [P === 'construction' && ctx.can('estimates.read'), '/app/estimates', L('المقايسات والمستخلصات', 'Estimates & claims')],
+    [P === 'realestate' && ctx.can('commissions.read'), '/app/commissions', L('صرف العمولات', 'Commission payouts')],
+    [P === 'realestate' && (ctx.can('sales.read') || ctx.can('rentals.read')), '/app/contracts', L('العقود', 'Contracts')],
+    [P === 'learning' && ctx.can('courses.read'), '/app/course-builder', L('بناء الكورس', 'Course builder')],
+    ...Object.entries(BOARDS).filter(([k, c]) => k.startsWith(`${P}:`) && entities.some((e) => e.key === c.entity)).map(([k, c]): [unknown, string, string] => [true, `/app/board?b=${k.split(':')[1]}`, c.title[locale]]),
+    [P === 'medical' && ctx.can('dispensing.read'), '/app/pharmacy', L('الصيدلية', 'Pharmacy')],
+    [P === 'medical' && ctx.can('labs.read'), '/app/lab', L('المعمل', 'Laboratory')],
+    [P === 'medical' && ctx.can('imaging.read'), '/app/radiology', L('الأشعة', 'Radiology')],
+    [['booking', 'medical'].includes(P), '/app/calendar', L('التقويم', 'Calendar')],
+    [entities.find((e) => e.key === 'paymentRequest'), '/app/payments', L('مدفوعات العملاء', 'Customer payments')],
+    [P === 'business' && entities.find((e) => e.key === 'attendance'), '/app/attendance', L('الحضور والانصراف', 'Attendance')],
+    [P === 'business' && entities.find((e) => e.key === 'quotation'), '/app/board?b=quotations', L('عروض الأسعار', 'Quotations')],
+    [P === 'business' && entities.find((e) => e.key === 'jobApplication'), '/app/board?b=applications', L('طلبات التوظيف', 'Applications')],
+    [P === 'construction', '/app/projects', L('لوحة المشاريع', 'Project cockpit')],
+    [P === 'learning', '/app/board?b=reviews', L('مراجعة التقييمات', 'Review moderation')],
+    [P === 'fleet' && ctx.can('shipments.read'), '/app/proofs', L('إثباتات التسليم', 'Delivery proofs')],
+    [P === 'fleet' && ctx.can('employees.manage'), '/app/driver-accounts', L('حسابات المناديب', 'Driver logins')],
+    [P === 'automotive', '/app/board?b=requests', L('طلبات الحجز والأسعار', 'Booking & quotes')],
+    [P === 'realestate', '/app/board?b=leads', L('العملاء المحتملون', 'Leads pipeline')],
+    [P === 'realestate', '/app/board?b=viewings', L('المعاينات', 'Viewings')],
+    [P === 'restaurant' && entities.find((e) => e.key === 'order')?.canCreate, '/app/pos', L('نقطة البيع', 'POS')],
+    [P === 'restaurant' && ctx.can('tables.read'), '/app/floor', L('🍽️ الصالة', '🍽️ Dining room')],
+    [P === 'restaurant' && ctx.can('journal.read'), '/app/treasury', L('💰 الخزينة', '💰 Treasury')],
+    [P === 'restaurant' && ctx.can('stock.read'), '/app/usage', L('⚖️ الاستهلاك النظري والفعلي', '⚖️ Theoretical vs actual')],
+    [P === 'restaurant' && ctx.can('tables.update'), '/app/table-qr', L('📱 رموز QR للطاولات', '📱 Table QR codes')],
+  ];
+  const settingsLinks: [unknown, string, string][] = [
+    [ctx.can('subscription.manage'), '/app/billing', t('billing')], [ctx.can('roles.manage'), '/app/roles', L('الأدوار والصلاحيات', 'Roles & permissions')], [ctx.can('tenant.settings'), '/app/settings', t('settings')],
+    [ctx.can('tenant.settings'), '/app/site', t('website')], [ctx.can('domains.manage'), '/app/domains', t('domains')], [ctx.can('tenant.settings'), '/app/outbox', L('الرسائل الصادرة', 'Outbox')],
+    [ctx.can('employees.read'), '/app/team', t('team')], [ctx.can('audit.read'), '/app/audit', t('audit')],
+  ];
   const seenHref = new Set<string>(); const seenText = new Set<string>();
-  const nav = (href: string, text: string, exact = false) => { if (seenHref.has(href) || seenText.has(text)) return null; seenHref.add(href); seenText.add(text); return navLink(href, text, exact); };
-  const navLink = (href: string, text: string, exact = false) => <Link key={href} className="item" href={href} aria-current={(exact ? path === href : path === href || path.startsWith(href + '/')) ? 'page' : undefined} onClick={() => setOpen(false)}>{text}</Link>;
+  const keep = (href: string, text: string) => { if (seenHref.has(href) || seenText.has(text)) return false; seenHref.add(href); seenText.add(text); return true; };
+  const topItems: MenuItem[] = [{ href: '/app', text: t('dashboard'), exact: true }, ...work.filter(([ok]) => ok).map(([, href, text]) => ({ href, text }))].filter((i) => keep(i.href, i.text));
+  const groupItems = Object.entries(groups).sort((x, y) => x[1].order - y[1].order).map(([gk, g]) => ({ gk, g, items: entities.filter((e) => (e.group ?? 'setup') === gk).map((e) => ({ href: `/app/e/${e.key}`, text: label(e) })).filter((i) => keep(i.href, i.text)) })).filter((x) => x.items.length);
+  const contactItems: MenuItem[] = (entities.some((e) => e.partyRole) ? [{ href: '/app/contacts', text: L('👤 جهات الاتصال', '👤 Contacts') }] : []).filter((i) => keep(i.href, i.text));
+  const settingItems: MenuItem[] = settingsLinks.filter(([ok]) => ok).map(([, href, text]) => ({ href, text, settings: true })).filter((i) => keep(i.href, i.text));
+  const allItems = [...topItems, ...groupItems.flatMap((x) => x.items), ...contactItems, ...settingItems];
+  const essential = essentialOf(P, allItems); const showEssential = !!essential && !fullMenu;
+  const navLink = (i: MenuItem) => <Link key={i.href} className="item" href={i.href} aria-current={(i.exact ? path === i.href : path === i.href || path.startsWith(i.href + '/')) ? 'page' : undefined} onClick={() => setOpen(false)}>{i.text}</Link>;
+  const setMenu = (full: boolean) => { setFullMenu(full); try { localStorage.setItem(MENU_KEY, full ? 'full' : 'essential'); } catch { /* private mode: the choice lasts for this visit */ } };
   async function logout() { await api('/auth/logout', { method: 'POST' }).catch(() => {}); if ('caches' in window) await caches.delete('codela-counter-v1').catch(() => false); router.replace('/login'); } // the offline counter copy goes with the session
   return (
     <AppCtx.Provider value={ctx}>
@@ -81,15 +153,20 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="shell" data-product={me.tenant.productSlug}>
         <aside className={`sidebar${open ? ' open' : ''}`} aria-label="Navigation">
           <div className="brand"><span className="dot" />{me.tenant.name}</div>
-          {nav('/app', t('dashboard'), true)}{me.tenant.productSlug === 'medical' && ctx.can('appointments.read') && nav('/app/today', locale === 'ar' ? '📅 اليوم' : '📅 Today')}{me.tenant.productSlug === 'medical' && (ctx.can('inquiries.read') || ctx.can('appointmentRequests.read')) && nav('/app/inbox', locale === 'ar' ? '📥 الطلبات الواردة' : '📥 Inbox')}{me.tenant.productSlug === 'medical' && (ctx.can('dentalChart.read') || ctx.can('dentalPlans.read')) && nav('/app/dental', locale === 'ar' ? '🦷 وحدة الأسنان' : '🦷 Dental unit')}{me.tenant.productSlug === 'construction' && ctx.can('workLogs.create') && nav('/app/crew', locale === 'ar' ? '👷 حضور العمال' : '👷 Crew attendance')}{me.tenant.productSlug === 'booking' && ctx.can('appointments.create') && nav('/app/book', locale === 'ar' ? '➕ حجز جديد' : '➕ New booking')}{me.tenant.productSlug === 'booking' && ctx.can('inventory.read') && nav('/app/salon-stock', locale === 'ar' ? '📦 المخزون حسب الفرع' : '📦 Stock by branch')}{me.tenant.productSlug === 'learning' && ctx.can('timetable.read') && nav('/app/timetable', locale === 'ar' ? '🗓️ جدول الحصص' : '🗓️ Timetable')}{me.tenant.productSlug === 'automotive' && ctx.can('sales.create') && nav('/app/counter', locale === 'ar' ? '🧾 كاشير المحل' : '🧾 Parts counter')}{me.tenant.productSlug === 'automotive' && ctx.can('eInvoice.read') && nav('/app/e-invoice', locale === 'ar' ? '🏛️ الفاتورة الإلكترونية' : '🏛️ E-invoicing')}{me.tenant.productSlug === 'restaurant' && ctx.can('recipes.read') && nav('/app/food-cost', locale === 'ar' ? '📊 تكلفة الأصناف' : '📊 Food cost')}{me.tenant.productSlug === 'restaurant' && ctx.can('kitchen.read') && nav('/app/kitchen', locale === 'ar' ? '👨‍🍳 شاشة المطبخ' : '👨‍🍳 Kitchen')}{me.tenant.productSlug === 'realestate' && ctx.can('properties.create') && nav('/app/property-new', locale === 'ar' ? '🏠 عقار جديد' : '🏠 New property')}{me.tenant.productSlug === 'realestate' && ctx.can('installments.read') && nav('/app/collections', locale === 'ar' ? '💰 التحصيل والأقساط' : '💰 Collections')}{me.tenant.productSlug === 'realestate' && (ctx.can('installments.read') || ctx.can('expenses.read') || (ctx.can('brokers.read') && ctx.can('sales.read'))) && nav('/app/estate-money', locale === 'ar' ? '💼 المالية والمستهدفات' : '💼 Finance & targets')}{me.tenant.productSlug === 'medical' && ctx.can('appointments.read') && nav('/app/clinic-reports', locale === 'ar' ? '📊 تقارير العيادة' : '📊 Clinic reports')}{BOARDS[me.tenant.productSlug] && entities.some((e) => e.key === BOARDS[me.tenant.productSlug].entity) && nav('/app/board', BOARDS[me.tenant.productSlug].title[locale])}{me.tenant.productSlug === 'realestate' && ctx.can('leads.read') && nav('/app/lead-performance', locale === 'ar' ? 'أداء العملاء المحتملين' : 'Lead performance')}{me.tenant.productSlug === 'business' && ctx.can('quotations.read') && nav('/app/quotations', locale === 'ar' ? 'عروض الأسعار' : 'Quotations')}{me.tenant.productSlug === 'business' && ctx.can('journal.read') && nav('/app/finance', locale === 'ar' ? '💰 الدفاتر والتقارير المالية' : '💰 Books & financial reports')}{me.tenant.productSlug === 'business' && (ctx.can('tasks.read') || ctx.can('projects.read')) && nav('/app/work', locale === 'ar' ? '🗂️ المشاريع والمهام' : '🗂️ Projects & tasks')}{me.tenant.productSlug === 'business' && (ctx.can('content.read') || ctx.can('campaigns.read') || ctx.can('shoots.read')) && nav('/app/studio', locale === 'ar' ? '🎬 استوديو المحتوى والحملات' : '🎬 Content & campaigns studio')}{me.tenant.productSlug === 'business' && nav('/app/reports', locale === 'ar' ? '📊 التقارير والتحليلات' : '📊 Reports & analytics')}{me.tenant.productSlug === 'business' && ctx.can('stock.read') && nav('/app/stock', locale === 'ar' ? 'المخزون حسب المخزن' : 'Stock by warehouse')}{me.tenant.productSlug === 'fleet' && ctx.can('collections.read') && nav('/app/cash', locale === 'ar' ? 'تحصيلات المناديب' : 'Driver cash')}{me.tenant.productSlug === 'fleet' && ctx.can('dispatch.create') && nav('/app/routes', locale === 'ar' ? '🗺️ تخطيط المسارات' : '🗺️ Route planning')}{me.tenant.productSlug === 'automotive' && ctx.can('workOrders.read') && nav('/app/workorders', locale === 'ar' ? 'أوامر الشغل' : 'Work orders')}{me.tenant.productSlug === 'automotive' && ctx.can('warranties.read') && nav('/app/warranties', locale === 'ar' ? 'الضمان' : 'Warranties')}{me.tenant.productSlug === 'construction' && ctx.can('estimates.read') && nav('/app/estimates', locale === 'ar' ? 'المقايسات والمستخلصات' : 'Estimates & claims')}{me.tenant.productSlug === 'realestate' && ctx.can('commissions.read') && nav('/app/commissions', locale === 'ar' ? 'صرف العمولات' : 'Commission payouts')}{me.tenant.productSlug === 'realestate' && (ctx.can('sales.read') || ctx.can('rentals.read')) && nav('/app/contracts', locale === 'ar' ? 'العقود' : 'Contracts')}{me.tenant.productSlug === 'learning' && ctx.can('courses.read') && nav('/app/course-builder', locale === 'ar' ? 'بناء الكورس' : 'Course builder')}{Object.entries(BOARDS).filter(([k, c]) => k.startsWith(`${me.tenant.productSlug}:`) && entities.some((e) => e.key === c.entity)).map(([k, c]) => <span key={k}>{nav(`/app/board?b=${k.split(':')[1]}`, c.title[locale])}</span>)}{me.tenant.productSlug === 'medical' && ctx.can('dispensing.read') && nav('/app/pharmacy', locale === 'ar' ? 'الصيدلية' : 'Pharmacy')}{me.tenant.productSlug === 'medical' && ctx.can('labs.read') && nav('/app/lab', locale === 'ar' ? 'المعمل' : 'Laboratory')}{me.tenant.productSlug === 'medical' && ctx.can('imaging.read') && nav('/app/radiology', locale === 'ar' ? 'الأشعة' : 'Radiology')}{['booking', 'medical'].includes(me.tenant.productSlug) && nav('/app/calendar', locale === 'ar' ? 'التقويم' : 'Calendar')}{entities.find((e) => e.key === 'paymentRequest') && nav('/app/payments', locale === 'ar' ? 'مدفوعات العملاء' : 'Customer payments')}{me.tenant.productSlug === 'business' && entities.find((e) => e.key === 'attendance') && nav('/app/attendance', locale === 'ar' ? 'الحضور والانصراف' : 'Attendance')}{me.tenant.productSlug === 'business' && entities.find((e) => e.key === 'quotation') && nav('/app/board?b=quotations', locale === 'ar' ? 'عروض الأسعار' : 'Quotations')}{me.tenant.productSlug === 'business' && entities.find((e) => e.key === 'jobApplication') && nav('/app/board?b=applications', locale === 'ar' ? 'طلبات التوظيف' : 'Applications')}{me.tenant.productSlug === 'construction' && nav('/app/projects', locale === 'ar' ? 'لوحة المشاريع' : 'Project cockpit')}{me.tenant.productSlug === 'learning' && nav('/app/board?b=reviews', locale === 'ar' ? 'مراجعة التقييمات' : 'Review moderation')}{me.tenant.productSlug === 'fleet' && ctx.can('shipments.read') && nav('/app/proofs', locale === 'ar' ? 'إثباتات التسليم' : 'Delivery proofs')}{me.tenant.productSlug === 'fleet' && ctx.can('employees.manage') && nav('/app/driver-accounts', locale === 'ar' ? 'حسابات المناديب' : 'Driver logins')}{me.tenant.productSlug === 'automotive' && nav('/app/board?b=requests', locale === 'ar' ? 'طلبات الحجز والأسعار' : 'Booking & quotes')}{me.tenant.productSlug === 'realestate' && nav('/app/board?b=leads', locale === 'ar' ? 'العملاء المحتملون' : 'Leads pipeline')}{me.tenant.productSlug === 'realestate' && nav('/app/board?b=viewings', locale === 'ar' ? 'المعاينات' : 'Viewings')}{me.tenant.productSlug === 'restaurant' && entities.find((e) => e.key === 'order')?.canCreate && nav('/app/pos', locale === 'ar' ? 'نقطة البيع' : 'POS')}{me.tenant.productSlug === 'restaurant' && ctx.can('tables.read') && nav('/app/floor', locale === 'ar' ? '🍽️ الصالة' : '🍽️ Dining room')}{me.tenant.productSlug === 'restaurant' && ctx.can('journal.read') && nav('/app/treasury', locale === 'ar' ? '💰 الخزينة' : '💰 Treasury')}{me.tenant.productSlug === 'restaurant' && ctx.can('stock.read') && nav('/app/usage', locale === 'ar' ? '⚖️ الاستهلاك النظري والفعلي' : '⚖️ Theoretical vs actual')}{me.tenant.productSlug === 'restaurant' && ctx.can('tables.update') && nav('/app/table-qr', locale === 'ar' ? '📱 رموز QR للطاولات' : '📱 Table QR codes')}
-          {Object.entries(groups).sort((a, b) => a[1].order - b[1].order).map(([gk, g]) => {
-            const es = entities.filter((e) => (e.group ?? 'setup') === gk); if (!es.length) return null;
-            const active = es.some((e) => path === `/app/e/${e.key}` || path.startsWith(`/app/e/${e.key}/`));
-            return <details key={gk} className="nav-group" open={active || undefined}><summary><span aria-hidden="true">{g.icon}</span> {locale === 'ar' ? g.ar : g.en}<span className="small"> ({es.length})</span></summary>{es.map((e) => nav(`/app/e/${e.key}`, label(e)))}</details>;
-          })}
-          {entities.some((e) => e.partyRole) && nav('/app/contacts', locale === 'ar' ? '👤 جهات الاتصال' : '👤 Contacts')}
-          <h4>{t('settings')}</h4>
-          {ctx.can('subscription.manage') && nav('/app/billing', t('billing'))}{ctx.can('roles.manage') && nav('/app/roles', locale === 'ar' ? 'الأدوار والصلاحيات' : 'Roles & permissions')}{ctx.can('tenant.settings') && nav('/app/settings', t('settings'))}{ctx.can('tenant.settings') && nav('/app/site', t('website'))}{ctx.can('domains.manage') && nav('/app/domains', t('domains'))}{ctx.can('tenant.settings') && nav('/app/outbox', locale === 'ar' ? 'الرسائل الصادرة' : 'Outbox')}{ctx.can('employees.read') && nav('/app/team', t('team'))}{ctx.can('audit.read') && nav('/app/audit', t('audit'))}
+          {showEssential ? <>
+            {allItems.filter((i) => essential.has(i.href)).map(navLink)}
+            <button type="button" className="item nav-toggle" onClick={() => setMenu(true)}>☰ {L('كل الأقسام', 'All sections')} <span className="small">({allItems.length})</span></button>
+          </> : <>
+            {essential && <button type="button" className="item nav-toggle" onClick={() => setMenu(false)}>★ {L('القائمة الأساسية', 'Essential menu')}</button>}
+            {topItems.map(navLink)}
+            {groupItems.map(({ gk, g, items }) => {
+              const active = items.some((i) => path === i.href || path.startsWith(i.href + '/'));
+              return <details key={gk} className="nav-group" open={active || undefined}><summary><span aria-hidden="true">{g.icon}</span> {locale === 'ar' ? g.ar : g.en}<span className="small"> ({entities.filter((e) => (e.group ?? 'setup') === gk).length})</span></summary>{items.map(navLink)}</details>;
+            })}
+            {contactItems.map(navLink)}
+            <h4>{t('settings')}</h4>
+            {settingItems.map(navLink)}
+          </>}
         </aside>
         <div style={{ minWidth: 0 }}>
           <div className="topbar">

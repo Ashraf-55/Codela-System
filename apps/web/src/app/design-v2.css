@@ -233,3 +233,7 @@ details.more-details { border: 1px dashed var(--border); border-radius: calc(var
 .svc-ico { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: var(--color-primary); }
 .lift { transition: transform .18s ease, box-shadow .18s ease; } .lift:hover { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(0,0,0,.08); }
 @media (prefers-reduced-motion: reduce) { .lift, .lift:hover { transition: none; transform: none; } }
+/* P1-1: the switch between the essential menu and all sections, drawn like a menu entry */
+.sidebar button.nav-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 8px; padding: 9px 12px; border: 1px dashed rgba(255,255,255,.22); border-radius: var(--radius); background: transparent; color: var(--sb-fg); font: inherit; font-weight: 700; font-size: .88rem; cursor: pointer; text-align: start; min-height: 40px; }
+.sidebar button.nav-toggle:hover { background: rgba(255,255,255,.07); color: #fff; }
+.shell[data-product="medical"] .sidebar button.nav-toggle { border-color: var(--border); } .shell[data-product="medical"] .sidebar button.nav-toggle:hover { color: var(--color-primary); background: var(--sb-active); }

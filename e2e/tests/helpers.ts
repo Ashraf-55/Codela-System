@@ -35,6 +35,8 @@ export async function loginUi(page: Page, email: string, password = PW) {
 /** Every link of the side menu with its visible name (emoji and icons stripped), all groups opened. */
 export async function menuLinks(page: Page) {
   await page.locator('aside a[href^="/app"]').first().waitFor({ state: 'attached' }); // the menu is drawn once the app has loaded the user (a cold server is slower)
+  // the essential menu (P1-1) keeps the other pages under «كل الأقسام»: open it so every page is listed
+  const all = page.locator('aside').getByRole('button', { name: /كل الأقسام|All sections/, includeHidden: true }); if (await all.count()) { await all.evaluate((b) => (b as HTMLElement).click()); await page.locator('aside').getByRole('button', { name: /القائمة الأساسية|Essential menu/, includeHidden: true }).waitFor({ state: 'attached' }); } // works with the phone drawer closed too
   await page.locator('aside details:not([open]) > summary').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()));
   return page.locator('aside a[href^="/app"]').evaluateAll((as) => as.map((a) => ({ href: a.getAttribute('href') ?? '', name: (a.textContent ?? '').replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim() })));
 }

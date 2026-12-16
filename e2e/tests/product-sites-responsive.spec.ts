@@ -30,7 +30,8 @@ for (const product of PRODUCTS) {
       await page.goto('/app'); await page.waitForLoadState('networkidle').catch(() => {});
       await expect(page.getByRole('main').or(page.locator('main')).first()).toBeVisible();
       expect(await sidewaysScroll(page), `${product} dashboard scrolls sideways at ${vp.n}`).toBeLessThanOrEqual(1);
-      if (vp.n === 'mobile') { const menu = page.getByRole('button', { name: /menu|القائمة/i }); if (await menu.count()) { await menu.first().click(); await expect(page.getByRole('link', { name: /settings|الإعدادات/i }).first()).toBeVisible(); } }
+      // on a phone the menu opens from the top bar; settings sit under «كل الأقسام» in the essential menu (P1-1) and must still be reachable (the click waits for the drawer to finish opening)
+      if (vp.n === 'mobile') { const menu = page.getByRole('button', { name: 'Menu', exact: true }); if (await menu.count()) { await menu.click(); const all = page.getByRole('button', { name: /كل الأقسام|All sections/ }); if (await page.getByRole('button', { name: /كل الأقسام|All sections/, includeHidden: true }).count()) await all.click(); await expect(page.getByRole('link', { name: /settings|الإعدادات/i }).first()).toBeVisible(); } }
     }
     expect(problems, 'script errors').toEqual([]);
   });
