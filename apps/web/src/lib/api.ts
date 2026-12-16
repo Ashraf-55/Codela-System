@@ -27,13 +27,15 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   if (method !== 'GET') { const t = cookie(opts.scope === 'platform' ? 'pcsrf' : opts.scope === 'portal' ? 'cust_csrf' : 'csrf'); if (t) headers['x-csrf-token'] = t; }
   if (opts.site) headers['x-codela-site'] = opts.site;
   const res = await fetch(`/api/v1${path}`, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body), credentials: 'same-origin', cache: 'no-store' });
-  const json = await res.json().catch(() => ({}));
+  let broken = false; const json = await res.json().catch(() => { broken = true; return {}; });
   if (!res.ok) {
     const err = toApiError(res.status, json, res.statusText);
     // P1-4: the session ended after inactivity: back to the sign-in page, which says why
     if (err.code === 'SESSION_IDLE' && typeof window !== 'undefined' && opts.scope !== 'portal') window.location.assign(opts.scope === 'platform' ? '/admin/login?idle=1' : '/login?idle=1');
     throw err;
   }
+  // A JSON success whose body could not be read (e.g. Firefox aborts it when the page navigates away) is an error, never empty data
+  if (broken && /json/i.test(res.headers.get('content-type') ?? '')) throw new ApiError(res.status, 'BAD_RESPONSE', 'The server response could not be read');
   const titles = (json as Res<T>).meta?.refTitles; if (titles && refTitlesListener && Object.keys(titles).length) refTitlesListener(titles);
   return json as Res<T>;
 }
