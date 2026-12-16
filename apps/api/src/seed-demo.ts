@@ -422,7 +422,7 @@ async function main() {
         if (day(-k).slice(0, 7) === day(0).slice(0, 7) && k % 3 === 0) fx.create('fleetExpense', { vehicleId: made.fleetVehicle[0], driverId: made.driver[0], type: 'fuel', amount: 60000 + Math.round(rnd() * 20000), date, note: 'وقود الفان' });
       } });
     }
-    rows.push(`${p}: created ${slug} (${ok} sample records${bad ? `, ${bad} failed` : ''})`);
+    rows.push(`${p}: created ${slug} (${ok ? `${ok} sample records` : 'its demo data is the scenario listed above'}${bad ? `, ${bad} failed` : ''})`);
   }
   // --bulk=12000 : adds that many patients to demo-medical straight into the tables, to see long lists, "10,000+" and fast search on your own machine
   const bulk = Number(process.argv.find((x) => x.startsWith('--bulk='))?.split('=')[1] ?? 0);
