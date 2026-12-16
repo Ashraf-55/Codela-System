@@ -93,7 +93,8 @@ const SAMPLES: Record<string, [string, object][]> = {
     ['servicePackage', { name: 'باقة 5 جلسات بشرة', serviceId: '@service#1', sessions: 5, price: 180000, validDays: 90, active: true }],
     ['customer', { name: 'سارة يحيى', phone: '01044455566' }],
     ['appointment', { customerId: '@customer#0', serviceId: '@service#0', staffId: '@staff#0', date: '@d+1', startTime: '13:00' }]],
-  fleet: [['branch', { name: 'مركز فرز القاهرة', kind: 'hub', address: 'الطريق الدائري، العبور', dailyCapacity: 5000, active: true }], ['branch', { name: 'مركز فرز قنا', kind: 'hub', address: 'الطريق الصحراوي الغربي، قنا', dailyCapacity: 1500, active: true }],
+  fleet: [['alertRecipient', { name: 'مدير العمليات', channel: 'email', address: 'ops@demo.local', onIncident: true, onEscalation: true, onSettlement: true }], ['alertRecipient', { name: 'هاتف غرفة العمليات', channel: 'whatsapp', address: '01000000000', onIncident: true, onEscalation: true, onSettlement: false }],
+    ['branch', { name: 'مركز فرز القاهرة', kind: 'hub', address: 'الطريق الدائري، العبور', dailyCapacity: 5000, active: true }], ['branch', { name: 'مركز فرز قنا', kind: 'hub', address: 'الطريق الصحراوي الغربي، قنا', dailyCapacity: 1500, active: true }],
     ['branch', { name: 'فرع العبور', hubId: '@branch#0', address: 'المنطقة الصناعية، العبور', phone: '0244445555', active: true }], ['branch', { name: 'فرع أسوان', hubId: '@branch#1', address: 'كورنيش النيل، أسوان', phone: '0972223333', active: true }],
     ['transportLine', { fromHubId: '@branch#0', toHubId: '@branch#1', departureTime: '21:00', durationHours: 9, capacityKg: 800, costPerTrip: 350000, active: true }], ['transportLine', { fromHubId: '@branch#1', toHubId: '@branch#0', departureTime: '22:00', durationHours: 9, capacityKg: 800, costPerTrip: 350000, active: true }],
     ['area', { name: 'القاهرة', governorate: 'القاهرة', branchId: '@branch#2', estimatedDays: 1, active: true }], ['area', { name: 'الإسكندرية', governorate: 'الإسكندرية', estimatedDays: 2, active: true }],
@@ -278,6 +279,30 @@ async function main() {
       await mk('paymentAccount', { method: 'instapay', accountName: 'صالون الزمالك', handle: 'salon@instapay' });
       await mk('bookingRule', { name: 'عربون الحجز من الموقع', depositType: 'percent', depositBp: 3000, minNoticeMin: 60, maxAdvanceDays: 60 });
       rows.push(`booking: branches, stock, membership, campaign, purchase + staff login staff@demo.local (${login.status === 201 ? 'created' : 'not created: ' + login.status})`);
+    }
+    if (p === 'learning' && made.instructor?.length && made.student?.length && made.course?.length) { // a centre group with past and coming classes, the teacher's and a guardian's portal logins
+      const mk = async (entity: string, body: object) => { const x = await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body); if (x.status !== 201) console.error(`[seed:demo] learning.${entity} failed: ${x.status} ${x.body?.error?.message}`); return x.body.data?.id as string | undefined; };
+      const set = (entity: string, id: string | undefined, body: object) => (id ? agent.patch(`/api/v1/tenant/p/${entity}/${id}`).set('x-csrf-token', csrf).send(body) : null);
+      const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+      const [teacher] = made.instructor; const [yousef] = made.student; const course = made.course[0];
+      await set('instructor', teacher, { email: 'teacher@demo.local' });
+      const sara = await mk('student', { name: 'سارة أحمد', email: 'sara.student@demo.local' }); if (sara) await mk('enrollment', { studentId: sara, courseId: course });
+      const group = await mk('studentGroup', { name: 'مجموعة السبت — تطوير الويب', courseId: course, instructorId: teacher, schedule: 'السبت والثلاثاء 6 م' });
+      for (const st of [yousef, sara]) if (st && group) await mk('groupMember', { groupId: group, studentId: st });
+      await mk('teacherPayRule', { instructorId: teacher, perClass: 30000, perAttendee: 2000 });
+      const lesson = (date: string, time = '18:00') => mk('classSession', { kind: 'group', groupId: group, instructorId: teacher, date, startTime: time, durationMin: 90 });
+      for (const [n, marks] of [[-7, ['present', 'absent']], [-3, ['present', 'late']]] as const) {
+        const k = await lesson(day(n)); if (!k) continue;
+        for (const [i, st] of [yousef, sara].entries()) if (st) await mk('classAttendance', { classSessionId: k, studentId: st, status: marks[i] });
+        await set('classSession', k, { status: 'held' });
+      }
+      await lesson(day(0), '20:00'); await lesson(day(2)); await lesson(day(7));
+      const parent = await mk('guardian', { name: 'نادية حسن', phone: '01012345678', email: 'parent@demo.local' });
+      if (parent) await mk('guardianLink', { guardianId: parent, studentId: yousef, relation: 'mother', primary: true });
+      await mk('feeInvoice', { studentId: yousef, title: 'رسوم شهر المجموعة', dueDate: day(5), lines: [{ description: 'اشتراك شهري', amount: 60000 }, { description: 'مذكرات', amount: 15000 }] });
+      const ph = `${slug}.${process.env.ROOT_DOMAIN ?? 'localhost'}`; const reg = async (name: string, email: string) => (await request.agent(app).post('/api/v1/public/portal/register').set('Host', ph).send({ name, email, password: PASSWORD, locale: 'ar' })).status;
+      const t = await reg('م. أحمد شوقي', 'teacher@demo.local'), g = await reg('نادية حسن', 'parent@demo.local');
+      rows.push(`learning: a centre group with held and coming classes and attendance; portal logins teacher@demo.local (${t === 201 ? 'created' : 'not created: ' + t}) and parent@demo.local (${g === 201 ? 'created' : 'not created: ' + g})`);
     }
     if (p === 'realestate' && made.client?.length && made.property?.length > 4) { // a hold, an accepted quote that became a deal with its instalments, a sent quote, the month's money and targets, and the client's portal login
       const mk = async (entity: string, body: object) => { const x = await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body); if (x.status !== 201) console.error(`[seed:demo] realestate.${entity} failed: ${x.status} ${x.body?.error?.message}`); return x.body.data?.id as string | undefined; };

@@ -4,6 +4,8 @@
 export type Bi = readonly [ar: string, en: string];
 
 export const FIELD_LABELS: Record<string, Bi> = {
+  onIncident: ['عند حادثة جديدة', 'On a new incident'], onEscalation: ['عند تصعيد حادثة', 'On an escalation'], onSettlement: ['عند تسوية جاهزة للصرف', 'On a settlement ready to pay'],
+  attendedCount: ['حصص حضرها', 'Classes attended'], missedCount: ['حصص غاب عنها', 'Classes missed'], attendancePct: ['نسبة الحضور (%)', 'Attendance (%)'],
   etaCode: ['الكود الضريبي للصنف (EGS/GS1)', 'Tax item code (EGS/GS1)'], rin: ['رقم التسجيل الضريبي', 'Tax registration number'], activityCode: ['كود النشاط', 'Activity code'], branchCode: ['كود الفرع لدى المصلحة', 'Branch code at the Tax Authority'],
   governate: ['المحافظة', 'Governorate'], regionCity: ['المدينة / الحي', 'City / district'], street: ['الشارع', 'Street'], buildingNumber: ['رقم المبنى', 'Building number'], defaultItemCode: ['الكود الضريبي الافتراضي للأصناف', 'Default item code'],
   environment: ['البيئة', 'Environment'], refEntity: ['نوع المستند', 'Document source'], internalId: ['رقم الفاتورة الداخلي', 'Internal number'], docType: ['نوع المستند الضريبي', 'Tax document type'], uuid: ['الرقم الموحد لدى المصلحة', 'Tax Authority UUID'], error: ['سبب الرفض', 'Rejection reason'],

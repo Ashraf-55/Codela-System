@@ -610,6 +610,8 @@ export const MESSAGE_AR: Record<string, string> = {
   "This part was not on the sale": "هذه القطعة لم تكن في فاتورة البيع",
   "This sale has nothing outstanding": "لا يوجد متبقٍ على هذه الفاتورة",
   "Unknown lookup": "بحث غير معروف",
+  "Enter a valid e-mail address": "أدخل بريدًا إلكترونيًا صحيحًا",
+  "Enter a valid mobile number": "أدخل رقم هاتف محمول صحيحًا",
   "The server has no SECRETS_KEY, so the secret cannot be stored safely": "الخادم لا يحتوي على مفتاح التشفير SECRETS_KEY، لذلك لا يمكن حفظ الرمز السري بأمان",
   "This document was already sent to the Tax Authority": "هذا المستند أُرسل إلى مصلحة الضرائب من قبل",
   "The document is not ready for the Tax Authority": "المستند غير جاهز للإرسال إلى مصلحة الضرائب",

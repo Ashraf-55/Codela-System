@@ -6,6 +6,7 @@ import { AvatarCard, LearningCard, NotificationsCard, PaymentsCard } from './Por
 import { ReturnsCard } from './PortalReturns';
 import { PortalBusiness } from './PortalBusiness';
 import { PortalBuild } from './PortalBuild';
+import { GuardianCard, TeacherCard } from './PortalSchool';
 
 interface Account { id: string; name: string; email: string; phone: string | null; locale: string; hasAvatar?: boolean }
 interface PayReq { code: string; targetCode: string; method: string; amount: number; status: string; reviewNote: string; createdAt: string }
@@ -86,6 +87,8 @@ export function PortalApp({ site, locale, currency, brandName }: { site?: string
       {my?.product === 'booking' && <BookingCard site={site} locale={locale} acct={acct} onDone={() => call<My>('/my').then((r) => setMy(r.data)).catch(() => undefined)} />}
       {my?.product === 'medical' && <AppointmentRequest site={site} locale={locale} acct={acct} />}
       {my && my.product && !['learning', 'booking', 'medical', 'business'].includes(my.product) && my.supported && <section className="card row between"><span>{t('للحجز أو الطلب استخدم صفحات الموقع.', 'To book or order, use the website pages.')}</span><a className="btn primary" href={site ? `/sites/${site}` : '/'}>{t('فتح الموقع', 'Open website')}</a></section>}
+      {my?.product === 'learning' && <GuardianCard site={site} locale={locale} currency={currency} />}
+      {my?.product === 'learning' && <TeacherCard site={site} locale={locale} currency={currency} />}
       {my?.product === 'learning' && my.items.enrollment?.length > 0 && <LearningCard site={site} locale={locale} enrollments={my.items.enrollment.map((e) => ({ id: String(e.id), code: e.code ?? null }))} />}
       {my?.product === 'ecommerce' && my.person && <ReturnsCard site={site} locale={locale} orders={(my.items.order ?? []).map((x) => ({ id: String(x.id), code: x.code ?? null, status: String(x.status ?? ''), items: Array.isArray(x.items) ? x.items : [] }))} />}
       <PaymentsCard site={site} locale={locale} />

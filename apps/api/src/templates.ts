@@ -7,6 +7,7 @@ type P = Record<string, unknown>;
 const bi = (ar: string, en: string) => `${en}\n\n${ar}`;
 /** Bilingual transactional templates. Payload keys are documented per template; missing keys render as empty text, never "undefined". */
 export const TEMPLATES: Record<string, (p: P) => Message> = {
+  team_alert: (p) => ({ to: '', subject: s(p.title), body: `${s(p.title)}${p.body ? `\n\n${s(p.body)}` : ''}` }), // the title is already bilingual
   table_ready: (p) => ({ to: '', subject: 'طاولتك جاهزة / Your table is ready', body: `${s(p.name)}، طاولتك جاهزة الآن، تفضّل إلى الاستقبال. (${s(p.code)})\n${s(p.name)}, your table is ready — please come to the host stand. (${s(p.code)})` }),
   campaign: (p) => ({ to: '', subject: 'عرض خاص / Special offer', body: `${s(p.name)}، ${s(p.message)}${p.coupon ? `\n\nكود الخصم / Coupon: ${s(p.coupon)}` : ''}` }), // a salon's own offer, in the words it wrote
   booking_created: (p) => ({ to: '', subject: `Booking ${p.code}`, body: `Hi ${p.name}, your booking ${p.code} on ${p.date} at ${p.time} was received. / تم استلام حجزك ${p.code} بتاريخ ${p.date} الساعة ${p.time}.` }),
@@ -33,6 +34,7 @@ function st(v: unknown, i: 0 | 1): string { return ENUM_LABELS[s(v)]?.[i] ?? s(v
 
 /** Variables each template may use in an owner/Super-Admin edited version, written {{name}}. Anything else is rejected at save time. */
 export const TEMPLATE_VARS: Record<string, { vars: string[]; required?: string[] }> = {
+  team_alert: { vars: ['title', 'body'] },
   table_ready: { vars: ['name', 'code'] },
   campaign: { vars: ['name', 'message', 'coupon'] },
   booking_created: { vars: ['name', 'code', 'date', 'time'] },

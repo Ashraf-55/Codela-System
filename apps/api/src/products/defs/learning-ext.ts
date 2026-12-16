@@ -105,14 +105,31 @@ export const classSession: EntityDef = { key: 'classSession', module: 'timetable
   } };
 
 /** Who came to a class. Only a member of the group (or the student of an individual lesson) can be marked, once per class; a cancelled class takes no attendance. */
-export const classAttendance: EntityDef = { key: 'classAttendance', module: 'timetable', labelEn: 'Class attendance', labelAr: 'حضور حصة', titleField: 'status', subtitleField: 'studentId', filterable: ['classSessionId', 'studentId', 'status'],
-  fields: { classSessionId: { type: 'ref', entity: 'classSession', required: true }, studentId: { type: 'ref', entity: 'student', required: true }, status: { type: 'enum', values: ['present', 'absent', 'late', 'excused'], default: 'present' }, note: { type: 'string', max: 200 } },
+/** Course attendance of one enrolment: its live sessions and the centre classes of its course's groups counted together (excused counts as neither). */
+export function syncCourseAttendance(ctx: HookCtx, enrollmentId: unknown, exceptId?: string) {
+  const e = enrollmentId ? ctx.get(String(enrollmentId)) : undefined; if (!e || e.entityType !== 'enrollment') return;
+  const marks = [...ctx.find('attendance', { enrollmentId: e.id }), ...ctx.find('classAttendance', { enrollmentId: e.id })].filter((a) => a.id !== exceptId).map((a) => String(a.data.status));
+  const attended = marks.filter((x) => x === 'present' || x === 'late').length, missed = marks.filter((x) => x === 'absent').length;
+  ctx.patch(e.id, { attendedCount: attended, missedCount: missed, attendancePct: attended + missed ? Math.round((attended * 100) / (attended + missed)) : null });
+}
+/** A class of a group that studies a course belongs to that course: the mark is tied to the student's enrolment in it. */
+const enrollmentFor = (ctx: HookCtx, session: RecordRow, studentId: string) => {
+  const g = session.data.groupId ? ctx.get(String(session.data.groupId)) : undefined; const courseId = g?.data.courseId; if (!courseId) return undefined;
+  return ctx.find('enrollment', { studentId, courseId: String(courseId) }).find((x) => x.data.status !== 'cancelled')?.id;
+};
+export const classAttendance: EntityDef = { key: 'classAttendance', module: 'timetable', labelEn: 'Class attendance', labelAr: 'حضور حصة', titleField: 'status', subtitleField: 'studentId', filterable: ['classSessionId', 'studentId', 'status', 'enrollmentId'],
+  fields: { classSessionId: { type: 'ref', entity: 'classSession', required: true }, studentId: { type: 'ref', entity: 'student', required: true }, status: { type: 'enum', values: ['present', 'absent', 'late', 'excused'], default: 'present' }, note: { type: 'string', max: 200 },
+    enrollmentId: { type: 'ref', entity: 'enrollment', readonly: true } },
+  afterSave: (ctx, { record }) => syncCourseAttendance(ctx, record.data.enrollmentId),
+  beforeDelete: (ctx, record) => syncCourseAttendance(ctx, record.data.enrollmentId, record.id),
   beforeSave: (ctx, { action, data, existing }) => {
     const s = ctx.get(String(data.classSessionId))!; if (s.data.status === 'cancelled') ctx.fail(409, 'SESSION_CANCELLED', 'The session was cancelled');
     if (action === 'update' && (data.classSessionId !== existing!.data.classSessionId || data.studentId !== existing!.data.studentId)) ctx.fail(409, 'IMMUTABLE', 'The class and student of an attendance record cannot change');
     const ok = s.data.studentId ? s.data.studentId === data.studentId : ctx.find('groupMember', { groupId: s.data.groupId }).some((m) => m.data.studentId === data.studentId);
     if (!ok) ctx.fail(409, 'NOT_IN_CLASS', 'This student does not belong to this class');
     if (action === 'create' && ctx.find('classAttendance', { classSessionId: s.id }).some((a) => a.data.studentId === data.studentId)) ctx.fail(409, 'CONFLICT', 'Class attendance already exists');
+    const enrollmentId = action === 'create' ? enrollmentFor(ctx, s, String(data.studentId)) : existing!.data.enrollmentId;
+    return { ...data, ...(enrollmentId ? { enrollmentId } : {}) };
   } };
 
 /* ------------------------------------------------------------------ fees */

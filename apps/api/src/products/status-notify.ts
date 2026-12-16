@@ -7,7 +7,8 @@ interface Rule { entity: string; field?: string; statuses: string[]; viaRef?: st
 const RULES: Record<string, Rule[]> = {
   booking: [{ entity: 'appointment', statuses: ['confirmed', 'cancelled', 'completed'], viaRef: 'customerId' }],
   automotive: [{ entity: 'workOrder', statuses: ['ready', 'delivered'], viaRef: 'customerId' }],
-  fleet: [{ entity: 'shipment', statuses: ['out_for_delivery', 'delivered', 'failed_attempt'], phoneField: 'recipientPhone' }],
+  fleet: [{ entity: 'shipment', statuses: ['out_for_delivery', 'delivered', 'failed_attempt'], phoneField: 'recipientPhone' },
+    { entity: 'shipment', statuses: ['delivered', 'failed_attempt', 'returned'], viaRef: 'senderId' }], // the merchant who sent it hears how it ended
   restaurant: [{ entity: 'order', statuses: ['ready', 'out_for_delivery'], phoneField: 'customerPhone' }],
 };
 
@@ -27,8 +28,8 @@ function notify(ctx: HookCtx, rule: Rule, record: RecordRow, previous?: RecordRo
 export function withStatusNotifications(p: ProductDef): ProductDef {
   const rules = RULES[p.slug]; if (!rules) return p;
   const entities = p.entities.map((e): EntityDef => {
-    const rule = rules.find((r) => r.entity === e.key); if (!rule) return e;
-    return { ...e, afterSave: (ctx, op) => { e.afterSave?.(ctx, op); if (op.action === 'update') notify(ctx, rule, op.record, op.previous); } };
+    const mine = rules.filter((r) => r.entity === e.key); if (!mine.length) return e;
+    return { ...e, afterSave: (ctx, op) => { e.afterSave?.(ctx, op); if (op.action === 'update') for (const rule of mine) notify(ctx, rule, op.record, op.previous); } };
   });
   return { ...p, entities };
 }

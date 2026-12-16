@@ -1,6 +1,6 @@
 import { applyBasisPoints } from '@codela/shared';
 import { latinDigits, type EntityDef, type HookCtx, type ProductDef } from '../framework';
-import { INCIDENT_SETTINGS, incident } from './fleet-incidents';
+import { INCIDENT_SETTINGS, alertRecipient, incident } from './fleet-incidents';
 import { DISPATCH_SETTINGS, currentPool, dispatchEnv, evaluate } from './fleet-dispatch';
 import { cashCollection, cashHandover, invoice, invoiceShipment, merchantSettlement, payment } from './fleet-finance';
 import { boardNextTrip, event, hubOf, lineTrip, planRoute, transportLine, type RouteRow } from './fleet-network';
@@ -167,7 +167,7 @@ const area: EntityDef = { key: 'area', module: 'areas', labelEn: 'Delivery area'
   public: { fields: ['name', 'governorate', 'estimatedDays'], filter: { active: true }, title: ['مناطق التغطية', 'Where we deliver'] } };
 export const fleet: ProductDef = {
   slug: 'fleet',
-  entities: [branch, customer, driver, fleetVehicle, shippingFeeRule, area, transportLine, lineTrip, shipment, incident, trackingEvent, assignment, cashCollection, cashHandover, fleetExpense, invoice, payment, merchantSettlement, shippingRequest, inquiry],
+  entities: [branch, customer, driver, fleetVehicle, shippingFeeRule, area, transportLine, lineTrip, shipment, incident, alertRecipient, trackingEvent, assignment, cashCollection, cashHandover, fleetExpense, invoice, payment, merchantSettlement, shippingRequest, inquiry],
   kpis: [
     { key: 'shipmentsToday', labelEn: 'Shipments today', labelAr: 'شحنات اليوم', entity: 'shipment', agg: 'count', period: 'today', dateField: 'createdDate' },
     { key: 'inTransit', labelEn: 'In transit', labelAr: 'قيد النقل', entity: 'shipment', agg: 'count', where: { status: ['picked_up', 'at_hub', 'in_transit', 'out_for_delivery'] } },

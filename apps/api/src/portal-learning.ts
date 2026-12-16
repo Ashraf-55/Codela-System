@@ -156,7 +156,8 @@ export function learningPortalRoutes(r: Router, db: Db, d: LearningDeps) {
       const invoices = a.list('feeInvoice', { studentId: sid }).filter((i) => i.data.status !== 'void'); const enr = a.list('enrollment', { studentId: sid });
       const results = enr.flatMap((e) => [...a.list('attempt', { enrollmentId: e.id }).filter((t) => t.data.submittedAt).map((t) => ({ kind: 'exam', title: getRecord(db, a.tenantId, String(t.data.examId))?.data.title, score: t.data.score, passed: t.data.passed })),
         ...a.list('submission', { enrollmentId: e.id }).map((x) => ({ kind: 'assignment', title: getRecord(db, a.tenantId, String(x.data.assignmentId))?.data.title, score: x.data.score ?? null, status: x.data.status }))]);
-      res.json({ data: { student: { id: st.id, name: st.data.name }, attendance, upcoming, results,
+      const courses = enr.filter((e) => e.data.status !== 'cancelled').map((e) => ({ title: getRecord(db, a.tenantId, String(e.data.courseId))?.data.title ?? '', progressPct: e.data.progressPct ?? 0, attendancePct: e.data.attendancePct ?? null, attended: e.data.attendedCount ?? 0, missed: e.data.missedCount ?? 0 }));
+      res.json({ data: { student: { id: st.id, name: st.data.name }, attendance, upcoming, results, courses,
         fees: { due: invoices.reduce((s2, i) => s2 + Number(i.data.dueAmount), 0), invoices: invoices.map((i) => ({ code: i.code, total: i.data.total, paid: i.data.paidAmount, due: i.data.dueAmount, dueDate: i.data.dueDate ?? null, status: i.data.status })) } } });
     } catch (e) { next(e); }
   });
@@ -177,7 +178,11 @@ export function learningPortalRoutes(r: Router, db: Db, d: LearningDeps) {
     try {
       const a = teacherView(req); const from = typeof req.query.from === 'string' ? req.query.from : todayStr(); const to = typeof req.query.to === 'string' ? req.query.to : new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
       const rows = a.list('classSession', { instructorId: a.t.id }).filter((c) => c.data.status !== 'cancelled' && String(c.data.date) >= from && String(c.data.date) <= to).sort((p, q) => `${p.data.date}${p.data.startTime}`.localeCompare(`${q.data.date}${q.data.startTime}`));
-      res.json({ data: rows.map((c) => ({ id: c.id, date: c.data.date, startTime: c.data.startTime, endTime: c.data.endTime, kind: c.data.kind, status: c.data.status, group: c.data.groupId ? getRecord(db, a.tenantId, String(c.data.groupId))?.data.name : null, student: c.data.studentId ? getRecord(db, a.tenantId, String(c.data.studentId))?.data.name : null, room: c.data.roomId ? getRecord(db, a.tenantId, String(c.data.roomId))?.data.name : null })) });
+      const name = (id: unknown) => (id ? getRecord(db, a.tenantId, String(id))?.data.name ?? null : null); const members = new Map<string, { id: string; name: unknown }[]>();
+      const studentsOf = (c: (typeof rows)[number]) => { if (c.data.studentId) return [{ id: String(c.data.studentId), name: name(c.data.studentId) }]; const gid = String(c.data.groupId ?? ''); if (!gid) return [];
+        if (!members.has(gid)) members.set(gid, a.list('groupMember', { groupId: gid }).map((m) => ({ id: String(m.data.studentId), name: name(m.data.studentId) }))); return members.get(gid)!; };
+      res.json({ data: rows.map((c) => ({ id: c.id, date: c.data.date, startTime: c.data.startTime, endTime: c.data.endTime, kind: c.data.kind, status: c.data.status, group: name(c.data.groupId), student: name(c.data.studentId), room: name(c.data.roomId),
+        students: studentsOf(c), attendance: Object.fromEntries(a.list('classAttendance', { classSessionId: c.id }).map((x) => [String(x.data.studentId), x.data.status])) })) });
     } catch (e) { next(e); }
   });
   r.get('/portal/learning/teacher/groups', d.auth, (req, res, next) => {
@@ -189,7 +194,9 @@ export function learningPortalRoutes(r: Router, db: Db, d: LearningDeps) {
   r.post('/portal/learning/teacher/classes/:id/attendance', d.auth, (req, res, next) => {
     try {
       const a = teacherView(req); const c = a.own(String(req.params.id)); const b = z.object({ studentId: z.string(), status: z.enum(['present', 'absent', 'late', 'excused']) }).parse(req.body); assertWritable(db, a.tenantId);
-      const rec = createRecord(a.ctx, a.def('classAttendance'), { classSessionId: c.id, studentId: b.studentId, status: b.status }); res.status(201).json({ data: { id: rec.id, status: rec.data.status } }); // hook: members only, once, not a cancelled class
+      const prev = a.list('classAttendance', { classSessionId: c.id, studentId: b.studentId })[0]; // a second mark for the same student corrects the first one
+      const rec = prev ? updateRecord(a.ctx, a.def('classAttendance'), prev.id, { status: b.status }) : createRecord(a.ctx, a.def('classAttendance'), { classSessionId: c.id, studentId: b.studentId, status: b.status }); // hook: members only, not a cancelled class
+      res.status(prev ? 200 : 201).json({ data: { id: rec.id, status: rec.data.status } });
     } catch (e) { next(e); }
   });
   r.post('/portal/learning/teacher/classes/:id/held', d.auth, (req, res, next) => {

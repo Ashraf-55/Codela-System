@@ -4,7 +4,7 @@ import { files } from '@codela/db';
 import { notifyTenant } from '../../notify';
 import { latinDigits, validateData, type EntityDef, type HookCtx, type ProductDef } from '../framework';
 import { LEARNING_EXT2_ENTITIES, logGrade } from './learning-ext2';
-import { LEARNING_EXT_ENTITIES } from './learning-ext';
+import { LEARNING_EXT_ENTITIES, syncCourseAttendance } from './learning-ext';
 
 const category: EntityDef = { key: 'category', module: 'categories', labelEn: 'Course category', labelAr: 'تصنيف الدورات', titleField: 'name', searchFields: ['name'],
   fields: { name: { type: 'string', required: true, unique: true } }, public: { fields: ['name'] } };
@@ -44,7 +44,8 @@ const enrollment: EntityDef = { key: 'enrollment', module: 'enrollments', labelE
   immutableWhen: { field: 'status', values: ['completed', 'cancelled'] }, noDelete: true,
   fields: { studentId: { type: 'ref', entity: 'student', required: true, unique: true }, courseId: { type: 'ref', entity: 'course', required: true, unique: true }, status: { type: 'enum', values: ['active', 'completed', 'cancelled'], default: 'active' },
     accessUntil: { type: 'date' }, price: { type: 'money', readonly: true }, paidAmount: { type: 'money', readonly: true }, paymentStatus: { type: 'enum', values: ['unpaid', 'paid'], readonly: true },
-    progressPct: { type: 'int', readonly: true }, enrolledAt: { type: 'datetime', readonly: true } },
+    progressPct: { type: 'int', readonly: true }, enrolledAt: { type: 'datetime', readonly: true },
+    attendedCount: { type: 'int', readonly: true }, missedCount: { type: 'int', readonly: true }, attendancePct: { type: 'int', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
     if (action === 'create') {
       const c = ctx.get(String(data.courseId))!;
@@ -120,7 +121,9 @@ const attendance: EntityDef = { key: 'attendance', module: 'attendance', labelEn
     const s = ctx.get(String(data.sessionId))!; const e = ctx.get(String(data.enrollmentId))!;
     if (s.data.courseId !== e.data.courseId) ctx.fail(409, 'SESSION_NOT_IN_COURSE', 'The session belongs to a different course');
     if (s.data.status === 'cancelled') ctx.fail(409, 'SESSION_CANCELLED', 'The session was cancelled');
-  } };
+  },
+  afterSave: (ctx, { record, previous }) => { syncCourseAttendance(ctx, record.data.enrollmentId); if (previous && previous.data.enrollmentId !== record.data.enrollmentId) syncCourseAttendance(ctx, previous.data.enrollmentId); },
+  beforeDelete: (ctx, record) => syncCourseAttendance(ctx, record.data.enrollmentId, record.id) };
 const certificate: EntityDef = { key: 'certificate', module: 'certificates', labelEn: 'Certificate', labelAr: 'شهادة', titleField: '$code', autoCode: 'CERT-', noUpdate: true, noDelete: true, filterable: ['courseId', 'studentId'],
   fields: { enrollmentId: { type: 'ref', entity: 'enrollment', required: true, unique: true }, studentId: { type: 'ref', entity: 'student', readonly: true }, courseId: { type: 'ref', entity: 'course', readonly: true },
     verifyCode: { type: 'string', readonly: true }, issuedAt: { type: 'datetime', readonly: true } },

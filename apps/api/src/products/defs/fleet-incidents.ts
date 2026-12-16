@@ -1,5 +1,6 @@
 import { notifications } from '@codela/db';
-import { productSetting, type EntityDef, type HookCtx, type ProductSetting } from '../framework';
+import { latinDigits, productSetting, type EntityDef, type HookCtx, type ProductSetting } from '../framework';
+import { enqueue, type Channel } from '../../outbox';
 
 /*
  * Exceptions (plan 7.8 "إدارة الاستثناءات بتصعيد"): a late shipment, a lost or damaged parcel or a cash difference becomes an incident
@@ -17,8 +18,22 @@ const HOURS: Record<string, string> = { delay: 'incidentDelayHours', lost: 'inci
 const OPEN = ['open', 'in_progress'];
 const I_NEXT: Record<string, string[]> = { open: ['in_progress', 'resolved'], in_progress: ['resolved'] };
 
-/** Tells the whole team in the app (bilingual title, like the other automatic notices). */
-export const teamNotice = (ctx: HookCtx, type: string, title: string, body = '') => ctx.db.insert(notifications).values({ tenantId: ctx.tenantId, userId: null, type, title, body }).run();
+/** Who else hears about team events outside the app: a manager's e-mail, an operations phone for SMS or WhatsApp. Each recipient picks the events. */
+export const alertRecipient: EntityDef = { key: 'alertRecipient', module: 'incidents', labelEn: 'Alert recipient', labelAr: 'مستلم التنبيهات', titleField: 'name', subtitleField: 'channel', filterable: ['channel', 'active'],
+  fields: { name: { type: 'string', required: true, max: 120 }, channel: { type: 'enum', values: ['email', 'sms', 'whatsapp'], required: true }, address: { type: 'string', required: true, max: 200 },
+    onIncident: { type: 'bool', default: true }, onEscalation: { type: 'bool', default: true }, onSettlement: { type: 'bool', default: false }, active: { type: 'bool', default: true } },
+  beforeSave: (ctx, { data }) => {
+    const a = String(data.address ?? '').trim();
+    if (data.channel === 'email') { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a)) ctx.fail(400, 'VALIDATION_ERROR', 'Enter a valid e-mail address'); return { ...data, address: a.toLowerCase() }; }
+    const ph = latinDigits(a).replace(/[\s\-().]/g, ''); if (!/^\+?\d{7,15}$/.test(ph)) ctx.fail(400, 'VALIDATION_ERROR', 'Enter a valid mobile number'); return { ...data, address: ph }; // same rule as every phone field
+  } };
+const FLAG: Record<string, string> = { incident: 'onIncident', incident_escalated: 'onEscalation', settlement: 'onSettlement' };
+/** Tells the whole team in the app (bilingual title, like the other automatic notices), and sends the same alert to every recipient who chose this kind of event. */
+export const teamNotice = (ctx: HookCtx, type: string, title: string, body = '') => {
+  ctx.db.insert(notifications).values({ tenantId: ctx.tenantId, userId: null, type, title, body }).run();
+  const flag = FLAG[type]; if (!flag) return;
+  for (const r of ctx.find('alertRecipient', { active: true })) if (r.data[flag] === true) enqueue(ctx.db, ctx.tenantId, r.data.channel as Channel, String(r.data.address), 'team_alert', { title, body });
+};
 
 export const incident: EntityDef = { key: 'incident', module: 'incidents', labelEn: 'Incident', labelAr: 'حادثة', titleField: '$code', subtitleField: 'type', autoCode: 'IN-', noDelete: true,
   searchFields: ['description'], filterable: ['status', 'type', 'department', 'escalated', 'source', 'shipmentId', 'driverId'],

@@ -149,7 +149,8 @@ describe('teacher portal', () => {
     const t = await portal(app, 'alpha', 'mona@x.test', 'Mona'); const sch = (await t.get(`/teacher/schedule?from=${d}&to=${d}`)).body.data; expect(sch).toHaveLength(1); expect(sch[0]).toMatchObject({ id: mine.id, group: 'Group A' });
     expect((await t.get('/teacher/groups')).body.data[0].students.map((s: { name: string }) => s.name).sort()).toEqual(['Ali', 'Sara']);
     expect((await t.post(`/teacher/classes/${theirs.id}/attendance`, { studentId: x.sara.id, status: 'present' })).status).toBe(404);
-    expect((await t.post(`/teacher/classes/${mine.id}/attendance`, { studentId: x.ali.id, status: 'present' })).status).toBe(201); expect((await t.post(`/teacher/classes/${mine.id}/attendance`, { studentId: x.ali.id, status: 'absent' })).status).toBe(409);
+    expect((await t.post(`/teacher/classes/${mine.id}/attendance`, { studentId: x.ali.id, status: 'present' })).status).toBe(201); expect((await t.post(`/teacher/classes/${mine.id}/attendance`, { studentId: x.ali.id, status: 'absent' })).status).toBe(200); // a second mark corrects the first
+    expect((await t.get(`/teacher/schedule?from=${d}&to=${d}`)).body.data[0].attendance).toEqual({ [x.ali.id]: 'absent' });
     expect((await t.post(`/teacher/classes/${mine.id}/held`)).body.error.code).toBe('NOT_YET'); expect((await t.get('/teacher/payouts')).body.data).toEqual([]);
     const student = await portal(app, 'alpha', 'ali@x.test', 'Ali'); expect((await student.get('/teacher/schedule')).status).toBe(404);
   });
