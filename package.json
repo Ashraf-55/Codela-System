@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.base.json && npm run typecheck -w @codela/web",
     "smoke": "bash scripts/smoke.sh",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "verify": "node scripts/verify.mjs",
     "backup": "npm run backup -w @codela/api",
     "audit:prod": "npm audit --omit=dev --registry=https://registry.npmjs.org",
     "seed:demo": "npm run seed:demo -w @codela/api --",

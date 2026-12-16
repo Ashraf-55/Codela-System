@@ -1,0 +1,51 @@
+# Every push and pull request runs `npm run verify`: lint, typecheck, Vitest, the production build, then the Playwright suite
+# (Chromium + phone) against a fresh database with the demo data. Nightly (and on demand) it also sweeps every screen in Firefox and WebKit
+# and checks the Lighthouse bar. The Playwright report is kept as an artifact for 14 days.
+name: verify
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Also Firefox + WebKit sweep and Lighthouse'
+        type: boolean
+        default: true
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      FULL: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: e2e
+      - name: Browsers
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium ${{ env.FULL == 'true' && 'firefox webkit' || '' }}
+      - name: npm run verify
+        run: npm run verify -- ${{ env.FULL == 'true' && '--all-browsers --lighthouse' || '' }}
+        env:
+          VERIFY_OUT: ${{ runner.temp }}/verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: ${{ runner.temp }}/verify/report
+          retention-days: 14
