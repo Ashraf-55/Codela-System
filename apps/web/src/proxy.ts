@@ -18,9 +18,12 @@ export function proxy(req: NextRequest) {
   const host = (req.headers.get('host') ?? '').split(':')[0].toLowerCase();
   const p = req.nextUrl.pathname;
   const headers = new Headers(req.headers); let csp = '';
+  // which business site this request renders (audit L-3: the root layout declares that site's content language); never taken from the visitor
+  headers.delete('x-site-slug'); if (p.startsWith('/sites/')) headers.set('x-site-slug', p.split('/')[2] ?? '');
   if (STRICT) { const nonce = btoa(crypto.randomUUID()); csp = strictCsp(nonce); headers.set('x-nonce', nonce); headers.set('content-security-policy', csp); }
   const done = (res: NextResponse) => { if (csp) res.headers.set('content-security-policy', csp); return res; };
   if (MAIN.includes(host) || p.startsWith('/api/') || p.startsWith('/_next') || p.startsWith('/sites/')) return done(NextResponse.next({ request: { headers } }));
+  headers.set('x-site-slug', '_host');
   const url = req.nextUrl.clone(); url.pathname = p === '/portal' || p.startsWith('/portal/') || p.startsWith('/doctors/') || p.startsWith('/properties/') || /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(p) ? `/sites/_host${p}` : '/sites/_host';
   return done(NextResponse.rewrite(url, { request: { headers } }));
 }

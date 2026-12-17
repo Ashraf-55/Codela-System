@@ -3,17 +3,16 @@ import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
 import { GenericSection, SiteFooter, type Hours, type SiteContent } from '@/components/SiteSections';
 import { FontLinks } from '@/components/FontLinks';
-import { ROOT_DOMAIN, requestHost, serverApi } from '@/lib/server-api';
+import { serverApi, siteHost } from '@/lib/server-api';
 
 /** An extra page of a tenant's site, served at its own SEO-friendly address: /sites/<tenant>/<page-slug> (or /<page-slug> on a custom domain). */
 interface PageDoc { slug: string; title: string; enabled?: boolean; seo?: { title?: string; description?: string; noindex?: boolean }; sections: { type: string; enabled: boolean; content: SiteContent }[] }
 interface Site { templateKey: string; brand: Record<string, any>; sections: unknown[]; seo?: { ogImage?: string | null }; hours?: Hours | null; theme?: { font?: string; layout?: string; header?: string; footer?: string }; pages?: PageDoc[]; locale: 'ar' | 'en'; currency: string; productSlug: string }
 export const dynamic = 'force-dynamic';
 const SAFE = /^#[0-9a-fA-F]{6}$/;
-const host = async (slug: string) => (slug === '_host' ? await requestHost() : `${slug}.${ROOT_DOMAIN}`);
 const onColor = (bg: string) => (contrastRatio('#ffffff', bg) >= contrastRatio('#0b1b2b', bg) ? '#ffffff' : '#0b1b2b');
 async function load(slug: string, page: string) {
-  const r = await serverApi<Site>('/public/site', await host(slug)); if (!r.data) return null;
+  const r = await serverApi<Site>('/public/site', await siteHost(slug)); if (!r.data) return null;
   const doc = (r.data.pages ?? []).find((p) => p.slug === page); return doc ? { site: r.data, doc } : null;
 }
 

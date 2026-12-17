@@ -2,20 +2,19 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
 import { FontLinks } from '@/components/FontLinks';
-import { ROOT_DOMAIN, requestHost, serverApi } from '@/lib/server-api';
+import { serverApi, siteHost } from '@/lib/server-api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
 import { ViewingButton } from '@/components/EstateSite';
 
 export const dynamic = 'force-dynamic';
 interface Site { brand: Record<string, any>; locale: Locale; currency: string; productSlug: string }
-const host = async (slug: string) => (slug === '_host' ? await requestHost() : `${slug}.${ROOT_DOMAIN}`);
 const SAFE = /^#[0-9a-fA-F]{6}$/; const onColor = (bg: string) => (contrastRatio('#ffffff', bg) >= 4.5 ? '#ffffff' : '#0b1b2b');
 const safeImg = (u?: string) => (u && (/^https:\/\//.test(u) || /^\/api\/v1\/public\/files\/[0-9a-f-]{36}$/.test(u)) ? u : undefined);
 const safeEmbed = (u?: string) => (u && /^https:\/\/www\.google\.com\/maps\/embed\?[^\s"'<>]+$/.test(u) ? u : undefined);
 const safeLink = (u?: string) => (u && /^https:\/\//.test(u) ? u : undefined);
 
 async function load(slug: string, id: string) {
-  const h = await host(slug); const site = await serverApi<Site>('/public/site', h); if (!site.data || site.data.productSlug !== 'realestate') return null;
+  const h = await siteHost(slug); const site = await serverApi<Site>('/public/site', h); if (!site.data || site.data.productSlug !== 'realestate') return null;
   let p: any; for (let page = 1; page <= 20 && !p; page++) { const r = await serverApi<any[]>(`/public/catalog/property?pageSize=50&page=${page}`, h); const rows = r.data ?? []; p = rows.find((x) => x.id === id); if (rows.length < 50) break; }
   if (!p) return null; // sold / hidden / unknown properties have no public page
   const [loc, types] = await Promise.all([serverApi<any[]>('/public/catalog/location?pageSize=100', h), serverApi<any[]>('/public/catalog/propertyType?pageSize=100', h)]);

@@ -38,3 +38,18 @@ for (const product of PRODUCTS) {
     expect(bad, JSON.stringify(bad, null, 1)).toEqual([]);
   });
 }
+
+// WCAG 3.1.1 (audit L-3): a business's site declares the language its content is written in, whatever language the visitor picked for the interface.
+// The demo sites are Arabic; the visitor here chose English. Codela's own pages still follow the visitor's choice.
+test('a site declares its own content language, not the visitor\'s interface language', async ({ browser }) => {
+  const base = test.info().project.use.baseURL ?? 'http://localhost:3000';
+  const ctx = await browser.newContext(); await ctx.addCookies([{ name: 'locale', value: 'en', url: base }]); const page = await ctx.newPage(); const bad: string[] = [];
+  const html = () => page.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir, skip: document.querySelector('a.skip')?.textContent ?? '' }));
+  for (const product of PRODUCTS) {
+    await page.goto(`/sites/demo-${product}`); const h = await html();
+    if (h.lang !== 'ar' || h.dir !== 'rtl' || !/[\u0600-\u06FF]/.test(h.skip)) bad.push(`demo-${product}: lang=${h.lang} dir=${h.dir} skip="${h.skip}"`);
+  }
+  await page.goto('/login'); const l = await html(); if (l.lang !== 'en' || l.dir !== 'ltr') bad.push(`/login: lang=${l.lang} dir=${l.dir}`);
+  expect(bad, bad.join('\n')).toEqual([]);
+  await ctx.close();
+});

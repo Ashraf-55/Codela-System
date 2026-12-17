@@ -2,19 +2,18 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
 import { FontLinks } from '@/components/FontLinks';
-import { ROOT_DOMAIN, requestHost, serverApi } from '@/lib/server-api';
+import { serverApi, siteHost } from '@/lib/server-api';
 import type { Locale } from '@/lib/i18n';
 import { RestaurantMenu } from '@/components/RestaurantSite';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Menu', robots: { index: false } };
 interface Site { brand: Record<string, any>; locale: Locale; currency: string; productSlug: string }
-const host = async (slug: string) => (slug === '_host' ? await requestHost() : `${slug}.${ROOT_DOMAIN}`);
 const SAFE = /^#[0-9a-fA-F]{6}$/; const onColor = (bg: string) => (contrastRatio('#ffffff', bg) >= 4.5 ? '#ffffff' : '#0b1b2b');
 
 /** The QR menu of one table: the restaurant's menu, ordering straight to that table (a waiter confirms before the kitchen sees it). */
 export default async function TableMenu(props: { params: Promise<{ slug: string }>; searchParams: Promise<{ t?: string }> }) {
-  const { slug } = await props.params; const { t: token } = await props.searchParams; const h = await host(slug);
+  const { slug } = await props.params; const { t: token } = await props.searchParams; const h = await siteHost(slug);
   const s = (await serverApi<Site>('/public/site', h)).data; if (!s || s.productSlug !== 'restaurant') notFound();
   const locale: Locale = s.locale === 'en' ? 'en' : 'ar'; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const table = token ? (await serverApi<{ number: string; zone: string | null }>(`/public/actions/table?t=${encodeURIComponent(token)}`, h)).data : null;

@@ -16,7 +16,7 @@ import { BusinessSite } from '@/components/BusinessSite';
 import { GenericSection, SiteFooter, sectionContent, type Hours, type SiteContent } from '@/components/SiteSections';
 import { FontLinks } from '@/components/FontLinks';
 import { hasTracker } from '@/lib/track';
-import { ROOT_DOMAIN, requestHost, serverApi } from '@/lib/server-api';
+import { serverApi, siteHost } from '@/lib/server-api';
 import { fieldLabel, fmtMoney, type Locale } from '@/lib/i18n';
 import { SITE_VISUALS, templateByKey, type SiteLocale } from '@codela/shared';
 import { HeroV2, type Trust } from '@/components/site2/HeroV2';
@@ -33,11 +33,10 @@ const HERO_CTA: Record<string, { ar: string; en: string }> = {
   automotive: { ar: 'خدماتنا وقطع الغيار', en: 'Services & parts' }, learning: { ar: 'استكشف الكورسات', en: 'Explore courses' }, construction: { ar: 'شاهد مشروعاتنا', en: 'See our projects' },
   booking: { ar: 'احجز موعدك', en: 'Book your slot' }, fleet: { ar: 'خدمات الشحن', en: 'Shipping services' }, business: { ar: 'خدماتنا', en: 'Our services' },
 };
-const host = async (slug: string) => (slug === '_host' ? await requestHost() : `${slug}.${ROOT_DOMAIN}`);
 
 const previewQs = (tok?: string) => (tok ? `?preview=${encodeURIComponent(tok)}` : '');
 export async function generateMetadata(props: { params: Promise<{ slug: string }>; searchParams?: Promise<{ preview?: string }> }): Promise<Metadata> {
-  const { slug } = await props.params; const sp = props.searchParams ? await props.searchParams : {}; const r = await serverApi<Site>(`/public/site${previewQs(typeof sp.preview === 'string' ? sp.preview : undefined)}`, await host(slug)); if (!r.data) return { title: 'Site not found' };
+  const { slug } = await props.params; const sp = props.searchParams ? await props.searchParams : {}; const r = await serverApi<Site>(`/public/site${previewQs(typeof sp.preview === 'string' ? sp.preview : undefined)}`, await siteHost(slug)); if (!r.data) return { title: 'Site not found' };
   const { brand, seo = {} } = r.data; const title = seo.title || brand.name; const description = seo.description || brand.description || (brand as { tagline?: string | null }).tagline || undefined; const img = seo.ogImage || brand.logoUrl || undefined;
   return { title: { absolute: title }, description, keywords: seo.keywords || undefined, robots: seo.noindex ? { index: false, follow: false } : undefined,
     openGraph: { title, description, siteName: brand.name, type: 'website', ...(img ? { images: [img] } : {}) }, twitter: { card: img ? 'summary_large_image' : 'summary', title, description }, icons: brand.faviconUrl ? { icon: brand.faviconUrl } : undefined };
@@ -46,7 +45,7 @@ const onColor = (bg: string) => (contrastRatio('#ffffff', bg) >= 4.5 ? '#ffffff'
 const SAFE = /^#[0-9a-fA-F]{6}$/;
 
 export default async function TenantSite(props: { params: Promise<{ slug: string }>; searchParams?: Promise<{ preview?: string }> }) {
-  const params = await props.params; const h = await host(params.slug); const sp = props.searchParams ? await props.searchParams : {}; const pvTok = typeof sp.preview === 'string' ? sp.preview : undefined;
+  const params = await props.params; const h = await siteHost(params.slug); const sp = props.searchParams ? await props.searchParams : {}; const pvTok = typeof sp.preview === 'string' ? sp.preview : undefined;
   const site = await serverApi<Site>(`/public/site${previewQs(pvTok)}`, h); if (!site.data) notFound();
   const s = site.data; const meta = (await serverApi<Meta>('/public/site-meta', h)).data; const locale = s.locale === 'en' ? 'en' : 'ar'; const brand = s.brand;
   const primary = SAFE.test(brand.primaryColor ?? '') ? brand.primaryColor : '#0f766e'; const accent = SAFE.test(brand.secondaryColor ?? '') ? brand.secondaryColor : '#b45309';
