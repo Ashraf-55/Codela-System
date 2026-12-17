@@ -23,7 +23,7 @@ const f = (ar: string, en: string) => ({
 export const PRODUCT_THEMES: Record<ProductSlug, ProductTheme> = {
   medical: { primary: '#0E7490', onPrimary: '#FFFFFF', accent: '#15803D', onAccent: '#FFFFFF',
     background: '#F0F9FA', foreground: '#0F2A33', mutedForeground: '#4B6670', radius: '10px',
-    fonts: f('IBM Plex Sans Arabic', 'IBM Plex Sans'),
+    fonts: f('Readex Pro', 'IBM Plex Sans'),
     dark: { background: '#0A1A20', foreground: '#E6F4F7', primary: '#22D3EE', onPrimary: '#042F3A' } },
   realestate: { primary: '#134E4A', onPrimary: '#FFFFFF', accent: '#B45309', onAccent: '#FFFFFF',
     background: '#F7F5EF', foreground: '#1C2B29', mutedForeground: '#55625F', radius: '4px',
@@ -59,6 +59,6 @@ export const PRODUCT_THEMES: Record<ProductSlug, ProductTheme> = {
     dark: { background: '#0A1226', foreground: '#E8EEFC', primary: '#93C5FD', onPrimary: '#0B1E4A' } },
   business: { primary: '#4338CA', onPrimary: '#FFFFFF', accent: '#047857', onAccent: '#FFFFFF',
     background: '#F5F5FB', foreground: '#1A1B3A', mutedForeground: '#53557A', radius: '8px',
-    fonts: f('IBM Plex Sans Arabic', 'Inter Tight'),
+    fonts: f('Readex Pro', 'Inter Tight'),
     dark: { background: '#0E0F24', foreground: '#EDEDFB', primary: '#A5B4FC', onPrimary: '#1E1B4B' } },
 };
