@@ -181,3 +181,17 @@
 - **آخر حزمة:** `deliverables/phase-11/codela-phase11.zip`. اتعملت بـ`git archive`، واتجربت من فك جديد.
 - **خطوات التشغيل على Windows:** `deliverables/phase-11/RUN_PHASE_11.md`.
 - **تفاصيل آخر مرحلة وصورها:** `deliverables/phase-11/PHASE_REPORT.md` و`deliverables/phase-11/screenshots/` (138 صورة، منها لوحات الأنظمة العشرة في Firefox وWebKit).
+
+---
+
+## 9) CODELA 2.0 — المرحلة 1 (Core & Infrastructure)، على فرع `phase-12-core` (17 ديسمبر 2026)
+
+- **الفرع:** `phase-12-core`. ما اتدمجش في `main` لسه، ومستني مراجعتك.
+- **P0 (9 بنود):** خلصت. التقرير: `deliverables/phase-12/P0_REPORT.md`.
+- **P1 (9 بنود):** اتنفذت كلها: القائمة الأساسية، وCSP الصارم، وMFA لفريق المنصة، ومهلة الخمول، وسجل الطلبات، وتشغيل المهام في الخلفية، والاسترجاع من النسخة الاحتياطية، ونقل الخدمات المشتركة، وفهرس التوثيق. التقرير: `deliverables/phase-12/P1_REPORT.md`.
+- **آخر CI** ([run 49952353405](https://github.com/Ashraf-55/Codela-System/actions/runs/49952353405)):
+  - Vitest: 933/933.
+  - Playwright: 194/194 في Chromium وموبايل وFirefox وWebKit، من غير إعادة محاولة.
+  - Lighthouse: 100/100/100 في الصفحات الـ 11 كلها، والأداء فوق 90 في 10 منهم.
+- **اختبار الحمل:** 9/9، وصفر أخطاء.
+- **المرحلة 1 لسه ما اكتملتش:** موقع الطبي أداؤه 87 على CI والحد 90، والـ verify مش هيبقى أخضر غير لما ده يتصلح. التفاصيل والحل المقترح في القسم 7 من تقرير P1.
