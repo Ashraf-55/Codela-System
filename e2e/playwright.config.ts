@@ -13,5 +13,5 @@ export default defineConfig({
   use: { baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000', trace: 'retain-on-failure', screenshot: 'on', video: process.env.E2E_NO_VIDEO ? 'off' : 'retain-on-failure' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], ...chromium } }, { name: 'mobile', use: { ...devices['Pixel 7'], ...chromium }, testMatch: /(^|[\\/])responsive\.spec\.ts$/ },
     // the screen sweep also runs in the other two engines (Safari's WebKit and Firefox), where layout and script differences show up
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /(^|[\\/])sweep\.spec\.ts$/ }, { name: 'webkit', use: { ...devices['Desktop Safari'] }, testMatch: /(^|[\\/])sweep\.spec\.ts$/ }],
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /(^|[\\/])sweep\.spec\.ts$/, grepInvert: /\[en\]/ }, { name: 'webkit', use: { ...devices['Desktop Safari'] }, testMatch: /(^|[\\/])sweep\.spec\.ts$/, grepInvert: /\[en\]/ }],
 });

@@ -10,6 +10,8 @@ import { PRODUCTS, loginUi, menuLinks } from './helpers';
  */
 const DEMO_PW = process.env.DEMO_PASSWORD ?? 'Demo-Pass-2026!'; // the seed's local-only default, the same as apps/api/src/seed-demo.ts
 const WIDTHS = [1440, 390];
+// Arabic (RTL) everywhere; English (LTR) too, in Chromium (playwright.config.ts leaves the [en] titles out of Firefox and WebKit). Audit M-6.
+const LOCALES = ['ar', 'en'] as const;
 
 /** Phone-width usability of the current screen: hard problems (fail) and soft ones (reported). */
 const usability = (page: Page) => page.evaluate(() => {
@@ -31,11 +33,11 @@ const usability = (page: Page) => page.evaluate(() => {
   return { hard, soft };
 });
 
-for (const product of PRODUCTS) for (const width of WIDTHS) {
-  test(`${product} at ${width}px: every screen opens cleanly`, async ({ browser }) => {
+for (const locale of LOCALES) for (const product of PRODUCTS) for (const width of WIDTHS) {
+  test(`${product} at ${width}px${locale === 'en' ? ' [en]' : ''}: every screen opens cleanly`, async ({ browser }) => {
     test.setTimeout(900_000); // 30-70 screens per product; Firefox and WebKit are slower than Chromium
     const base = test.info().project.use.baseURL ?? 'http://localhost:3000'; const origin = new URL(base).origin;
-    const ctx = await browser.newContext({ viewport: { width, height: 900 } }); await ctx.addCookies([{ name: 'locale', value: 'ar', url: base }]);
+    const ctx = await browser.newContext({ viewport: { width, height: 900 } }); await ctx.addCookies([{ name: 'locale', value: locale, url: base }]);
     const page = await ctx.newPage(); let cur = ''; const errs: string[] = []; const soft = new Map<string, number>(); const times: [string, number][] = [];
     page.on('pageerror', (e) => {
       // WebKit reports a same-origin request it cancelled because the page was left (a link prefetch, a fetch in flight) as "... due to access control checks";
@@ -59,6 +61,7 @@ for (const product of PRODUCTS) for (const width of WIDTHS) {
         const text = await page.locator('main').innerText().catch(() => '');
         if (/\bundefined\b|\bNaN\b|\[object Object\]/.test(text)) errs.push(`${p} [text] undefined / NaN / [object Object]`);
         const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); if (over > 2) errs.push(`${p} [sideways scroll] ${over}px`);
+        const dir = await page.evaluate(() => `${document.documentElement.lang}/${document.documentElement.dir}`); if (dir !== (locale === 'en' ? 'en/ltr' : 'ar/rtl')) errs.push(`${p} [direction] html is ${dir}`);
         if (width < 500) { const u = await usability(page); for (const h of u.hard) errs.push(`${p} [phone] ${h}`); for (const s of u.soft) soft.set(s, (soft.get(s) ?? 0) + 1); }
       }
     } finally {

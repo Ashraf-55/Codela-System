@@ -30,7 +30,7 @@ export function watch(page: Page) {
 
 export async function loginUi(page: Page, email: string, password = PW) {
   await page.goto('/login'); await page.getByLabel(/email|البريد/i).fill(email); await page.getByLabel(/password|كلمة/i).fill(password);
-  await page.getByRole('button', { name: /login|دخول/i }).click(); await page.waitForURL(/\/app/);
+  await page.getByRole('button', { name: /log ?in|دخول/i }).click(); await page.waitForURL(/\/app/);
 }
 
 /** Every link of the side menu with its visible name (emoji and icons stripped), all groups opened. */
