@@ -13,6 +13,10 @@ on:
         description: 'Also Firefox + WebKit sweep and Lighthouse'
         type: boolean
         default: true
+      only:
+        description: 'Partial run for a quick check (never acceptance evidence): only these Playwright files, Chromium + phone, then Lighthouse. Empty = the full run.'
+        type: string
+        default: ''
 concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: true
@@ -40,9 +44,12 @@ jobs:
         working-directory: e2e
         run: npx playwright install --with-deps chromium ${{ env.FULL == 'true' && 'firefox webkit' || '' }}
       - name: npm run verify
-        run: npm run verify -- ${{ env.FULL == 'true' && '--all-browsers --lighthouse' || '' }}
+        run: |
+          if [ -n "$ONLY" ]; then echo "PARTIAL RUN, not acceptance evidence: $ONLY"; npm run verify -- --lighthouse -- $ONLY
+          else npm run verify -- ${{ env.FULL == 'true' && '--all-browsers --lighthouse' || '' }}; fi
         env:
           VERIFY_OUT: ${{ runner.temp }}/verify
+          ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.only || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
