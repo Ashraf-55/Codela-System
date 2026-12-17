@@ -33,13 +33,13 @@ const ADD_ONS = [
   { key: 'custom_domain', nameAr: 'دومين مخصص', nameEn: 'Custom domain', price: 9900, type: 'recurring', compat: '*', grants: { customDomain: true } },
   { key: 'whatsapp_notifications', nameAr: 'إشعارات واتساب', nameEn: 'WhatsApp notifications', price: 29900, type: 'recurring', compat: '*', grants: { whatsapp: true } },
   { key: 'sms_notifications', nameAr: 'إشعارات SMS', nameEn: 'SMS notifications', price: 19900, type: 'recurring', compat: '*', grants: { sms: true } },
-  { key: 'ai_assistant', nameAr: 'مساعد الأعمال بالذكاء الاصطناعي', nameEn: 'AI business assistant', price: 49900, type: 'recurring', compat: '*', grants: { aiAssistant: true } },
+  { key: 'ai_assistant', nameAr: 'مساعد الأعمال بالذكاء الاصطناعي', nameEn: 'AI business assistant', price: 49900, type: 'recurring', compat: '*', grants: { aiAssistant: true }, active: false },
   { key: 'premium_templates', nameAr: 'قوالب موقع مميزة', nameEn: 'Premium website templates', price: 39900, type: 'one_time', compat: '*', grants: { premiumTemplates: true } },
-  { key: 'kitchen_display_pro', nameAr: 'شاشة مطبخ متقدمة', nameEn: 'Kitchen display Pro', price: 19900, type: 'recurring', compat: ['restaurant'], grants: { kitchenDisplayPro: true } },
-  { key: 'lab_integration', nameAr: 'ربط المعامل', nameEn: 'Lab integration', price: 24900, type: 'recurring', compat: ['medical'], grants: { labIntegration: true } },
+  { key: 'kitchen_display_pro', nameAr: 'شاشة مطبخ متقدمة', nameEn: 'Kitchen display Pro', price: 19900, type: 'recurring', compat: ['restaurant'], grants: { kitchenDisplayPro: true }, active: false },
+  { key: 'lab_integration', nameAr: 'ربط المعامل', nameEn: 'Lab integration', price: 24900, type: 'recurring', compat: ['medical'], grants: { labIntegration: true }, active: false },
 ] as const;
 
-/** Idempotent: inserts missing products/plans/add-ons, never overwrites admin edits. */
+/** Idempotent: inserts missing products/plans/add-ons, never overwrites admin edits. `active: false` = listed in the catalogue but not offered until its feature exists (audit H-1). */
 export function seedPlatform(db: Db): void {
   db.transaction((tx) => {
     for (const [slug, [ar, en]] of Object.entries(PRODUCT_NAMES)) {
@@ -51,7 +51,7 @@ export function seedPlatform(db: Db): void {
     }
     for (const a of ADD_ONS) {
       tx.insert(addOns).values({ key: a.key, nameAr: a.nameAr, nameEn: a.nameEn, priceMinor: a.price, billingType: a.type,
-        compatibleProducts: (a.compat === '*' ? '*' : [...a.compat]) as string[] | '*', grants: { ...a.grants } }).onConflictDoNothing().run();
+        compatibleProducts: (a.compat === '*' ? '*' : [...a.compat]) as string[] | '*', grants: { ...a.grants }, active: !('active' in a && a.active === false) }).onConflictDoNothing().run();
     }
   });
 }

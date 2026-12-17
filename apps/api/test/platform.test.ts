@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
-import { createDb, seedPlatform } from '@codela/db';
+import { eq } from 'drizzle-orm';
+import { addOns, createDb, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
 
 const reg = (slug: string, productSlug = 'medical') => ({ businessName: `Biz ${slug}`, slug, productSlug, name: 'Owner', email: `o@${slug}.test`, password: 'Str0ng-Pass!1' });
@@ -100,6 +101,7 @@ describe('add-ons marketplace', () => {
   it('lists only compatible add-ons', async () => {
     const med = await signup('med', 'medical');
     const rest = await signup('rest', 'restaurant');
+    db.update(addOns).set({ active: true }).where(eq(addOns.key, 'kitchen_display_pro')).run(); // product-specific add-on, as an admin re-enables it once built (off by default: audit H-1)
     const m = (await med.agent.get('/api/v1/tenant/addons')).body.data.map((a: { key: string }) => a.key);
     const r = (await rest.agent.get('/api/v1/tenant/addons')).body.data.map((a: { key: string }) => a.key);
     expect(m).toContain('extra_employees'); expect(m).not.toContain('kitchen_display_pro');
