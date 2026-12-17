@@ -3,5 +3,5 @@ import { PRODUCT_THEMES, type ProductSlug } from '@codela/design';
 export function fontsHref(slug: string): string {
   const t = PRODUCT_THEMES[slug as ProductSlug] ?? PRODUCT_THEMES.business;
   const fam = [...new Set([t.fonts.ar[0], t.fonts.en[0]])].map((f) => `family=${f.replace(/ /g, '+')}:wght@400;700`).join('&');
-  return `https://fonts.googleapis.com/css2?${fam}&display=swap`;
+  return `https://fonts.googleapis.com/css2?${fam}&display=optional`;
 }
