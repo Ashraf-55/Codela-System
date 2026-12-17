@@ -137,6 +137,9 @@ const sampleValue = (v: unknown, made: Record<string, string[]>): unknown => {
 
 async function main() {
   const db = createDb(databaseFile()); seedPlatform(db);
+  // A demo that shows more than Starter allows trials a bigger plan, set before any of its data so the plan limits hold for it like for anyone:
+  // the company (4 logins) and the restaurant and salon (2 branches each) Professional; the fleet (6 logins, a hub and 3 branches) Business
+  const DEMO_TIER: Partial<Record<string, 'professional' | 'business'>> = { business: 'professional', restaurant: 'professional', booking: 'professional', fleet: 'business' };
   const app = createApp({ db, secureCookies: false, authRateLimitMax: 10_000, publicFormRateLimitMax: 10_000, rootDomain: process.env.ROOT_DOMAIN ?? 'localhost' });
   const rows: string[] = [];
   for (const p of PRODUCTS) {
@@ -144,6 +147,7 @@ async function main() {
     const r = await agent.post('/api/v1/auth/register-business').send({ businessName: NAMES[p], slug, productSlug: p, name: 'مدير تجريبي', email: `${slug}@demo.local`, password: PASSWORD });
     if (r.status !== 201) { rows.push(`${p}: skipped (${r.status} ${r.body?.error?.message ?? ''})`); continue; }
     const csrf = r.body.data.csrfToken as string; let ok = 0, bad = 0; const made: Record<string, string[]> = {};
+    const tier = DEMO_TIER[p]; if (tier) db.$client.prepare('update subscriptions set plan_id = (select id from plans where product_slug = ? and tier = ?) where tenant_id = ?').run(p, tier, r.body.data.tenant.id);
     for (const [entity, raw] of SAMPLES[p] ?? []) {
       const body = sampleValue(raw, made) as object; const [key, n] = entity.split('@');
       const c = n === undefined ? await agent.post(`/api/v1/tenant/p/${key}`).set('x-csrf-token', csrf).send(body) : await agent.patch(`/api/v1/tenant/p/${key}/${made[key]?.[Number(n)]}`).set('x-csrf-token', csrf).send(body);
@@ -152,8 +156,6 @@ async function main() {
     await agent.get('/api/v1/tenant/site'); const pub = await agent.post('/api/v1/tenant/site/publish').set('x-csrf-token', csrf);
     if (pub.status !== 200) console.error(`[seed:demo] ${p} site publish failed: ${pub.status}`);
     if (p === 'business') { // a project with stages, tasks, cost and a deliverable, and an employee login that sees only their own tasks
-      // the demo company shows four logins (owner, employee, designer, department manager): it trials the Professional plan (10 users) instead of Starter (3)
-      db.$client.prepare("update subscriptions set plan_id = (select id from plans where product_slug = 'business' and tier = 'professional') where tenant_id = ?").run(r.body.data.tenant.id);
       const login = async (name: string, email: string, role: string) => { const x = await agent.post('/api/v1/tenant/employees').set('x-csrf-token', csrf).send({ name, email, password: PASSWORD, role }); if (x.status !== 201) console.error(`[seed:demo] login ${email} failed: ${x.status} ${x.body?.error?.message}`); };
       const mk = async (entity: string, body: object) => (await agent.post(`/api/v1/tenant/p/${entity}`).set('x-csrf-token', csrf).send(body)).body.data?.id as string;
       const cust = await mk('customer', { name: 'شركة النور (تجريبي)', phone: '01012345678', email: 'client@demo.local', company: 'شركة النور للتجارة' }); const mona = await mk('employee', { name: 'منى (مدير المشروع)', email: 'mona@demo.local' }); const emp = await mk('employee', { name: 'موظف تجريبي', email: 'emp@demo.local' });
@@ -396,8 +398,6 @@ async function main() {
       rows.push(`ecommerce: orders ${a1.body.data?.orderCode} (awaiting payment) and ${a2.body.data?.orderCode} (cash on delivery, confirmed); track with phone 01033344455`);
     }
     if (p === 'fleet' && made.driver?.[0]) { // the driver portal (/driver) for the first demo driver
-      // the demo fleet shows six logins (owner, driver, four job roles): like the demo company it trials the Professional plan instead of Starter (3 users)
-      db.$client.prepare("update subscriptions set plan_id = (select id from plans where product_slug = 'fleet' and tier = 'professional') where tenant_id = ?").run(r.body.data.tenant.id);
       const x = await agent.post('/api/v1/tenant/fleet/driver-accounts').set('x-csrf-token', csrf).send({ driverId: made.driver[0], email: 'driver@demo.local', password: PASSWORD });
       rows.push(`fleet: driver portal login driver@demo.local (${x.status === 201 ? 'created' : 'not created: ' + x.status})`);
       // the job roles: the accountant reviews the settlement the owner prepared; the owner cannot review his own

@@ -5,6 +5,7 @@ import { ERROR_MESSAGES } from './labels';
 import { assertNotDuplicate, syncParty, unlinkParty } from '../parties';
 import { bumpTenant, tenantVersion } from '../cache';
 import { heavyQuery } from '../heavy';
+import { assertWithinLimit } from '../entitlements';
 import { ftsQuery, indexEntity, normalize, removeFromIndex } from '../search';
 import { validateData, type EntityDef, type FieldDef, type HookCtx, type ProductDef, type RecordRow } from './framework';
 
@@ -109,6 +110,7 @@ function insertRow(c: Ctx, db: Db, def: EntityDef, data: Record<string, unknown>
 
 export function createRecord(c: Ctx, def: EntityDef, input: unknown, opts: { system?: boolean; dupCheck?: boolean } = {}): RecordRow {
   if (def.noCreate && !opts.system) throw new HttpError(405, 'METHOD_NOT_ALLOWED', `${def.labelEn} records are created automatically`);
+  if (def.key === 'branch') assertWithinLimit(c.db, c.tenantId, 'maxBranches'); // the plan's branch limit holds for new branches; existing ones are kept (audit H-2)
   const { data, errors, codes } = validateData(def, input, { partial: false });
   if (Object.keys(errors).length) throw validationError(errors, codes);
   try {

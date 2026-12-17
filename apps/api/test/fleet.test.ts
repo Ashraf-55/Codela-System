@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
-import { setup, tenantClient, employeeAgent, type TC } from './_helpers';
+import { setup, tenantClient, onTier, employeeAgent, type TC } from './_helpers';
 
 let ctx: ReturnType<typeof setup>;
 beforeEach(() => { ctx = setup(); });
@@ -8,6 +8,7 @@ const fleet = (slug = 'alpha') => tenantClient(ctx.app, slug, 'fleet');
 const host = (slug = 'alpha') => `${slug}.codela.test`;
 
 async function seed(f: TC) {
+  onTier(ctx.db, f, 'business'); // more than one branch: needs more than Starter's limit
   const branch = (await f.create('branch', { name: 'Cairo Hub', address: '1 Ring Rd' })).body.data;
   const sender = (await f.create('customer', { name: 'Shop Sender', phone: '01001234567' })).body.data;
   await f.create('shippingFeeRule', { name: 'Standard', serviceType: 'standard', baseFee: 5000, perKgFee: 1500, includedKg: 1, codFeeBp: 200 });

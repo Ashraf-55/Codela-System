@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { setup, tenantClient, type TC } from './_helpers';
+import { setup, tenantClient, onTier, type TC } from './_helpers';
 import { haversineKm } from '../src/products/defs/fleet-or';
 import { productOf } from '../src/products/routes';
 import { makeHookCtx } from '../src/products/store';
@@ -12,6 +12,7 @@ const fleet = (slug = 'alpha') => tenantClient(ctx.app, slug, 'fleet');
 // a branch in Heliopolis and drop points around east Cairo
 const P = { branch: ['30.0900', '31.3200'], nasr: ['30.0566', '31.3301'], korba: ['30.0911', '31.3225'], tagamoa: ['30.0074', '31.4913'], rehab: ['30.0580', '31.4920'], nozha: ['30.1080', '31.3510'], shorouk: ['30.1210', '31.6070'] };
 async function seed(f: TC) {
+  onTier(ctx.db, f, 'professional'); // more than one branch: needs more than Starter's limit
   const branch = (await f.create('branch', { name: 'Heliopolis', lat: P.branch[0], lng: P.branch[1] })).body.data;
   const area = (await f.create('area', { name: 'East Cairo', branchId: branch.id, lat: '30.0700', lng: '31.3400' })).body.data;
   const nowhere = (await f.create('area', { name: 'Unmapped', branchId: branch.id })).body.data;

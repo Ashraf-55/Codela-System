@@ -3,7 +3,7 @@ import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { notificationOutbox, records } from '@codela/db';
 import { FIND_MAX_ROWS } from '../src/products/store';
-import { setup, tenantClient, type TC } from './_helpers';
+import { setup, tenantClient, onTier, type TC } from './_helpers';
 
 // Salon gaps (plan 7.6): monthly memberships, segments + campaigns, suppliers / purchase orders / stock per branch, staff who see only their own
 // schedule, online deposit that confirms the booking, and the calendar range filter.
@@ -15,6 +15,7 @@ const dayOffset = (n: number) => new Date(Date.now() + n * 86_400_000).toISOStri
 const nextWeekday = (weekday: number, min = 10) => { let n = min; while (new Date(`${dayOffset(n)}T00:00:00Z`).getUTCDay() !== weekday) n++; return dayOffset(n); };
 const MON = nextWeekday(1);
 async function seed(s: TC) {
+  onTier(ctx.db, s, 'professional'); // more than one branch: needs more than Starter's limit
   const branch = (await s.create('branch', { name: 'Maadi' })).body.data; const branch2 = (await s.create('branch', { name: 'Zamalek' })).body.data;
   const facial = (await s.create('service', { name: 'Facial', durationMin: 60, price: 30000 })).body.data;
   const nora = (await s.create('staff', { name: 'Nora', email: 'nora@gap.test', branchId: branch.id, skills: [{ serviceId: facial.id }] })).body.data;

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { notificationOutbox } from '@codela/db';
-import { setup, tenantClient, type TC } from './_helpers';
+import { setup, tenantClient, onTier, type TC } from './_helpers';
 
 // Restaurant gaps (plan 7.2): order types and the parked order, QR table orders, waitlist, joined tables, voiding with a reason, merging bills,
 // branch prices, supplier returns, loyalty points by phone, the books fed by sales/purchases/stock, and theoretical vs actual usage.
@@ -96,6 +96,7 @@ describe('cashier: void with a reason and merge bills', () => {
 describe('branches, purchasing, loyalty and the books', () => {
   it('a branch price replaces the menu price there only; a branch that does not sell an item refuses it', async () => {
     const s = await tenantClient(ctx.app, 'rg-a', 'restaurant'); const x = await seed(s);
+    onTier(ctx.db, s, 'professional'); // two branches: more than Starter's one
     const b1 = (await s.create('branch', { name: 'Nasr City' })).body.data; const b2 = (await s.create('branch', { name: 'Zayed' })).body.data;
     expect((await s.create('branchPrice', { branchId: b1.id, itemId: x.burger.id, price: 12000 })).status).toBe(201);
     expect((await s.create('branchPrice', { branchId: b1.id, itemId: x.burger.id, price: 13000 })).status).toBe(409);

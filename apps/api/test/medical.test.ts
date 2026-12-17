@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { createDb, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
+import { onTier } from './_helpers';
 
 let db: ReturnType<typeof createDb>; let app: ReturnType<typeof createApp>;
 beforeEach(() => { db = createDb(':memory:'); seedPlatform(db); app = createApp({ db, secureCookies: false, authRateLimitMax: 1000, publicFormRateLimitMax: 1000, rootDomain: 'codela.test' }); });
@@ -367,6 +368,7 @@ describe('pharmacy, radiology, branches/map, clinic timezone', () => {
   });
   it('branches with a map are public; online slots carry the branch of the schedule window; the booking stores it', async () => {
     const c = await clinic(); const s = await seed(c); const H = 'alpha.codela.test'; const DAY = (() => { for (let n = 10; ; n++) { const d = new Date(Date.now() + n * 86_400_000); if (d.getUTCDay() === 0) return d.toISOString().slice(0, 10); } })();
+    onTier(db, c, 'professional'); // two branches: more than Starter's one
     const b1 = (await c.create('branch', { name: 'Maadi', address: '1 Road 9', mapEmbedUrl: 'https://www.google.com/maps/embed?pb=abc' })).body.data; await c.create('branch', { name: 'Closed', active: false });
     await c.create('doctorSchedule', { doctorId: s.doc.id, branchId: b1.id, weekday: 0, from: '10:00', to: '11:00' });
     const pub = (await request(app).get('/api/v1/public/catalog/branch').set('Host', H)).body.data; expect(pub.map((x: { name: string }) => x.name)).toEqual(['Maadi']); expect(pub[0].mapEmbedUrl).toContain('google.com/maps/embed');

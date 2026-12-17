@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { setup, tenantClient, employeeAgent, type TC } from './_helpers';
+import { setup, tenantClient, onTier, employeeAgent, type TC } from './_helpers';
 
 // Phase 5, batch 3 (plan 7.3): approval permissions, transfer review and partial receipt, supplier bills and returns, discount approval,
 // returns without an invoice, several suppliers per part, the journal / trial balance / profit and loss, and stock analytics.
@@ -9,6 +9,7 @@ const shop = (slug = 'alpha') => tenantClient(ctx.app, slug, 'automotive');
 const P = '/api/v1/tenant/p';
 
 async function base(g: TC) {
+  onTier(ctx.db, g, 'professional'); // more than one branch: needs more than Starter's limit
   const maadi = (await g.create('branch', { name: 'Maadi' })).body.data; const nasr = (await g.create('branch', { name: 'Nasr City' })).body.data;
   const filter = (await g.create('sparePart', { sku: 'OF-1', name: 'Oil filter', price: 8000, cost: 5000, reorderLevel: 2 })).body.data;
   const cust = (await g.create('customer', { name: 'Garage Co', phone: '01001234567' })).body.data;

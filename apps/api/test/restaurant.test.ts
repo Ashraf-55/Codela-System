@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
-import { setup, tenantClient, employeeAgent, type TC } from './_helpers';
+import { setup, tenantClient, onTier, employeeAgent, type TC } from './_helpers';
 import { records } from '@codela/db';
 import { FIND_MAX_ROWS } from '../src/products/store';
 
@@ -271,6 +271,7 @@ describe('per-branch inventory', () => {
 
   it('branch stock is separate: movements, order deductions and transfers never touch another branch', async () => {
     const r = await rest(); const x = await seed(r, 0);
+    onTier(ctx.db, r, 'professional'); // two branches: more than Starter's one
     const b1 = (await r.create('branch', { name: 'Zamalek' })).body.data, b2 = (await r.create('branch', { name: 'Maadi' })).body.data;
     expect((await r.create('ingredientMovement', { ingredientId: x.beef.id, type: 'in', qty: 1000, branchId: b1.id })).status).toBe(201);
     expect(await bal(r, x.beef.id, b1.id)).toBe(1000); expect(await bal(r, x.beef.id, b2.id)).toBe(0); expect(await stock(r, x.beef.id)).toBe(1000);
