@@ -23,7 +23,7 @@ export async function business(browser: Browser, product: string, opts: { name?:
 export function watch(page: Page) {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  page.on('requestfailed', (r) => { const err = r.failure()?.errorText ?? ''; if (err.includes('ERR_ABORTED') || /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(r.url())) return; problems.push(`requestfailed: ${r.url()} ${err}`); });
+  page.on('requestfailed', (r) => { const err = r.failure()?.errorText ?? ''; if (err.includes('ERR_ABORTED')) return; problems.push(`requestfailed: ${r.url()} ${err}`); });
   page.on('response', (r) => { if (r.status() >= 500) problems.push(`HTTP ${r.status()}: ${r.url()}`); });
   return problems;
 }

@@ -1,0 +1,84 @@
+{
+  "Almarai": {
+    "400-arabic": "/fonts/almarai-400-arabic.woff2",
+    "400-latin": "/fonts/almarai-400-latin.woff2",
+    "700-arabic": "/fonts/almarai-700-arabic.woff2",
+    "700-latin": "/fonts/almarai-700-latin.woff2"
+  },
+  "Archivo": {
+    "400-latin": "/fonts/archivo-400-latin.woff2",
+    "700-latin": "/fonts/archivo-700-latin.woff2"
+  },
+  "Barlow Condensed": {
+    "400-latin": "/fonts/barlow-condensed-400-latin.woff2",
+    "700-latin": "/fonts/barlow-condensed-700-latin.woff2"
+  },
+  "Cairo": {
+    "400-arabic": "/fonts/cairo-400-arabic.woff2",
+    "400-latin": "/fonts/cairo-400-latin.woff2",
+    "700-arabic": "/fonts/cairo-700-arabic.woff2",
+    "700-latin": "/fonts/cairo-700-latin.woff2"
+  },
+  "DM Sans": {
+    "400-latin": "/fonts/dm-sans-400-latin.woff2",
+    "700-latin": "/fonts/dm-sans-700-latin.woff2"
+  },
+  "El Messiri": {
+    "400-arabic": "/fonts/el-messiri-400-arabic.woff2",
+    "400-latin": "/fonts/el-messiri-400-latin.woff2",
+    "700-arabic": "/fonts/el-messiri-700-arabic.woff2",
+    "700-latin": "/fonts/el-messiri-700-latin.woff2"
+  },
+  "Fraunces": {
+    "400-latin": "/fonts/fraunces-400-latin.woff2",
+    "700-latin": "/fonts/fraunces-700-latin.woff2"
+  },
+  "IBM Plex Sans": {
+    "400-latin": "/fonts/ibm-plex-sans-400-latin.woff2",
+    "700-latin": "/fonts/ibm-plex-sans-700-latin.woff2"
+  },
+  "IBM Plex Sans Arabic": {
+    "400-arabic": "/fonts/ibm-plex-sans-arabic-400-arabic.woff2",
+    "400-latin": "/fonts/ibm-plex-sans-arabic-400-latin.woff2",
+    "700-arabic": "/fonts/ibm-plex-sans-arabic-700-arabic.woff2",
+    "700-latin": "/fonts/ibm-plex-sans-arabic-700-latin.woff2"
+  },
+  "Inter Tight": {
+    "400-latin": "/fonts/inter-tight-400-latin.woff2",
+    "700-latin": "/fonts/inter-tight-700-latin.woff2"
+  },
+  "Manrope": {
+    "400-latin": "/fonts/manrope-400-latin.woff2",
+    "700-latin": "/fonts/manrope-700-latin.woff2"
+  },
+  "Noto Kufi Arabic": {
+    "400-arabic": "/fonts/noto-kufi-arabic-400-arabic.woff2",
+    "400-latin": "/fonts/noto-kufi-arabic-400-latin.woff2",
+    "700-arabic": "/fonts/noto-kufi-arabic-700-arabic.woff2",
+    "700-latin": "/fonts/noto-kufi-arabic-700-latin.woff2"
+  },
+  "Nunito Sans": {
+    "400-latin": "/fonts/nunito-sans-400-latin.woff2",
+    "700-latin": "/fonts/nunito-sans-700-latin.woff2"
+  },
+  "Playfair Display": {
+    "400-latin": "/fonts/playfair-display-400-latin.woff2",
+    "700-latin": "/fonts/playfair-display-700-latin.woff2"
+  },
+  "Readex Pro": {
+    "400-arabic": "/fonts/readex-pro-400-arabic.woff2",
+    "400-latin": "/fonts/readex-pro-400-latin.woff2",
+    "700-arabic": "/fonts/readex-pro-700-arabic.woff2",
+    "700-latin": "/fonts/readex-pro-700-latin.woff2"
+  },
+  "Space Grotesk": {
+    "400-latin": "/fonts/space-grotesk-400-latin.woff2",
+    "700-latin": "/fonts/space-grotesk-700-latin.woff2"
+  },
+  "Tajawal": {
+    "400-arabic": "/fonts/tajawal-400-arabic.woff2",
+    "400-latin": "/fonts/tajawal-400-latin.woff2",
+    "700-arabic": "/fonts/tajawal-700-arabic.woff2",
+    "700-latin": "/fonts/tajawal-700-latin.woff2"
+  }
+}

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import './fonts.css';
 import './globals.css';
 import './design-v2.css';
 import './site-engine.css';
