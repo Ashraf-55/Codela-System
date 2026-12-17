@@ -4,6 +4,7 @@ Separate from the root workspace on purpose (the root `npm ci` is unaffected).
 ## One command (recommended)
 From the repo root: `npm run verify`. It runs lint, typecheck, Vitest and the build, then starts the API and the built web app on their own ports (4100 / 3100) with a fresh database (demo data + a throw-away admin) and runs this suite against them. The same command runs in GitHub Actions (`.github/workflows/verify.yml`).
 - `npm run verify -- --all-browsers` adds the screen sweep in Firefox and WebKit (nightly in CI).
+- `npm run verify` ends with the page-weight budget: `npm run size` (in e2e) prints the HTML, CSS and JS each public page loads before its first paint and fails when a page is over its line in `scripts/site-size-budget.json` (raw KB). After a change that makes pages lighter, `npm run size -- --write` records the new sizes (+3%) so they cannot grow back.
 - `npm run verify -- --lighthouse` adds the Lighthouse bar: each page runs 3 times (`LH_RUNS`); accessibility, best practices and SEO = 100 in every run, and the median performance ≥ 90 (every run is printed).
 - `npm run verify -- --skip-check -- tests/tour.spec.ts` skips step 1 and runs one spec.
 Reports go to the OS temp folder (`VERIFY_OUT`), never into the repo.

@@ -1,0 +1,57 @@
+{
+  "/login": {
+    "html": 10,
+    "css": 56,
+    "js": 494
+  },
+  "/sites/demo-medical": {
+    "html": 61,
+    "css": 68,
+    "js": 638
+  },
+  "/sites/demo-realestate": {
+    "html": 55,
+    "css": 68,
+    "js": 638
+  },
+  "/sites/demo-ecommerce": {
+    "html": 49,
+    "css": 68,
+    "js": 638
+  },
+  "/sites/demo-restaurant": {
+    "html": 57,
+    "css": 68,
+    "js": 638
+  },
+  "/sites/demo-automotive": {
+    "html": 58,
+    "css": 68,
+    "js": 638
+  },
+  "/sites/demo-learning": {
+    "html": 51,
+    "css": 68,
+    "js": 638
+  },
+  "/sites/demo-construction": {
+    "html": 45,
+    "css": 68,
+    "js": 638
+  },
+  "/sites/demo-booking": {
+    "html": 64,
+    "css": 68,
+    "js": 638
+  },
+  "/sites/demo-fleet": {
+    "html": 73,
+    "css": 68,
+    "js": 638
+  },
+  "/sites/demo-business": {
+    "html": 45,
+    "css": 68,
+    "js": 638
+  }
+}

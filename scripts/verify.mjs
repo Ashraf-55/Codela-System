@@ -2,7 +2,7 @@
 //   1. npm run check: lint, typecheck, unit + API tests (Vitest), production build of the web app
 //   2. a fresh database with the demo data (seed:demo) and a throw-away platform admin (create-admin, random password and two-step sign-in secret)
 //   3. the API and the built web app on their own ports (4100 / 3100), so a running dev server is not disturbed
-//   4. the Playwright suite against them (Chromium + phone). --all-browsers adds the screen sweep in Firefox and WebKit; --lighthouse adds the Lighthouse bar
+//   4. the Playwright suite against them (Chromium + phone), then the page-weight budget (e2e/scripts/site-size.mjs). --all-browsers adds the screen sweep in Firefox and WebKit; --lighthouse adds the Lighthouse bar
 // Options: --skip-check (step 1 already done), --all-browsers, --projects=firefox,webkit (only these), --lighthouse, -- <extra playwright args>.  Reports go to $VERIFY_OUT (default: the OS temp folder), never into the repo.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -47,6 +47,8 @@ const projects = (only ?? ['chromium', 'mobile', ...(has('--all-browsers') ? ['f
 const e2eEnv = { E2E_BASE_URL: `http://localhost:${WEB_PORT}`, E2E_ADMIN_EMAIL: admin.email, E2E_ADMIN_PASSWORD: admin.password, E2E_ADMIN_TOTP_SECRET: admin.totp, E2E_NO_VIDEO: '1', PLAYWRIGHT_HTML_OUTPUT_DIR: join(OUT, 'report'), PLAYWRIGHT_HTML_OPEN: 'never' };
 const pw = spawnSync('npx', ['playwright', 'test', ...projects, '--retries=0', '--reporter=list,html', `--output=${join(OUT, 'results')}`, ...extra], { cwd: join(ROOT, 'e2e'), stdio: 'inherit', shell: win, env: { ...process.env, ...e2eEnv } });
 let failed = pw.status !== 0;
+// the weight each public page loads before its first paint stays within its budget (performance plan, stage 0)
+if (!failed) { step('page weight'); failed = spawnSync('npm', ['run', 'size'], { cwd: join(ROOT, 'e2e'), stdio: 'inherit', shell: win, env: { ...process.env, E2E_BASE_URL: `http://localhost:${WEB_PORT}` } }).status !== 0; }
 if (!failed && has('--lighthouse')) { step('Lighthouse'); failed = spawnSync('npm', ['run', 'lighthouse'], { cwd: join(ROOT, 'e2e'), stdio: 'inherit', shell: win, env: { ...process.env, E2E_BASE_URL: `http://localhost:${WEB_PORT}` } }).status !== 0; }
 stop();
 console.log(failed ? `\nverify: FAILED (report: ${join(OUT, 'report')})` : `\nverify: all green (report: ${join(OUT, 'report')})`);

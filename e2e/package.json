@@ -6,7 +6,8 @@
     "test": "playwright test",
     "test:headed": "playwright test --headed",
     "install:browsers": "playwright install chromium firefox webkit",
-    "lighthouse": "node scripts/lighthouse.mjs"
+    "lighthouse": "node scripts/lighthouse.mjs",
+    "size": "node scripts/site-size.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
