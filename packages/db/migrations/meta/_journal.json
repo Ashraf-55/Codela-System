@@ -225,6 +225,13 @@
       "when": 1799100000000,
       "tag": "0031_unbuilt_addons",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1799200000000,
+      "tag": "0032_pause_advanced_reports",
+      "breakpoints": true
     }
   ]
 }

@@ -29,7 +29,7 @@ const ADD_ONS = [
   { key: 'extra_employees', nameAr: 'موظفون إضافيون (+5)', nameEn: 'Extra employees (+5)', price: 14900, type: 'recurring', compat: '*', grants: { maxEmployees: 5 } },
   { key: 'extra_branches', nameAr: 'فروع إضافية (+2)', nameEn: 'Extra branches (+2)', price: 19900, type: 'recurring', compat: '*', grants: { maxBranches: 2 } },
   { key: 'extra_storage', nameAr: 'مساحة تخزين إضافية (+5GB)', nameEn: 'Extra storage (+5GB)', price: 9900, type: 'recurring', compat: '*', grants: { storageMb: 5000 } },
-  { key: 'advanced_reports', nameAr: 'تقارير متقدمة', nameEn: 'Advanced reports', price: 24900, type: 'recurring', compat: '*', grants: { advancedReports: true } },
+  { key: 'advanced_reports', nameAr: 'تقارير متقدمة', nameEn: 'Advanced reports', price: 24900, type: 'recurring', compat: '*', grants: { advancedReports: true }, active: false }, // paused until its reports are decided (audit H-2)
   { key: 'custom_domain', nameAr: 'دومين مخصص', nameEn: 'Custom domain', price: 9900, type: 'recurring', compat: '*', grants: { customDomain: true } },
   { key: 'whatsapp_notifications', nameAr: 'إشعارات واتساب', nameEn: 'WhatsApp notifications', price: 29900, type: 'recurring', compat: '*', grants: { whatsapp: true } },
   { key: 'sms_notifications', nameAr: 'إشعارات SMS', nameEn: 'SMS notifications', price: 19900, type: 'recurring', compat: '*', grants: { sms: true } },

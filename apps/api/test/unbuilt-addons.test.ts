@@ -9,6 +9,7 @@ import { createApp } from '../src/app';
 /** Audit H-1: add-ons whose feature does not exist in the product must not be offered or sold (no code reads their grants). */
 const UNBUILT = ['ai_assistant', 'kitchen_display_pro', 'lab_integration'];
 const MIGRATION = path.resolve(__dirname, '../../../packages/db/migrations/0031_unbuilt_addons.sql');
+const PAUSE_REPORTS = path.resolve(__dirname, '../../../packages/db/migrations/0032_pause_advanced_reports.sql');
 
 let db: ReturnType<typeof createDb>; let app: ReturnType<typeof createApp>;
 beforeEach(() => { db = createDb(':memory:'); seedPlatform(db); app = createApp({ db, secureCookies: false, authRateLimitMax: 1000, sandboxBilling: true }); });
@@ -43,5 +44,31 @@ describe('add-ons that are not built yet (audit H-1)', () => {
     for (const k of UNBUILT) expect(db.select({ a: addOns.active }).from(addOns).where(eq(addOns.key, k)).get()!.a).toBe(false);
     expect(db.select({ a: addOns.active }).from(addOns).where(eq(addOns.key, 'extra_employees')).get()!.a).toBe(true);
     expect(db.select().from(tenantAddOns).where(eq(tenantAddOns.tenantId, t.id)).all()).toHaveLength(1); // nothing deleted
+  });
+  it('a business that already holds one still sees it, marked as no longer sold, and can cancel it but not buy it again', async () => {
+    const t = await signup('u-holder', 'restaurant'); const ends = new Date(Date.now() + 20 * 86_400_000).toISOString();
+    db.insert(tenantAddOns).values({ tenantId: t.id, addOnKey: 'kitchen_display_pro', status: 'active', startedAt: new Date().toISOString(), expiresAt: ends }).run();
+    const mine = ((await t.agent.get('/api/v1/tenant/addons')).body.data as { key: string; status: string; onSale: boolean; expiresAt: string }[]).find((a) => a.key === 'kitchen_display_pro');
+    expect(mine).toMatchObject({ status: 'active', onSale: false, expiresAt: ends });
+    expect(((await t.agent.get('/api/v1/tenant/addons')).body.data as { key: string; onSale: boolean }[]).find((a) => a.key === 'extra_employees')!.onSale).toBe(true);
+    expect((await t.agent.post('/api/v1/tenant/addons/kitchen_display_pro/activate').set('x-csrf-token', t.csrf)).status).toBe(404);
+    expect((await t.agent.post('/api/v1/tenant/addons/kitchen_display_pro/cancel').set('x-csrf-token', t.csrf)).status).toBe(200);
+    expect(db.select().from(tenantAddOns).where(eq(tenantAddOns.tenantId, t.id)).all()).toHaveLength(1); // the record stays
+  });
+});
+
+/** Audit H-2: the advanced-reports add-on is paused until it is decided which reports it includes; whoever has it keeps it. */
+describe('advanced reports add-on, paused (audit H-2)', () => {
+  it('is not offered or sold, and the migration keeps what a business already has', async () => {
+    const t = await signup('u-rep', 'business');
+    expect(((await t.agent.get('/api/v1/tenant/addons')).body.data as { key: string }[]).map((a) => a.key)).not.toContain('advanced_reports');
+    expect((await t.agent.post('/api/v1/tenant/addons/advanced_reports/activate').set('x-csrf-token', t.csrf)).status).toBe(404);
+    db.update(addOns).set({ active: true }).where(eq(addOns.key, 'advanced_reports')).run(); // a database from before the migration
+    db.insert(tenantAddOns).values({ tenantId: t.id, addOnKey: 'advanced_reports', status: 'active', startedAt: new Date().toISOString() }).run();
+    db.$client.exec(readFileSync(PAUSE_REPORTS, 'utf8'));
+    expect(db.select({ a: addOns.active }).from(addOns).where(eq(addOns.key, 'advanced_reports')).get()!.a).toBe(false);
+    const sub = (await t.agent.get('/api/v1/tenant/subscription')).body.data;
+    expect(sub.limits.advancedReports).toBe(true); // the holder keeps what they paid for
+    expect(((await t.agent.get('/api/v1/tenant/addons')).body.data as { key: string; onSale: boolean }[]).find((a) => a.key === 'advanced_reports')!.onSale).toBe(false);
   });
 });

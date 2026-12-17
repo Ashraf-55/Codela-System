@@ -399,9 +399,11 @@ export function createApp(opts: AppOptions) {
   authed.get('/tenant/addons', requirePermission('subscription.manage'), (req, res) => {
     const tenantId = req.auth!.tenantId;
     const mine = new Map(db.select().from(tenantAddOns).where(eq(tenantAddOns.tenantId, tenantId)).all().map((r) => [r.addOnKey, r]));
-    const all = db.select().from(addOns).where(eq(addOns.active, true)).all()
-      .filter((a) => a.compatibleProducts === '*' || a.compatibleProducts.includes(tenantProductSlug(tenantId)));
-    res.json({ data: all.map((a) => ({ key: a.key, nameAr: a.nameAr, nameEn: a.nameEn, description: a.description, priceMinor: a.priceMinor,
+    // what is on sale for this product, plus an add-on no longer sold that the business still holds, so its purchase stays visible (and cancellable)
+    const held = (k: string) => ['active', 'renewal_due'].includes(mine.get(k)?.status ?? '');
+    const all = db.select().from(addOns).all()
+      .filter((a) => (a.active || held(a.key)) && (a.compatibleProducts === '*' || a.compatibleProducts.includes(tenantProductSlug(tenantId))));
+    res.json({ data: all.map((a) => ({ key: a.key, nameAr: a.nameAr, nameEn: a.nameEn, description: a.description, priceMinor: a.priceMinor, onSale: a.active,
       currency: a.currency, billingType: a.billingType, status: mine.get(a.key)?.status ?? 'available', expiresAt: mine.get(a.key)?.expiresAt ?? null })) });
   });
   authed.post('/tenant/addons/:key/activate', requirePermission('subscription.manage'), (req, res, next) => {

@@ -7,7 +7,7 @@ import { useI18n } from '@/components/Providers';
 import { ManualPayment } from '@/components/ManualPayment';
 
 interface Sub { paymentMode?: string; status: string; billingPeriod: string; currentPeriodEnd: string | null; trialEndsAt: string | null; cancelAtPeriodEnd: boolean; access: string; plan: { tier: string; nameAr: string; nameEn: string; priceMonthly: number; priceAnnual: number; currency: string }; limits: Record<string, number | boolean>; usage: Record<string, number> }
-interface AddOn { key: string; nameAr: string; nameEn: string; priceMinor: number; currency: string; billingType: string; status: string; expiresAt?: string | null }
+interface AddOn { key: string; nameAr: string; nameEn: string; priceMinor: number; currency: string; billingType: string; status: string; onSale?: boolean; expiresAt?: string | null }
 export default function Billing() {
   const app = useApp(); const { t, locale } = useI18n(); const sub = useAsync(() => api<Sub>('/tenant/subscription'), []); const add = useAsync(() => api<AddOn[]>('/tenant/addons').catch(() => ({ data: [] as AddOn[] })), []); const inv = useAsync(() => api<any[]>('/tenant/billing/invoices').catch(() => ({ data: [] as any[] })), []);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const [period, setPeriod] = useState('monthly'); const [pre, setPre] = useState<string | undefined>();
@@ -40,7 +40,8 @@ export default function Billing() {
         {!add.data?.data.length ? <p className="muted">{t('empty')}</p> : <div className="grid g3">{add.data.data.map((a) => (
           <div key={a.key} className="card flat stack"><b>{locale === 'ar' ? a.nameAr : a.nameEn}</b><span className="muted small">{fmtMoney(a.priceMinor, a.currency, locale)} · {a.billingType === 'recurring' ? t('perMonth') : '—'}</span>
             {['active', 'renewal_due'].includes(a.status) && <button className="btn sm danger" disabled={!canManage} onClick={() => act(`/tenant/addons/${a.key}/cancel`)}>{t('cancel')}</button>}
-            {(['available', 'canceled', 'expired', 'renewal_due'].includes(a.status)) && <button className="btn sm primary" disabled={!canManage} onClick={() => { if (s.paymentMode === 'sandbox') void act(`/tenant/addons/${a.key}/activate`); else { setPre(`addon:${a.key}`); document.getElementById('manual-pay')?.scrollIntoView({ behavior: 'smooth' }); } }}>{s.paymentMode === 'sandbox' ? t('activate') : a.status === 'renewal_due' || a.status === 'expired' ? (locale === 'ar' ? 'جدّد' : 'Renew') : (locale === 'ar' ? 'اشترِ' : 'Buy')}</button>}
+            {a.onSale === false && <span className="badge" role="status">{locale === 'ar' ? 'لم تعد متاحة للشراء' : 'No longer sold'}</span>}
+            {a.onSale !== false && (['available', 'canceled', 'expired', 'renewal_due'].includes(a.status)) && <button className="btn sm primary" disabled={!canManage} onClick={() => { if (s.paymentMode === 'sandbox') void act(`/tenant/addons/${a.key}/activate`); else { setPre(`addon:${a.key}`); document.getElementById('manual-pay')?.scrollIntoView({ behavior: 'smooth' }); } }}>{s.paymentMode === 'sandbox' ? t('activate') : a.status === 'renewal_due' || a.status === 'expired' ? (locale === 'ar' ? 'جدّد' : 'Renew') : (locale === 'ar' ? 'اشترِ' : 'Buy')}</button>}
             {a.status === 'active' && <span className="badge ok">{enumLabel('active', locale)}</span>}
             {a.status === 'renewal_due' && <span className="badge warn" role="status">{locale === 'ar' ? 'التجديد مستحق' : 'Renewal due'}</span>}
             {a.status === 'expired' && <span className="badge bad" role="status">{locale === 'ar' ? 'منتهية' : 'Expired'}</span>}
