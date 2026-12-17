@@ -1,19 +1,13 @@
 import { Router } from 'express';
-import { runJob } from './jobs';
 import { and, asc, desc, eq, lte, or } from 'drizzle-orm';
 import { notificationOutbox, tenants, type Db } from '@codela/db';
 import { HttpError, conflict, notFound } from './errors';
 import { getEntitlements } from './entitlements';
 import { requirePermission } from './auth';
-import { renderTemplate } from './templates';
-import { queueAppointmentReminders, queueRenewalNotices } from './reminders';
-import { queueBusinessAlerts } from './business-alerts';
-import { runFleetIncidents } from './fleet-incidents';
-import { runStoreHolds } from './store-holds';
-import { queueLearningNotices, scrubOldLearningNotices } from './learning-notices';
+import { renderTemplate, type Message } from './templates';
 
 export type Channel = 'email' | 'sms' | 'whatsapp';
-export interface Message { to: string; subject?: string; body: string }
+export type { Message };
 /** Real providers (SMTP, an SMS aggregator, WhatsApp Business API) implement this. None ships connected: see DEPLOYMENT.md. */
 export interface NotificationProvider { send(m: Message): Promise<void | { id?: string }> }
 export type Providers = Partial<Record<Channel, NotificationProvider>>;
@@ -63,15 +57,6 @@ export async function retryDue(db: Db, providers: Providers, now = new Date()) {
   const rows = db.select().from(notificationOutbox).where(or(eq(notificationOutbox.status, 'queued'), ...due)).orderBy(asc(notificationOutbox.createdAt)).limit(RETRY_BATCH).all();
   for (const row of rows) await deliver(db, providers, row);
   return rows.length;
-}
-export function startOutboxWorker(db: Db, providers: Providers, everyMs = 60_000) {
-  let lastReminders = 0;
-  // P1-6: both jobs go through runJob: each run is recorded in job_runs and never overlaps itself
-  const t = setInterval(() => {
-    const now = Date.now();
-    if (now - lastReminders >= 3_600_000) { lastReminders = now; void runJob(db, 'outbox.reminders', () => { queueAppointmentReminders(db); queueRenewalNotices(db); queueBusinessAlerts(db); runFleetIncidents(db); runStoreHolds(db); queueLearningNotices(db); scrubOldLearningNotices(db); }); }
-    void runJob(db, 'outbox.retry', () => retryDue(db, providers));
-  }, everyMs); t.unref(); return () => clearInterval(t);
 }
 export function outboxRouter(db: Db, providers: Providers) {
   const r = Router();

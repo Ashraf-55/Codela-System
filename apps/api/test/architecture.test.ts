@@ -36,4 +36,29 @@ describe('architecture', () => {
     const bad = files(join(ROOT, 'apps/web/src')).filter((f) => /from ['"](@codela\/api|[./]+\/api\/src)/.test(readFileSync(f, 'utf8'))).map(rel);
     expect(bad).toEqual([]);
   });
+
+  it('the API has no import cycles (audit M-1: infrastructure such as the outbox must not import product code that imports it back)', () => {
+    // every relative import, type-only ones included, as madge counts them; a cycle is a strongly connected group of more than one file
+    const src = join(ROOT, 'apps/api/src'); const all = files(src).filter((f) => f.endsWith('.ts'));
+    const resolve = (from: string, spec: string) => { const b = join(from, '..', spec); return [`${b}.ts`, join(b, 'index.ts')].find((c) => all.includes(c)); };
+    const edges = new Map(all.map((f) => [f, [...readFileSync(f, 'utf8').matchAll(/from '(\.{1,2}\/[^']+)'/g)].map((m) => resolve(f, m[1])).filter((x): x is string => !!x)]));
+    // Tarjan's strongly connected components
+    let i = 0; const idx = new Map<string, number>(); const low = new Map<string, number>(); const stack: string[] = []; const on = new Set<string>(); const groups: string[][] = [];
+    const visit = (v: string) => {
+      idx.set(v, i); low.set(v, i); i++; stack.push(v); on.add(v);
+      for (const w of edges.get(v) ?? []) { if (!idx.has(w)) { visit(w); low.set(v, Math.min(low.get(v)!, low.get(w)!)); } else if (on.has(w)) low.set(v, Math.min(low.get(v)!, idx.get(w)!)); }
+      if (low.get(v) === idx.get(v)) { const g: string[] = []; let w: string; do { w = stack.pop()!; on.delete(w); g.push(rel(w)); } while (w !== v); if (g.length > 1) groups.push(g.sort()); }
+    };
+    for (const f of all) if (!idx.has(f)) visit(f);
+    expect(groups, `import cycles:\n${groups.map((g) => g.join(' <-> ')).join('\n')}`).toEqual([]);
+  });
+
+  it('every query exported by products/store.ts has a caller (audit L-7: a query left behind after its feature moved on)', () => {
+    // countRecords: found by this check, outside the audit's approved scope; kept until its owner decides
+    const PENDING = new Set(['countRecords']);
+    const store = join(ROOT, 'apps/api/src/products/store.ts'); const others = [...files(join(ROOT, 'apps/api/src')), ...files(join(ROOT, 'apps/api/test'))].filter((f) => f !== store).map((f) => readFileSync(f, 'utf8')).join('\n');
+    const unused = [...readFileSync(store, 'utf8').matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]).filter((n) => !PENDING.has(n) && !new RegExp(`\\b${n}\\b`).test(others));
+    expect(unused, `store.ts exports nothing calls:\n${unused.join('\n')}`).toEqual([]);
+  });
 });
+

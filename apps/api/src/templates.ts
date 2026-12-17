@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { notificationTemplates, type Db } from '@codela/db';
-import type { Message } from './outbox';
+/** A rendered message, ready for a provider. */
+export interface Message { to: string; subject?: string; body: string }
 import { ENUM_LABELS } from './products/labels';
 
 type P = Record<string, unknown>;

@@ -354,11 +354,6 @@ export function sumByBetween(db: Db, tenantId: string, q: { entity: string; sum:
 export function expiredHolds(db: Db, nowIso: string): { t: string; p: string }[] {
   return db.all(sql`select tenant_id as t, json_extract(data, '$.propertyId') as p from records where entity_type = 'unitHold' and json_extract(data, '$.status') = 'active' and json_extract(data, '$.expiresAt') <= ${nowIso} limit 500`) as { t: string; p: string }[];
 }
-/** Salon: per customer, completed visits, what they paid for them and the last visit date (segments and campaigns). */
-export function customerVisitStats(db: Db, tenantId: string): { customerId: string; visits: number; spend: number; lastDate: string }[] {
-  return db.all(sql`select json_extract(data, '$.customerId') as customerId, count(*) as visits, coalesce(sum(json_extract(data, '$.price')), 0) as spend, max(json_extract(data, '$.date')) as lastDate
-    from records where tenant_id = ${tenantId} and entity_type = 'appointment' and json_extract(data, '$.status') = 'completed' group by 1 limit 20000`) as { customerId: string; visits: number; spend: number; lastDate: string }[];
-}
 /** Salon segment members in one query (P0-5): each customer with completed visits, spend and last visit, filtered in SQL, so a segment works whatever the size of the customer base.
  *  Bounds are dates already worked out by the caller; `membership` is matched against memberships active on `today`. */
 export function segmentMembers(db: Db, tenantId: string, f: { today: string; lastVisitFrom?: string; lastVisitBefore?: string; minVisits?: number; minSpend?: number; membership?: 'members' | 'non_members' }) {

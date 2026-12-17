@@ -4,7 +4,7 @@ import { createDb, jobRuns, seedPlatform } from '@codela/db';
 import { runJob } from '../src/jobs';
 import { startAddOnScheduler } from '../src/addon-lifecycle';
 import { startHoldSweeper } from '../src/realestate';
-import { startOutboxWorker } from '../src/outbox';
+import { startOutboxWorker } from '../src/scheduler';
 
 /** P1-6 (TD-3): every background job leaves a run record, and the same job never runs twice at once. */
 let db: ReturnType<typeof createDb>;

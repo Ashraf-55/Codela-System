@@ -3,7 +3,7 @@ import { logLine } from './request-log';
 import { createApp } from './app';
 import { databaseFile, loadEnv } from './env';
 import { providersFromEnv } from './providers/notify';
-import { startOutboxWorker } from './outbox';
+import { startOutboxWorker } from './scheduler';
 import { installCrashHandlers } from './monitoring';
 import { startAddOnScheduler } from './addon-lifecycle';
 import { ensurePerfIndexes } from './perf';
