@@ -6,7 +6,7 @@ import { assertWritable } from './entitlements';
 import { notifyTenant } from './notify';
 import { productOf } from './products/routes';
 import { createRecord, getRecord, listRecords, updateRecord } from './products/store';
-import type { RecordRow } from './products/framework';
+import { tenantLocalNow, type RecordRow } from './products/framework';
 
 /**
  * The Business side of the client portal (plan 7.7): the client's projects with their stages and deliverables, content waiting for approval,
@@ -93,7 +93,7 @@ export function businessPortalRoutes(r: Router, db: Db, d: BusinessPortalDeps) {
     try {
       const m = mine(req); assertWritable(db, m.tenantId); const b = z.object({ decision: z.enum(['accept', 'reject']) }).parse(req.body); const x = own(m, String(req.params.id), 'quotation');
       if (x.data.status !== 'sent') throw new HttpError(409, 'NOT_WAITING', 'This quotation is not waiting for your decision');
-      if (x.data.validUntil && String(x.data.validUntil) < new Date().toISOString().slice(0, 10)) throw new HttpError(409, 'QUOTE_EXPIRED', 'This quotation has expired; ask us for a new one');
+      if (x.data.validUntil && String(x.data.validUntil) < tenantLocalNow({ db, tenantId: m.tenantId, now: new Date() }).date) /* the business's day, not UTC (audit M-8) */ throw new HttpError(409, 'QUOTE_EXPIRED', 'This quotation has expired; ask us for a new one');
       const rec = updateRecord(m.ctx, m.def('quotation'), x.id, { status: b.decision === 'accept' ? 'accepted' : 'rejected' }); // accepting wins the linked deal (quotation hook)
       if (b.decision === 'reject') tell(m, `Client rejected quotation ${rec.code}`, String(rec.data.title));
       res.json({ data: pick(rec, ['title', 'status', 'total']) });

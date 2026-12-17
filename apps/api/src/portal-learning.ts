@@ -4,6 +4,7 @@ import type { Db } from '@codela/db';
 import { HttpError, notFound } from './errors';
 import { assertWritable } from './entitlements';
 import { productOf } from './products/routes';
+import { tenantLocalNow } from './products/framework';
 import { createRecord, getRecord, listRecords, updateRecord } from './products/store';
 import { and, eq } from 'drizzle-orm';
 import { files } from '@codela/db';
@@ -16,12 +17,13 @@ import { absPath, send } from './uploads';
  */
 export interface LearningDeps { auth: RequestHandler; who: (req: Request) => { tenantId: string; email: string }; uploadDir: string }
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+/** The business's own date `days` from today (its timezone, not UTC: audit M-8). */
+const localDay = (db: Db, tenantId: string, days = 0) => { const d = tenantLocalNow({ db, tenantId, now: new Date() }).date; return days ? new Date(Date.parse(`${d}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10) : d; };
 /** Mirrors the dashboard rule (`requireAccess` in products/defs/learning.ts): null = the student may learn now. */
-function accessIssue(e: { data: Record<string, unknown> }): { code: string; message: string } | null {
+function accessIssue(e: { data: Record<string, unknown> }, today: string): { code: string; message: string } | null {
   if (!['active', 'completed'].includes(String(e.data.status))) return { code: 'NOT_ACTIVE', message: 'This enrollment is not active' };
   if (e.data.paymentStatus !== 'paid') return { code: 'PAYMENT_REQUIRED', message: 'Payment is required before learning activities' };
-  if (e.data.accessUntil && String(e.data.accessUntil) < todayStr()) return { code: 'ACCESS_EXPIRED', message: 'Access to this course has expired' };
+  if (e.data.accessUntil && String(e.data.accessUntil) < today) return { code: 'ACCESS_EXPIRED', message: 'Access to this course has expired' };
   return null;
 }
 
@@ -39,12 +41,12 @@ export function learningPortalRoutes(r: Router, db: Db, d: LearningDeps) {
   }
   const rows = (m: ReturnType<typeof mine>, entity: string, forced: Record<string, unknown>) => listRecords(db, m.tenantId, m.def(entity), { forced, ...page }).rows;
   const child = (m: ReturnType<typeof mine>, id: string, entity: string) => { const x = getRecord(db, m.tenantId, id); if (!x || x.entityType !== entity || x.data.courseId !== m.enr.data.courseId) throw notFound('Not found'); return x; };
-  const needAccess = (m: ReturnType<typeof mine>) => { const i = accessIssue(m.enr); if (i) throw new HttpError(409, i.code, i.message); };
+  const needAccess = (m: ReturnType<typeof mine>) => { const i = accessIssue(m.enr, localDay(db, m.tenantId)); if (i) throw new HttpError(409, i.code, i.message); };
 
   r.get('/portal/learning/enrollments/:id', d.auth, (req, res, next) => {
     try {
       const m = mine(req); const courseId = String(m.enr.data.courseId); const course = getRecord(db, m.tenantId, courseId);
-      const issue = accessIssue(m.enr); const can = !issue;
+      const issue = accessIssue(m.enr, localDay(db, m.tenantId)); const can = !issue;
       const done = new Set(rows(m, 'lessonProgress', { enrollmentId: m.enr.id }).map((p) => String(p.data.lessonId)));
       const lessons = rows(m, 'lesson', { courseId }).sort((a, b) => Number(a.data.position) - Number(b.data.position)).map((l) => {
         const open = can || !!l.data.isPreview; // previews are public by design; everything else needs paid, unexpired access
@@ -58,7 +60,7 @@ export function learningPortalRoutes(r: Router, db: Db, d: LearningDeps) {
           best: scores.length ? Math.max(...scores) : null, passed: mine_.some((a) => a.data.passed === true) }; });
       const subs = rows(m, 'submission', { enrollmentId: m.enr.id });
       const assignments = rows(m, 'assignment', { courseId }).map((a) => { const s = subs.find((x) => x.data.assignmentId === a.id);
-        return { id: a.id, title: a.data.title, description: a.data.description ?? null, dueDate: a.data.dueDate ?? null, maxScore: a.data.maxScore ?? 100, open: a.data.status === 'open' && !(a.data.dueDate && String(a.data.dueDate) < todayStr()),
+        return { id: a.id, title: a.data.title, description: a.data.description ?? null, dueDate: a.data.dueDate ?? null, maxScore: a.data.maxScore ?? 100, open: a.data.status === 'open' && !(a.data.dueDate && String(a.data.dueDate) < localDay(db, m.tenantId)),
           submission: s ? { status: s.data.status, score: s.data.score ?? null, feedback: s.data.feedback ?? null, submittedAt: s.data.submittedAt, answerText: s.data.answerText } : null }; });
       const sessions = rows(m, 'liveSession', { courseId }).filter((s) => s.data.status !== 'cancelled').sort((a, b) => String(a.data.startsAt).localeCompare(String(b.data.startsAt)))
         .map((s) => ({ id: s.id, title: s.data.title, startsAt: s.data.startsAt, durationMin: s.data.durationMin ?? 60, status: s.data.status, joinUrl: can ? s.data.joinUrl ?? null : null }));
@@ -148,7 +150,7 @@ export function learningPortalRoutes(r: Router, db: Db, d: LearningDeps) {
     try {
       const a = guardianView(req); const sid = String(req.params.studentId); const l = a.link(sid); const st = getRecord(db, a.tenantId, sid)!;
       if (l.data.consent !== true) throw new HttpError(403, 'CONSENT_REQUIRED', "The centre does not have your consent to share this child's details yet");
-      const today = todayStr(), horizon = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+      const today = localDay(db, a.tenantId), horizon = localDay(db, a.tenantId, 14);
       const groups = a.list('groupMember', { studentId: sid }).map((m) => String(m.data.groupId)); const classes = [...a.list('classSession', { studentId: sid }), ...groups.flatMap((gid) => a.list('classSession', { groupId: gid }))];
       const att = a.list('classAttendance', { studentId: sid }); const when = new Map(classes.map((c) => [c.id, c] as const));
       const attendance = att.map((x) => ({ date: when.get(String(x.data.classSessionId))?.data.date ?? getRecord(db, a.tenantId, String(x.data.classSessionId))?.data.date, status: x.data.status })).sort((p, q) => String(q.date).localeCompare(String(p.date))).slice(0, 60);
@@ -176,7 +178,7 @@ export function learningPortalRoutes(r: Router, db: Db, d: LearningDeps) {
   }
   r.get('/portal/learning/teacher/schedule', d.auth, (req, res, next) => {
     try {
-      const a = teacherView(req); const from = typeof req.query.from === 'string' ? req.query.from : todayStr(); const to = typeof req.query.to === 'string' ? req.query.to : new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+      const a = teacherView(req); const from = typeof req.query.from === 'string' ? req.query.from : localDay(db, a.tenantId); const to = typeof req.query.to === 'string' ? req.query.to : localDay(db, a.tenantId, 14);
       const rows = a.list('classSession', { instructorId: a.t.id }).filter((c) => c.data.status !== 'cancelled' && String(c.data.date) >= from && String(c.data.date) <= to).sort((p, q) => `${p.data.date}${p.data.startTime}`.localeCompare(`${q.data.date}${q.data.startTime}`));
       const name = (id: unknown) => (id ? getRecord(db, a.tenantId, String(id))?.data.name ?? null : null); const members = new Map<string, { id: string; name: unknown }[]>();
       const studentsOf = (c: (typeof rows)[number]) => { if (c.data.studentId) return [{ id: String(c.data.studentId), name: name(c.data.studentId) }]; const gid = String(c.data.groupId ?? ''); if (!gid) return [];
@@ -201,7 +203,7 @@ export function learningPortalRoutes(r: Router, db: Db, d: LearningDeps) {
   });
   r.post('/portal/learning/teacher/classes/:id/held', d.auth, (req, res, next) => {
     try {
-      const a = teacherView(req); const c = a.own(String(req.params.id)); assertWritable(db, a.tenantId); if (String(c.data.date) > todayStr()) throw new HttpError(409, 'NOT_YET', 'A class that has not happened yet cannot be marked as held');
+      const a = teacherView(req); const c = a.own(String(req.params.id)); assertWritable(db, a.tenantId); if (String(c.data.date) > localDay(db, a.tenantId)) throw new HttpError(409, 'NOT_YET', 'A class that has not happened yet cannot be marked as held');
       const u = updateRecord(a.ctx, a.def('classSession'), c.id, { status: 'held' }); res.json({ data: { id: u.id, status: u.data.status } });
     } catch (e) { next(e); }
   });
