@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
-import { fontsHref } from '@/lib/fonts';
+import { FontLinks } from '@/components/FontLinks';
 import { ROOT_DOMAIN, requestHost, serverApi } from '@/lib/server-api';
 import type { Locale } from '@/lib/i18n';
 import { RestaurantMenu } from '@/components/RestaurantSite';
@@ -24,7 +24,7 @@ export default async function TableMenu(props: { params: Promise<{ slug: string 
   const home = slug === '_host' ? '/' : `/sites/${slug}`;
   return (
     <div className="tsite" data-product="restaurant" dir={locale === 'ar' ? 'rtl' : 'ltr'} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
-      <link rel="stylesheet" href={fontsHref('restaurant')} />
+      <FontLinks slug={'restaurant'} />
       <header className="top"><div className="container row between"><a className="row" href={home} style={{ textDecoration: 'none', color: 'inherit' }}>{s.brand.logoUrl ? <img className="logo-img" src={s.brand.logoUrl} alt={s.brand.name} /> : <span className="brand-mark" aria-hidden="true">{String(s.brand.name ?? '').slice(0, 1)}</span>}<b>{s.brand.name}</b></a>
         {table && <span className="badge" data-testid="table-badge">🍽️ {t('طاولة', 'Table')} {table.number}</span>}</div></header>
       <main id="main">

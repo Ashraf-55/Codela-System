@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
 import { GenericSection, SiteFooter, type Hours, type SiteContent } from '@/components/SiteSections';
-import { fontsHref } from '@/lib/fonts';
+import { FontLinks } from '@/components/FontLinks';
 import { ROOT_DOMAIN, requestHost, serverApi } from '@/lib/server-api';
 
 /** An extra page of a tenant's site, served at its own SEO-friendly address: /sites/<tenant>/<page-slug> (or /<page-slug> on a custom domain). */
@@ -31,7 +31,7 @@ export default async function SitePage(props: { params: Promise<{ slug: string; 
   return (
     <div className={`tsite tpl-${s.templateKey}`} data-product={s.productSlug} data-font={s.theme?.font ?? 'default'} data-layout={s.theme?.layout ?? 'standard'} data-header={s.theme?.header ?? 'solid'} dir={locale === 'ar' ? 'rtl' : 'ltr'} lang={locale}
       style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
-      <link rel="stylesheet" href={fontsHref(s.productSlug)} />
+      <FontLinks slug={s.productSlug} />
       <header className="top"><div className="container row between">
         <a className="row" href={base || '/'} style={{ color: 'inherit', textDecoration: 'none' }}>{brand.logoUrl ? <img className="logo-img" src={brand.logoUrl} alt={brand.name} /> : <span className="brand-mark" aria-hidden="true">{String(brand.name ?? '?').trim().slice(0, 1).toUpperCase()}</span>}<b style={{ fontSize: '1.25rem' }}>{brand.name}</b></a>
         <nav className="row" aria-label="Site"><a href={base || '/'}>{t('الرئيسية', 'Home')}</a>{(s.pages ?? []).map((pg) => <a key={pg.slug} href={`${base}/${pg.slug}`} aria-current={pg.slug === doc.slug ? 'page' : undefined}>{pg.title}</a>)}</nav></div></header>

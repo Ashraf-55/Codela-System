@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
-import { fontsHref } from '@/lib/fonts';
+import { FontLinks } from '@/components/FontLinks';
 import { ROOT_DOMAIN, requestHost, serverApi } from '@/lib/server-api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
 import { ViewingButton } from '@/components/EstateSite';
@@ -35,7 +35,7 @@ export default async function PropertyPage(props: { params: Promise<{ slug: stri
   const back = slug === '_host' ? '/' : `/sites/${slug}`; const imgs = ((p.images ?? []) as { url: string; caption?: string }[]).filter((x) => safeImg(x.url)); const feats = String(p.features ?? '').split(/[\n,،]+/).map((x) => x.trim()).filter(Boolean).slice(0, 30); const embed = safeEmbed(p.mapEmbedUrl);
   return (
     <div className="tsite" data-product="realestate" dir={locale === 'ar' ? 'rtl' : 'ltr'} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
-      <link rel="stylesheet" href={fontsHref('realestate')} />
+      <FontLinks slug={'realestate'} />
       <header className="top"><div className="container row between"><a className="row" href={back} style={{ textDecoration: 'none', color: 'inherit' }}><span className="brand-mark" aria-hidden="true">{String(s.brand.name ?? '?').trim().slice(0, 1).toUpperCase()}</span><b style={{ fontSize: '1.25rem' }}>{s.brand.name}</b></a><nav className="row"><a href={`${back}#properties`}>{t('← كل العقارات', '← All properties')}</a></nav></div></header>
       <main id="main" className="block"><div className="container stack">
         <div className="row between" style={{ flexWrap: 'wrap' }}><div><span className="badge info">{p.purpose === 'sale' ? t('للبيع', 'For sale') : t('للإيجار', 'For rent')}</span><h1 style={{ margin: '6px 0 0' }}>{p.title}</h1><p className="muted">{[d.loc?.name, d.type?.name, p.address].filter(Boolean).join(' · ')}</p></div><b className="mono" style={{ fontSize: '1.8rem' }}>{money(p.price)}{p.purpose === 'rent' ? ` / ${t('شهر', 'mo')}` : ''}</b></div>

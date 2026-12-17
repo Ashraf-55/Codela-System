@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
-import { fontsHref } from '@/lib/fonts';
+import { FontLinks } from '@/components/FontLinks';
 import { ROOT_DOMAIN, requestHost, serverApi } from '@/lib/server-api';
 import type { Locale } from '@/lib/i18n';
 import { StoreOrder } from '@/components/StoreOrder';
@@ -21,7 +21,7 @@ export default async function OrderPage(props: { params: Promise<{ slug: string 
   const home = slug === '_host' ? '/' : `/sites/${slug}`;
   return (
     <div className="tsite" data-product="ecommerce" dir={locale === 'ar' ? 'rtl' : 'ltr'} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
-      <link rel="stylesheet" href={fontsHref('ecommerce')} />
+      <FontLinks slug={'ecommerce'} />
       <header className="top"><div className="container row between"><a className="row" href={home} style={{ textDecoration: 'none', color: 'inherit' }}>{s.brand.logoUrl ? <img className="logo-img" src={s.brand.logoUrl} alt={s.brand.name} /> : <span className="brand-mark" aria-hidden="true">{String(s.brand.name ?? '?').trim().slice(0, 1).toUpperCase()}</span>}<b style={{ fontSize: '1.25rem' }}>{s.brand.name}</b></a>
         <nav className="row" aria-label="Site"><a href={`${home}#store`}>{t('المتجر', 'Shop')}</a><a href={`${home}#contact`}>{t('تواصل', 'Contact')}</a><a className="cta" href={`${home}#cart`}>🛒 {t('السلة', 'Cart')}</a></nav></div></header>
       <main id="main" className="block"><div className="container">

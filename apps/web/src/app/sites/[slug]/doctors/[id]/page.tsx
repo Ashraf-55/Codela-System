@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
-import { fontsHref } from '@/lib/fonts';
+import { FontLinks } from '@/components/FontLinks';
 import { ROOT_DOMAIN, requestHost, serverApi } from '@/lib/server-api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
 
@@ -33,7 +33,7 @@ export default async function DoctorProfile(props: { params: Promise<{ slug: str
   const sorted = [...schedules].sort((a: any, b: any) => a.weekday - b.weekday || a.from.localeCompare(b.from));
   return (
     <div className="tsite" data-product="medical" dir={locale === 'ar' ? 'rtl' : 'ltr'} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
-      <link rel="stylesheet" href={fontsHref('medical')} />
+      <FontLinks slug={'medical'} />
       <header className="top"><div className="container row between"><a className="row" href={back} style={{ textDecoration: 'none', color: 'inherit' }}><span className="brand-mark" aria-hidden="true">{String(s.brand.name ?? '?').trim().slice(0, 1).toUpperCase()}</span><b style={{ fontSize: '1.25rem' }}>{s.brand.name}</b></a>
         <nav className="row"><a href={back}>{t('← كل الأطباء', '← All doctors')}</a><a className="cta" href={`${back}#book`}>{t('احجز الآن', 'Book now')}</a></nav></div></header>
       <main id="main" className="block"><div className="container stack">

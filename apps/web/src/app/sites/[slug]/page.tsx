@@ -14,7 +14,7 @@ import { LearnSite } from '@/components/LearnSite';
 import { BuildSite } from '@/components/BuildSite';
 import { BusinessSite } from '@/components/BusinessSite';
 import { GenericSection, SiteFooter, sectionContent, type Hours, type SiteContent } from '@/components/SiteSections';
-import { fontsHref } from '@/lib/fonts';
+import { FontLinks } from '@/components/FontLinks';
 import { hasTracker } from '@/lib/track';
 import { ROOT_DOMAIN, requestHost, serverApi } from '@/lib/server-api';
 import { fieldLabel, fmtMoney, type Locale } from '@/lib/i18n';
@@ -86,7 +86,7 @@ export default async function TenantSite(props: { params: Promise<{ slug: string
   return (
     <div className={`tsite tpl-${s.templateKey}`} data-product={s.productSlug} data-font={(s.theme?.font && s.theme.font !== 'default') || !dv ? (s.theme?.font ?? 'default') : tplD?.font ?? 'default'} data-layout={s.theme?.layout ?? 'standard'} data-header={(s.theme?.header && s.theme.header !== 'solid') || !dv ? (s.theme?.header ?? 'solid') : tplD?.header ?? 'solid'}
       {...(dv && tplD ? { 'data-dv': '2', 'data-hero': tplD.hero, 'data-cards': tplD.cards, 'data-buttons': tplD.buttons, 'data-surface': tplD.surface, 'data-density': tplD.density, 'data-cols': String(tplD.columns) } : {})} dir={locale === 'ar' ? 'rtl' : 'ltr'} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
-      <link rel="stylesheet" href={fontsHref(s.productSlug)} />
+      <FontLinks slug={s.productSlug} />
       {s.preview && <div className="preview-banner" role="status">{t('معاينة بدون نشر — هكذا سيظهر موقعك بهذا القالب.', 'Preview, not published — this is how your site would look with this template.')} <a href="/app/site">{t('العودة للتعديل', 'Back to editing')}</a></div>}
       {dv && <RevealRoot />}
       <header className="top"><div className="container row between">

@@ -7,7 +7,7 @@ import { api, ApiError, onRefTitles } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
 import { BOARDS } from '@/lib/boards';
 import { essentialOf, type MenuItem } from '@/lib/essential-menu';
-import { fontsHref } from '@/lib/fonts';
+import { FontLinks } from '@/components/FontLinks';
 import { LocaleSwitch, ThemeToggle, useI18n } from '../Providers';
 import { QuickAdd } from './QuickAdd';
 import { Tour } from './Tour';
@@ -152,7 +152,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <AppCtx.Provider value={ctx}>
       <style>{themeToCssVars(me.tenant.productSlug as ProductSlug)}</style>
-      <link rel="stylesheet" href={fontsHref(me.tenant.productSlug)} />
+      <FontLinks slug={me.tenant.productSlug} />
       <div className="shell" data-product={me.tenant.productSlug}>
         <aside className={`sidebar${open ? ' open' : ''}`} aria-label="Navigation">
           <div className="brand"><span className="dot" />{me.tenant.name}</div>
