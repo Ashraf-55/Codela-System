@@ -13,6 +13,11 @@
 - [`CODELA_2_0/TECHNICAL_DECISIONS.md`](CODELA_2_0/TECHNICAL_DECISIONS.md) — القرارات التقنية (TD-1…)
 - [`CODELA_2_0/TESTING_BASELINE.md`](CODELA_2_0/TESTING_BASELINE.md) — خط الأساس للاختبارات
 - [`CODELA_2_0/INDEPENDENT_AUDIT_REPORT.md`](CODELA_2_0/INDEPENDENT_AUDIT_REPORT.md) — التدقيق المستقل (17 ديسمبر 2026): النتائج بالأدلة وخطة الإصلاح بالأولوية، وسكريبتات إعادة التجربة في `CODELA_2_0/audit-probes/`
+- [`CODELA_2_0/plans/COUNTRECORDS_ANALYSIS.md`](CODELA_2_0/plans/COUNTRECORDS_ANALYSIS.md) — تحليل الدالة `countRecords` (مستني قرار)
+- [`CODELA_2_0/plans/H3_INDEXES_PLAN.md`](CODELA_2_0/plans/H3_INDEXES_PLAN.md) — خطة تقليل الـ indexes (H-3)
+- [`CODELA_2_0/plans/M2_BACKUP_PLAN.md`](CODELA_2_0/plans/M2_BACKUP_PLAN.md) — خطة النسخ الاحتياطي الكامل والمشفّر (M-2)
+- [`CODELA_2_0/plans/M3_MIGRATIONS_PLAN.md`](CODELA_2_0/plans/M3_MIGRATIONS_PLAN.md) — خطة الـ migrations الآمنة (M-3)
+- [`CODELA_2_0/plans/H5_DATABASE_PLAN.md`](CODELA_2_0/plans/H5_DATABASE_PLAN.md) — خطة التوافر واستراتيجية PostgreSQL (H-5)
 - [`CODELA_PLAN.md`](CODELA_PLAN.md) — خطة التطوير الأصلية (30 نوفمبر)
 
 ## 2. المعمارية والبيانات
