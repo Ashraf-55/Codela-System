@@ -6,6 +6,8 @@
 .tsite[data-dv="2"][data-buttons="pill"] { --btn-r: 999px; } .tsite[data-dv="2"][data-buttons="square"] { --btn-r: 4px; } .tsite[data-dv="2"][data-buttons="rounded"] { --btn-r: 12px; }
 .tsite[data-dv="2"] .btn { border-radius: var(--btn-r); }
 .tsite[data-dv="2"] .block { padding-block: var(--block-pad); }
+.tsite main > section.block { content-visibility: auto; contain-intrinsic-size: auto 640px; }
+@media print { .tsite main > section.block { content-visibility: visible; } }
 .tsite[data-dv="2"][data-surface="tinted"] .block:nth-of-type(even) { background: var(--surface-alt); }
 .tsite[data-dv="2"] .block h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); }
 
