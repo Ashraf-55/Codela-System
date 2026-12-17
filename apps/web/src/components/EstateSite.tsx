@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
 import { EstateMap, validCoord } from '@/components/EstateMap';
@@ -18,11 +18,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 const STATUS: Record<string, [string, string]> = { planning: ['قيد التخطيط', 'Planning'], under_construction: ['قيد الإنشاء', 'Under construction'], ready: ['جاهز', 'Ready'], delivered: ['تم التسليم', 'Delivered'] };
 
 /** Property search (location, type, price, area, bedrooms, sale/rent), listing details with gallery/map/video, projects with units, and a real viewing request that lands in the sales team's CRM. */
-export function EstateSite({ locations, types, projects, brokers, locale, currency, site }: { locations: Named[]; types: Named[]; projects: EProject[]; brokers: EBroker[]; locale: Locale; currency: string; site?: string }) {
+export function EstateSite({ locations, types, projects, brokers, locale, currency, site, initial }: { locations: Named[]; types: Named[]; projects: EProject[]; brokers: EBroker[]; locale: Locale; currency: string; site?: string; initial?: { rows: Prop[]; total: number } }) {
   const t = L(locale); const money = (n: number) => fmtMoney(n, currency, locale);
   const [purpose, setPurpose] = useState(''); const [typeId, setTypeId] = useState(''); const [locationId, setLocationId] = useState(''); const [projectId, setProjectId] = useState(''); const [q, setQ] = useState('');
   const [pFrom, setPFrom] = useState(''); const [pTo, setPTo] = useState(''); const [aFrom, setAFrom] = useState(''); const [beds, setBeds] = useState(''); const [sort, setSort] = useState('');
-  const [rows, setRows] = useState<Prop[]>([]); const [page, setPage] = useState(1); const [total, setTotal] = useState(0); const [loading, setLoading] = useState(true);
+  const [rows, setRows] = useState<Prop[]>(initial?.rows ?? []); const [page, setPage] = useState(1); const [total, setTotal] = useState(initial?.total ?? 0); const [loading, setLoading] = useState(!initial);
   const [view, setView] = useState<'list' | 'map'>('list'); const [mapRows, setMapRows] = useState<Prop[]>([]); const [mapTotal, setMapTotal] = useState(0); const [cmp, setCmp] = useState<Prop[]>([]); const [open, setOpen] = useState<Prop | null>(null); const [gal, setGal] = useState(0); const [target, setTarget] = useState<Target | null>(null); const [unitsOf, setUnitsOf] = useState(''); const [units, setUnits] = useState<Unit[]>([]);
   const name = (list: Named[], id?: string) => list.find((x) => x.id === id)?.name;
 
@@ -36,7 +36,9 @@ export function EstateSite({ locations, types, projects, brokers, locale, curren
       const r = await api<Prop[]>(`/public/catalog/property?${qs}`, { site }); setRows((x) => (replace ? r.data : [...x, ...r.data])); setTotal(r.meta?.total ?? r.data.length); setPage(p);
     } finally { setLoading(false); }
   }, [purpose, typeId, locationId, projectId, q, pFrom, pTo, aFrom, beds, sort, site]);
-  useEffect(() => { const id = setTimeout(() => void load(1, true), 300); return () => clearTimeout(id); }, [load]);
+  // the first page (no filters) already came from the server with the page (H-4 stage 2): it is not requested again; any filter change loads as before
+  const fromServer = useRef(!!initial);
+  useEffect(() => { if (fromServer.current) { fromServer.current = false; return; } const id = setTimeout(() => void load(1, true), 300); return () => clearTimeout(id); }, [load]);
   // the map shows EVERY listing that matches the current filters (not only the visible page): up to 200, fetched 50 at a time
   useEffect(() => {
     if (view !== 'map') return; let dead = false;

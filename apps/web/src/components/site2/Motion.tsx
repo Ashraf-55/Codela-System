@@ -7,11 +7,18 @@ const reduced = () => typeof window !== 'undefined' && window.matchMedia('(prefe
 export function RevealRoot() {
   useEffect(() => {
     if (reduced() || !('IntersectionObserver' in window)) return;
-    const els = [...document.querySelectorAll<HTMLElement>('.tsite[data-dv="2"] .reveal')];
-    document.documentElement.setAttribute('data-rv', '1');
-    const io = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }, { rootMargin: '0px 0px -8% 0px', threshold: 0.05 });
-    els.forEach((el) => { const r = el.getBoundingClientRect(); if (r.top < window.innerHeight * 0.95) el.classList.add('in'); else io.observe(el); });
-    return () => { io.disconnect(); document.documentElement.removeAttribute('data-rv'); };
+    // measured after the first paint (H-4 stage 2): the page paints first, then the sections below the fold are set up off the critical path
+    let io: IntersectionObserver | null = null; let idle = 0; let tmo = 0; let dead = false;
+    const run = () => {
+      if (dead) return;
+      const els = [...document.querySelectorAll<HTMLElement>('.tsite[data-dv="2"] .reveal')];
+      const later = els.filter((el) => { const r = el.getBoundingClientRect(); if (r.top < window.innerHeight * 0.95) { el.classList.add('in'); return false; } return true; });
+      io = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); io?.unobserve(e.target); } }, { rootMargin: '0px 0px -8% 0px', threshold: 0.05 });
+      document.documentElement.setAttribute('data-rv', '1'); // after the visible sections are marked, so nothing already on screen moves
+      later.forEach((el) => io!.observe(el));
+    };
+    const raf = requestAnimationFrame(() => { if ('requestIdleCallback' in window) idle = window.requestIdleCallback(run, { timeout: 500 }); else tmo = setTimeout(run, 1) as unknown as number; });
+    return () => { dead = true; cancelAnimationFrame(raf); if (idle) window.cancelIdleCallback(idle); clearTimeout(tmo); io?.disconnect(); document.documentElement.removeAttribute('data-rv'); };
   }, []);
   return null;
 }
@@ -21,8 +28,8 @@ export function CountUp({ value, locale }: { value: number; locale: 'ar' | 'en' 
   const [n, setN] = useState(value); const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const el = ref.current; if (!el || reduced() || !('IntersectionObserver' in window) || value < 2) return;
-    setN(0); let raf = 0;
-    const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; io.disconnect(); const t0 = performance.now(); const tick = (t: number) => { const k = Math.min(1, (t - t0) / 900); setN(Math.round(value * (1 - Math.pow(1 - k, 3)))); if (k < 1) raf = requestAnimationFrame(tick); }; raf = requestAnimationFrame(tick); });
+    let raf = 0; // the real number stays as rendered until it is on screen; only then does it count up from 0
+    const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; io.disconnect(); setN(0); const t0 = performance.now(); const tick = (t: number) => { const k = Math.min(1, (t - t0) / 900); setN(Math.round(value * (1 - Math.pow(1 - k, 3)))); if (k < 1) raf = requestAnimationFrame(tick); }; raf = requestAnimationFrame(tick); });
     io.observe(el); return () => { io.disconnect(); cancelAnimationFrame(raf); };
   }, [value]);
   return <span ref={ref}>{n.toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-US')}</span>;
