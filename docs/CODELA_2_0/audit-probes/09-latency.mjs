@@ -1,0 +1,6 @@
+import { login, call } from './_client.mjs';
+const res = []; const N = 30;
+const runs = [['demo-medical@demo.local', ['/tenant/dashboard', '/tenant/p/patient', '/tenant/p/appointment', '/search?q=%D9%85%D9%86%D9%89']], ['demo-business@demo.local', ['/tenant/business/accounting', '/tenant/business/insights', '/tenant/p/invoice']], ['demo-fleet@demo.local', ['/tenant/p/shipment', '/tenant/dashboard']], ['demo-ecommerce@demo.local', ['/tenant/p/order', '/tenant/reports/sales_by_status']]];
+for (const [email, paths] of runs) { const s = await login(email); for (const p of paths) { const t = []; let st; for (let i = 0; i < N; i++) { const a = performance.now(); st = (await call(s, 'GET', p)).status; t.push(performance.now() - a); } t.sort((a, b) => a - b); res.push(`${email.split('@')[0].padEnd(16)} ${p.padEnd(32)} status=${st} p50=${t[N / 2 | 0].toFixed(1)}ms p95=${t[Math.floor(N * 0.95)].toFixed(1)}ms`); } }
+const pub = []; for (let i = 0; i < N; i++) { const a = performance.now(); await fetch('http://localhost:3000/sites/demo-medical'); pub.push(performance.now() - a); } pub.sort((a, b) => a - b); res.push(`public site SSR /sites/demo-medical p50=${pub[N / 2 | 0].toFixed(0)}ms p95=${pub[Math.floor(N * 0.95)].toFixed(0)}ms`);
+console.log(res.join('\n'));

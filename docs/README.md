@@ -12,6 +12,7 @@
 - [`CODELA_2_0/SECURITY_AUDIT.md`](CODELA_2_0/SECURITY_AUDIT.md) — مراجعة الأمان (S1…)
 - [`CODELA_2_0/TECHNICAL_DECISIONS.md`](CODELA_2_0/TECHNICAL_DECISIONS.md) — القرارات التقنية (TD-1…)
 - [`CODELA_2_0/TESTING_BASELINE.md`](CODELA_2_0/TESTING_BASELINE.md) — خط الأساس للاختبارات
+- [`CODELA_2_0/INDEPENDENT_AUDIT_REPORT.md`](CODELA_2_0/INDEPENDENT_AUDIT_REPORT.md) — التدقيق المستقل (17 ديسمبر 2026): النتائج بالأدلة وخطة الإصلاح بالأولوية، وسكريبتات إعادة التجربة في `CODELA_2_0/audit-probes/`
 - [`CODELA_PLAN.md`](CODELA_PLAN.md) — خطة التطوير الأصلية (30 نوفمبر)
 
 ## 2. المعمارية والبيانات

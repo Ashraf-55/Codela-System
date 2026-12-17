@@ -1,0 +1,10 @@
+import { login, call } from './_client.mjs';
+const o = await login('demo-business@demo.local'); const out = [];
+const inv = (await call(o, 'GET', '/tenant/p/invoice?pageSize=1')).j.data[0]; const cid = inv.data.customerId;
+let r = await call(o, 'DELETE', `/tenant/p/customer/${cid}`); out.push(`delete customer that has invoices: ${r.status} ${r.j?.error?.code ?? ''} ${r.j?.error?.message ?? ''}`);
+r = await call(o, 'POST', '/tenant/p/invoice', { customerId: '00000000-0000-0000-0000-000000000000', lines: [{ description: 'x', unitPrice: 100, qty: 1 }] }); out.push(`invoice with non-existent customer: ${r.status} ${r.j?.error?.code ?? ''}`);
+const m = await login('demo-medical@demo.local'); const pid = (await call(m, 'GET', '/tenant/p/patient?pageSize=1')).j.data[0].id;
+r = await call(o, 'POST', '/tenant/p/invoice', { customerId: pid, lines: [{ description: 'x', unitPrice: 100, qty: 1 }] }); out.push(`invoice referencing other tenant's record id: ${r.status} ${r.j?.error?.code ?? ''}`);
+const prj = (await call(o, 'GET', '/tenant/p/project?pageSize=1')).j.data?.[0]?.id;
+r = await call(o, 'POST', '/tenant/p/invoice', { customerId: prj, lines: [{ description: 'x', unitPrice: 100, qty: 1 }] }); out.push(`customerId pointing at a project (wrong entity): ${r.status} ${r.j?.error?.code ?? ''}`);
+console.log(out.join('\n'));
