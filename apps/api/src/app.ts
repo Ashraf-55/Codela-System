@@ -38,6 +38,7 @@ import { fleetDriverRoutes } from './fleet-driver';
 import { buildRoutes } from './build-routes';
 import { ensureProductRole, syncRolePermissions } from './role-sync';
 import { rolesRouter } from './roles';
+import { automationRouter } from './automation/routes';
 import { activeAnnouncements } from './platform-extra';
 import { grantAddOn } from './addon-lifecycle';
 import { accountRecoveryRouter, sendVerification } from './account-recovery';
@@ -340,6 +341,7 @@ export function createApp(opts: AppOptions) {
   buildRoutes(authed, db);
   authed.use(outboxRouter(db, providers));
   authed.use('/tenant/developers', developersRouter(db, providers)); // Codela Connect: API keys and webhooks (Settings → Developers)
+  authed.use('/tenant', automationRouter(db));
   authed.use('/tenant/auto/eta', etaRouter(db));
   // Codela AI: its tools run the routes below as the signed-in user, through the same guard and router stack as a browser request
   const inner = express.Router(); inner.use('/tenant', (req, res, next) => writableGuard(req, res, next)); inner.use(authed);

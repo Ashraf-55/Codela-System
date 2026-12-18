@@ -12,16 +12,24 @@ const RULES: Record<string, Rule[]> = {
   restaurant: [{ entity: 'order', statuses: ['ready', 'out_for_delivery'], phoneField: 'customerPhone' }],
 };
 
+/** Tells the person a record is about where it stands now: e-mail when they have one, else SMS to their phone. The one way a record event
+ *  messages a customer (the rules below and the businesses' own automation rules). Returns the channel used, or null when there is no address. */
+export function messageAboutRecord(ctx: HookCtx, record: RecordRow, person: Record<string, unknown>, opts: { status: string; template?: string; phoneField?: string; emailField?: string; title?: unknown }): 'email' | 'sms' | null {
+  const email = typeof person[opts.emailField ?? 'email'] === 'string' ? String(person[opts.emailField ?? 'email']) : '';
+  const phone = toE164(String(person[opts.phoneField ?? 'phone'] ?? ''));
+  const payload = { code: record.code, name: person.name ?? person.customerName ?? '', status: opts.status, date: record.data.date, time: record.data.startTime, ...(opts.title ? { title: opts.title } : {}) };
+  const template = opts.template ?? 'status_update';
+  if (email) { enqueue(ctx.db, ctx.tenantId, 'email', email, template, payload); return 'email'; }
+  if (phone) { enqueue(ctx.db, ctx.tenantId, 'sms', phone, template, payload); return 'sms'; }
+  return null;
+}
+
 function notify(ctx: HookCtx, rule: Rule, record: RecordRow, previous?: RecordRow) {
   const status = String(record.data[rule.field ?? 'status'] ?? '');
   if (!previous || previous.data[rule.field ?? 'status'] === status || !rule.statuses.includes(status)) return;
   const person = rule.viaRef ? ctx.get(String(record.data[rule.viaRef]))?.data : record.data;
   if (!person) return;
-  const email = typeof person[rule.emailField ?? 'email'] === 'string' ? String(person[rule.emailField ?? 'email']) : '';
-  const phone = toE164(String(person[rule.phoneField ?? 'phone'] ?? ''));
-  const payload = { code: record.code, name: person.name ?? person.customerName ?? '', status, date: record.data.date, time: record.data.startTime };
-  const template = rule.entity === 'appointment' && status === 'confirmed' ? 'appointment_confirmed' : 'status_update';
-  if (email) enqueue(ctx.db, ctx.tenantId, 'email', email, template, payload); else if (phone) enqueue(ctx.db, ctx.tenantId, 'sms', phone, template, payload);
+  messageAboutRecord(ctx, record, person, { status, phoneField: rule.phoneField, emailField: rule.emailField, template: rule.entity === 'appointment' && status === 'confirmed' ? 'appointment_confirmed' : 'status_update' });
 }
 
 /** Returns the product with the status-notification hooks composed onto its entities' own afterSave hooks. */
