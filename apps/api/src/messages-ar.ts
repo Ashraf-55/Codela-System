@@ -6,6 +6,15 @@ import { ENUM_LABELS, FIELD_LABELS } from './products/labels';
 import { PRODUCTS } from './products/registry';
 
 export const MESSAGE_AR: Record<string, string> = {
+  // Codela AI (CODELA 2.0 phase 2)
+  'The AI assistant is not configured yet': 'المساعد الذكي غير مُعَدّ بعد على المنصة',
+  'The AI assistant is turned off for this business': 'المساعد الذكي متوقف لهذا النشاط، ويمكن للمالك تشغيله',
+  "This month's AI budget for your business is used up": 'انتهت ميزانية المساعد الذكي لنشاطك هذا الشهر',
+  'The AI service is not available right now, try again shortly': 'خدمة المساعد الذكي غير متاحة الآن، حاول بعد قليل',
+  'Suggestion not found': 'الاقتراح غير موجود',
+  'This suggestion expired; ask the assistant again': 'انتهت صلاحية هذا الاقتراح، اسأل المساعد مرة أخرى',
+  'This suggestion was already confirmed or dismissed': 'تم تأكيد هذا الاقتراح أو تجاهله من قبل',
+  'Too many assistant requests, wait a minute': 'طلبات كثيرة للمساعد، انتظر دقيقة',
   'This phase belongs to another project': 'هذه المرحلة تابعة لمشروع آخر',
   'Unknown property': 'العقار غير موجود',
   'This property is not for sale': 'هذا العقار ليس للبيع',
