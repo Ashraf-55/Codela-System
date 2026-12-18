@@ -17,7 +17,7 @@ import { learningPortalRoutes } from './portal-learning';
 import { returnsPortalRoutes } from './portal-returns';
 import { businessPortalRoutes } from './portal-business';
 import { MAX_UPLOAD_BYTES } from './file-validation';
-import { absPath, send } from './uploads';
+import { sendStored } from './uploads';
 
 // Distinct from the staff (`sid`/`csrf`) and platform-admin (`psid`/`pcsrf`) cookies: sharing a name would let one login overwrite the other.
 export const PORTAL_COOKIE = 'cust_sid', PORTAL_CSRF = 'cust_csrf';
@@ -201,19 +201,19 @@ export function portalRouter(db: Db, o: PortalOpts) {
     } catch (e) { next(e); }
   });
   // ---- profile picture (own picture only; private file, served through the authenticated portal session) ----
-  r.get('/portal/avatar', auth, (req, res, next) => {
-    try { const { accountId, tenantId } = P(req); const a = db.select().from(portalAccounts).where(eq(portalAccounts.id, accountId)).get()!; const f = avatarFile(db, tenantId, accountId, a.avatarFileId); send(res, absPath(o.uploadDir, f.tenantId, f.storageKey), f, 'inline', 'private, no-store'); } catch (e) { next(e); }
+  r.get('/portal/avatar', auth, async (req, res, next) => {
+    try { const { accountId, tenantId } = P(req); const a = db.select().from(portalAccounts).where(eq(portalAccounts.id, accountId)).get()!; const f = avatarFile(db, tenantId, accountId, a.avatarFileId); await sendStored(res, o.uploadDir, f, 'inline', 'private, no-store'); } catch (e) { next(e); }
   });
-  r.put('/portal/avatar', auth, express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }), (req, res, next) => {
+  r.put('/portal/avatar', auth, express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }), async (req, res, next) => {
     try {
       const { accountId, tenantId } = P(req); assertWritable(db, tenantId); const a = db.select().from(portalAccounts).where(eq(portalAccounts.id, accountId)).get()!;
-      const f = saveAvatar(db, o.uploadDir, { tenantId, ownerId: accountId, previousFileId: a.avatarFileId, body: req.body, fileName: req.get('x-file-name') });
+      const f = await saveAvatar(db, o.uploadDir, { tenantId, ownerId: accountId, previousFileId: a.avatarFileId, body: req.body, fileName: req.get('x-file-name') });
       db.update(portalAccounts).set({ avatarFileId: f.id }).where(eq(portalAccounts.id, accountId)).run();
       res.json({ data: { version: f.id } });
     } catch (e) { next(e); }
   });
-  r.delete('/portal/avatar', auth, (req, res, next) => {
-    try { const { accountId, tenantId } = P(req); const a = db.select().from(portalAccounts).where(eq(portalAccounts.id, accountId)).get()!; removeAvatar(db, o.uploadDir, tenantId, accountId, a.avatarFileId); db.update(portalAccounts).set({ avatarFileId: null }).where(eq(portalAccounts.id, accountId)).run(); res.json({ data: { ok: true } }); } catch (e) { next(e); }
+  r.delete('/portal/avatar', auth, async (req, res, next) => {
+    try { const { accountId, tenantId } = P(req); const a = db.select().from(portalAccounts).where(eq(portalAccounts.id, accountId)).get()!; await removeAvatar(db, o.uploadDir, tenantId, accountId, a.avatarFileId); db.update(portalAccounts).set({ avatarFileId: null }).where(eq(portalAccounts.id, accountId)).run(); res.json({ data: { ok: true } }); } catch (e) { next(e); }
   });
 
   // ---- student learning: lessons, exams, assignments, certificate (learning product only; see portal-learning.ts) ----

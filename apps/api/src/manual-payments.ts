@@ -1,7 +1,5 @@
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { addOns, auditLogs, billingInvoices, files, manualPayments, paymentTransactions, plans, platformSettings, subscriptionEvents, subscriptions, tenantAddOns, tenants, users, type Db } from '@codela/db';
@@ -10,7 +8,7 @@ import { effectiveLimits, getEntitlements, tenantProduct, usage } from './entitl
 import { requirePermission } from './auth';
 import { detectFile } from './file-validation';
 import { applyPaymentResult, nextInvoiceNumber } from './billing';
-import { absPath, send } from './uploads';
+import { sendStored, storageFor } from './uploads';
 import { notifyTenant } from './notify';
 import { enqueue } from './outbox';
 import { ownerEmail } from './owner';
@@ -72,17 +70,17 @@ export function manualPaymentTenantRouter(db: Db, opts: { uploadDir: string }) {
   });
 
   // Own receipt only (tenant-scoped lookup: another tenant's id is indistinguishable from a missing one).
-  r.get('/tenant/subscription/manual-payments/:id/receipt', requirePermission('subscription.manage'), (req, res, next) => {
+  r.get('/tenant/subscription/manual-payments/:id/receipt', requirePermission('subscription.manage'), async (req, res, next) => {
     try {
       const m = db.select().from(manualPayments).where(and(eq(manualPayments.id, String(req.params.id)), eq(manualPayments.tenantId, req.auth!.tenantId))).get(); if (!m) throw notFound('Payment not found');
       const f = db.select().from(files).where(and(eq(files.id, m.receiptFileId), eq(files.tenantId, m.tenantId))).get(); if (!f) throw notFound('Receipt not found');
-      send(res, absPath(opts.uploadDir, f.tenantId, f.storageKey), f, 'attachment', 'private, no-store');
+      await sendStored(res, opts.uploadDir, f, 'attachment', 'private, no-store');
     } catch (e) { next(e); }
   });
 
   /** Body = raw receipt bytes (png/jpg/webp/pdf, ≤ 5 MB); metadata in the query string; original name in x-file-name. */
-  r.post('/tenant/subscription/manual-payment', requirePermission('subscription.manage'), express.raw({ type: () => true, limit: RECEIPT_MAX_BYTES }), (req, res, next) => {
-    let target: string | null = null;
+  r.post('/tenant/subscription/manual-payment', requirePermission('subscription.manage'), express.raw({ type: () => true, limit: RECEIPT_MAX_BYTES }), async (req, res, next) => {
+    let target: { tenantId: string; key: string } | null = null;
     try {
       const a = req.auth!;
       // NOTE: no assertWritable here on purpose: an expired/suspended-for-nonpayment tenant must still be able to pay and renew.
@@ -128,8 +126,7 @@ export function manualPaymentTenantRouter(db: Db, opts: { uploadDir: string }) {
       const t = db.select().from(tenants).where(eq(tenants.id, a.tenantId)).get()!;
 
       const key = `${randomBytes(16).toString('hex')}.${d.ext}`;
-      mkdirSync(path.join(opts.uploadDir, a.tenantId), { recursive: true });
-      target = absPath(opts.uploadDir, a.tenantId, key); writeFileSync(target, buf, { flag: 'wx', mode: 0o640 });
+      await storageFor(opts.uploadDir).write(a.tenantId, key, buf); target = { tenantId: a.tenantId, key };
 
       const row = db.transaction((tx) => {
         const x = tx as unknown as Db; const now = new Date().toISOString();
@@ -144,7 +141,7 @@ export function manualPaymentTenantRouter(db: Db, opts: { uploadDir: string }) {
       });
       res.status(201).json({ data: view(row) });
     } catch (e) {
-      if (target) rmSync(target, { force: true }); // never leave an orphan receipt behind
+      if (target) await storageFor(opts.uploadDir).remove(target.tenantId, target.key).catch(() => undefined); // never leave an orphan receipt behind
       if (/UNIQUE constraint failed/.test(String((e as Error)?.message))) return next(new HttpError(409, 'DUPLICATE_PAYMENT', 'This transfer reference or receipt has already been submitted'));
       next(e);
     }
@@ -171,12 +168,12 @@ export function registerManualPaymentReview(r: Router, db: Db, h: {
     } catch (e) { next(e); }
   });
 
-  r.get('/manual-payments/:id/receipt', h.need('revenue.read'), (req, res, next) => {
+  r.get('/manual-payments/:id/receipt', h.need('revenue.read'), async (req, res, next) => {
     try {
       const m = db.select().from(manualPayments).where(eq(manualPayments.id, String(req.params.id))).get(); if (!m) throw notFound('Payment not found');
       const f = db.select().from(files).where(eq(files.id, m.receiptFileId)).get(); if (!f) throw notFound('Receipt not found');
       h.audit(req, 'platform.manual_payment.receipt_viewed', 'manual_payment', m.id);
-      send(res, absPath(h.uploadDir, f.tenantId, f.storageKey), f, 'attachment', 'private, no-store');
+      await sendStored(res, h.uploadDir, f, 'attachment', 'private, no-store');
     } catch (e) { next(e); }
   });
 
