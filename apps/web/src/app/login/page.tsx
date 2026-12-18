@@ -1,3 +1,4 @@
+import '../platform.css'; // platform pages only: public sites do not load it (H-4 stage 3)
 import Link from 'next/link';
 import { LoginForm } from '@/components/Forms';
 import { getLocale } from '@/lib/locale';

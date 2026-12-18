@@ -6,52 +6,52 @@
   },
   "/sites/demo-medical": {
     "html": 60,
-    "css": 57,
+    "css": 44,
     "js": 503
   },
   "/sites/demo-realestate": {
     "html": 59,
-    "css": 68,
+    "css": 55,
     "js": 503
   },
   "/sites/demo-ecommerce": {
     "html": 48,
-    "css": 57,
+    "css": 44,
     "js": 503
   },
   "/sites/demo-restaurant": {
     "html": 56,
-    "css": 57,
+    "css": 44,
     "js": 503
   },
   "/sites/demo-automotive": {
     "html": 57,
-    "css": 57,
+    "css": 44,
     "js": 503
   },
   "/sites/demo-learning": {
     "html": 49,
-    "css": 57,
+    "css": 44,
     "js": 503
   },
   "/sites/demo-construction": {
     "html": 44,
-    "css": 57,
+    "css": 44,
     "js": 503
   },
   "/sites/demo-booking": {
     "html": 63,
-    "css": 57,
+    "css": 44,
     "js": 503
   },
   "/sites/demo-fleet": {
     "html": 72,
-    "css": 57,
+    "css": 44,
     "js": 503
   },
   "/sites/demo-business": {
     "html": 44,
-    "css": 57,
+    "css": 44,
     "js": 503
   }
 }

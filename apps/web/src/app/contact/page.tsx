@@ -1,3 +1,4 @@
+import '../platform.css'; // platform pages only: public sites do not load it (H-4 stage 3)
 import { Page, SiteFooter, SiteHeader } from '@/components/Site';
 import { ContactForm } from '@/components/Forms';
 import { getLocale } from '@/lib/locale';
