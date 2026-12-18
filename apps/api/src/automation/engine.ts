@@ -183,6 +183,7 @@ export function validateRule(p: ProductDef, input: RuleInput): RuleInput {
       }
       case 'set_field': {
         const f = def.fields[a.field]; if (!usable(f) || f!.readonly || def.noUpdate) refuse(at, 'This field cannot be set by a rule');
+        if (f!.required && isEmpty(a.value)) refuse(at, 'Invalid input');
         return { type: a.type, field: a.field, value: checkValue(def, a.field, a.value, at) };
       }
       case 'create_record': {
@@ -195,7 +196,7 @@ export function validateRule(p: ProductDef, input: RuleInput): RuleInput {
             data[k] = { from: src };
           } else data[k] = { value: checkValue(target, k, (v as { value?: unknown })?.value, `${at}.data.${k}`) };
         }
-        const missing = Object.entries(target.fields).find(([k, f]) => f.required && f.default === undefined && !f.readonly && !(k in data));
+        const missing = Object.entries(target.fields).find(([k, f]) => f.required && f.default === undefined && !f.readonly && (!(k in data) || ('value' in data[k] && isEmpty((data[k] as { value: unknown }).value))));
         if (missing) refuse(`${at}.data.${missing[0]}`, 'Fill in every required field of the new record');
         return { type: a.type, entity: target.key, data };
       }

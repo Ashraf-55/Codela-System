@@ -133,6 +133,8 @@ describe('automation: permissions', () => {
     expect((await bad({ entity: 'task', actions: [{ type: 'set_field', field: 'nope', value: 1 }] })).status).toBe(400);
     expect((await bad({ entity: 'task', actions: [{ type: 'set_field', field: 'priority', value: 'urgent!!' }] })).status).toBe(400);
     expect((await bad({ entity: 'task', actions: [{ type: 'create_record', entity: 'customer', data: {} }] })).status).toBe(400); // customer name is required
+    expect((await bad({ entity: 'task', actions: [{ type: 'create_record', entity: 'customer', data: { name: { value: '' } } }] })).status).toBe(400); // ... and may not be left empty
+    expect((await bad({ entity: 'task', actions: [{ type: 'set_field', field: 'title', value: null }] })).status).toBe(400); // a required field cannot be cleared
     expect((await bad({ entity: 'task', trigger: { on: 'field_matches' } })).status).toBe(400); // a field rule needs its condition
     expect((await bad({ entity: 'task', actions: [] })).status).toBe(400);
     const mine = await rule(t, { entity: 'task', trigger: { on: 'created' }, actions: [{ type: 'notify_team', title: 'x' }] });
