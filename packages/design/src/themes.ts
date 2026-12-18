@@ -27,7 +27,7 @@ export const PRODUCT_THEMES: Record<ProductSlug, ProductTheme> = {
     dark: { background: '#0A1A20', foreground: '#E6F4F7', primary: '#22D3EE', onPrimary: '#042F3A' } },
   realestate: { primary: '#134E4A', onPrimary: '#FFFFFF', accent: '#B45309', onAccent: '#FFFFFF',
     background: '#F7F5EF', foreground: '#1C2B29', mutedForeground: '#55625F', radius: '4px',
-    fonts: f('Noto Kufi Arabic', 'Fraunces'),
+    fonts: f('Readex Pro', 'Fraunces'),
     dark: { background: '#0F1A19', foreground: '#EEF3F1', primary: '#5EEAD4', onPrimary: '#042F2E' } },
   ecommerce: { primary: '#6D28D9', onPrimary: '#FFFFFF', accent: '#C2410C', onAccent: '#FFFFFF',
     background: '#FAF8FF', foreground: '#1E1633', mutedForeground: '#5B5470', radius: '14px',
