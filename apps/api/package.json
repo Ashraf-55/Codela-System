@@ -15,6 +15,7 @@
     "loadtest": "tsx src/bench/loadtest.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@codela/db": "*",
     "@codela/design": "*",
     "@codela/shared": "*",
