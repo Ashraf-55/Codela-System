@@ -1,5 +1,6 @@
 'use client';
-import { amountStep, intlTag, parseAmount } from '@codela/shared';
+import { amountStep, parseAmount } from '@codela/shared/src/money';
+import { intlTag } from '@codela/shared/src/locales';
 import { useState, type FormEvent } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { enumLabel, fieldLabel, fmtMoney, type Locale } from '@/lib/i18n';

@@ -1,5 +1,5 @@
 'use client';
-import { localeDir } from '@codela/shared';
+import { localeDir } from '@codela/shared/src/locales';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { t as translate, type Locale } from '@/lib/i18n';
 

@@ -1,5 +1,5 @@
 'use client';
-import { amountStep, parseAmount } from '@codela/shared';
+import { amountStep, parseAmount } from '@codela/shared/src/money';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api, uploadFile } from '@/lib/api';

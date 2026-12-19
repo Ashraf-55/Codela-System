@@ -1,5 +1,5 @@
 'use client';
-import { intlTag } from '@codela/shared';
+import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';

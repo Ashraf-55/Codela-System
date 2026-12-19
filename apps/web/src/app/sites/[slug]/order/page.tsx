@@ -1,4 +1,4 @@
-import { asLocale, localeDir } from '@codela/shared';
+import { asLocale, localeDir } from '@codela/shared/src/locales';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';

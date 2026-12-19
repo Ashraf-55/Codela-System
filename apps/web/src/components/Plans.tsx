@@ -1,4 +1,4 @@
-import { intlTag } from '@codela/shared';
+import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { fmtMoney, t, type Locale } from '@/lib/i18n';
 

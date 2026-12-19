@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { fromMinor, localeDir, toMinor } from '@codela/shared';
+import { fromMinor, toMinor } from '@codela/shared/src/money';
+import { localeDir } from '@codela/shared/src/locales';
 import { ApiError, api, listAll } from '@/lib/api';
 import { enumLabel, fmtMoney } from '@/lib/i18n';
 import { printSlip } from '@/lib/print';

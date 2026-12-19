@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { fromMinor, toMinor } from '@codela/shared';
+import { fromMinor, toMinor } from '@codela/shared/src/money';
 import { ApiError, api } from '@/lib/api';
 import { PRODUCT_NAMES } from '@/lib/content';
 import { ErrorBox, Loading, useAsync } from '@/components/app/AppShell';

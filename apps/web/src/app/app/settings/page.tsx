@@ -1,5 +1,6 @@
 'use client';
-import { LOCALE_INFO, SUPPORTED_CURRENCIES, SUPPORTED_LOCALES } from '@codela/shared';
+import { SUPPORTED_CURRENCIES } from '@codela/shared/src/money';
+import { LOCALE_INFO, SUPPORTED_LOCALES } from '@codela/shared/src/locales';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api } from '@/lib/api';
 import Link from 'next/link';

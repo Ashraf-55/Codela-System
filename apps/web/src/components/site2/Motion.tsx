@@ -1,5 +1,5 @@
 'use client';
-import { intlTag } from '@codela/shared';
+import { intlTag } from '@codela/shared/src/locales';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 const reduced = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;

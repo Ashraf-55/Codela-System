@@ -1,4 +1,5 @@
-import { intlTag, localeDir, minorDigits, SUPPORTED_LOCALES, type SupportedLocale } from '@codela/shared';
+import { minorDigits } from '@codela/shared/src/money';
+import { intlTag, localeDir, SUPPORTED_LOCALES, type SupportedLocale } from '@codela/shared/src/locales';
 /** The languages come from one registry (packages/shared/src/locales.ts); this file is the web dictionary for them. */
 export type Locale = SupportedLocale;
 export const LOCALES: Locale[] = [...SUPPORTED_LOCALES];

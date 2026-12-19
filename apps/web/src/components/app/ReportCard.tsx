@@ -1,5 +1,5 @@
 'use client';
-import { intlTag } from '@codela/shared';
+import { intlTag } from '@codela/shared/src/locales';
 import { useEffect } from 'react';
 import { api } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';

@@ -1,5 +1,5 @@
 'use client';
-import { amountStep, minorToNumber, parseAmount } from '@codela/shared';
+import { amountStep, minorToNumber, parseAmount } from '@codela/shared/src/money';
 import { useMemo, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';

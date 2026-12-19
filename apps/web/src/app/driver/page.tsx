@@ -1,5 +1,6 @@
 'use client';
-import { amountStep, fromMinor, localeDir, parseAmount } from '@codela/shared';
+import { amountStep, fromMinor, parseAmount } from '@codela/shared/src/money';
+import { localeDir } from '@codela/shared/src/locales';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ApiError, api, toApiError } from '@/lib/api';

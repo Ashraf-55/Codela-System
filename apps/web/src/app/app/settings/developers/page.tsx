@@ -1,5 +1,5 @@
 'use client';
-import { intlTag } from '@codela/shared';
+import { intlTag } from '@codela/shared/src/locales';
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { ApiError, api } from '@/lib/api';

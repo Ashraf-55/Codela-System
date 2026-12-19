@@ -1,5 +1,5 @@
 'use client';
-import { amountStep, parseAmount } from '@codela/shared';
+import { amountStep, parseAmount } from '@codela/shared/src/money';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';

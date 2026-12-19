@@ -1,5 +1,5 @@
 'use client';
-import { amountStep, minorToNumber, parseAmount } from '@codela/shared';
+import { amountStep, minorToNumber, parseAmount } from '@codela/shared/src/money';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { dateFmt, enumLabel, fieldLabel } from '@/lib/i18n';

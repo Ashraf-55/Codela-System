@@ -1,5 +1,5 @@
 'use client';
-import { intlTag } from '@codela/shared';
+import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ApiError, api, listAll } from '@/lib/api';

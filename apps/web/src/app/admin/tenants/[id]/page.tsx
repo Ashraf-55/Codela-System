@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
-import { fromMinor } from '@codela/shared';
+import { fromMinor } from '@codela/shared/src/money';
 import { ApiError, api } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
 import { PRODUCT_NAMES } from '@/lib/content';

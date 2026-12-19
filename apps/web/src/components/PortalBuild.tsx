@@ -1,5 +1,5 @@
 'use client';
-import { intlTag } from '@codela/shared';
+import { intlTag } from '@codela/shared/src/locales';
 import { enumLabel, fmtMoney, type Locale } from '@/lib/i18n';
 
 type Row = Record<string, any>;

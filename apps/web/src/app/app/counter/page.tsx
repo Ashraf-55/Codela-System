@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { intlTag, minorToNumber, toMinor } from '@codela/shared';
+import { minorToNumber, toMinor } from '@codela/shared/src/money';
+import { intlTag } from '@codela/shared/src/locales';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney } from '@/lib/i18n';
 import { Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';

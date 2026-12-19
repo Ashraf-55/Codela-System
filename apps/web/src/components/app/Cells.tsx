@@ -1,5 +1,5 @@
 'use client';
-import { intlTag } from '@codela/shared';
+import { intlTag } from '@codela/shared/src/locales';
 import { dateFmt, enumLabel, fieldLabel, fmtMoney, numFmt } from '@/lib/i18n';
 import { ICONS } from '@codela/design';
 import { Icon } from '@/components/site2/Icon';

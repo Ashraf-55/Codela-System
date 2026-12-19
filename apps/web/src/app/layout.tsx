@@ -1,4 +1,4 @@
-import { asLocale } from '@codela/shared';
+import { asLocale } from '@codela/shared/src/locales';
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';

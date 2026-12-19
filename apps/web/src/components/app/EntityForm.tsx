@@ -2,7 +2,7 @@
 import { LocationRefField } from './LocationCascade';
 import { IconPicker } from '@/components/site2/IconPicker';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { fromMinor, toMinor } from '@codela/shared';
+import { fromMinor, toMinor } from '@codela/shared/src/money';
 import { ApiError, api, uploadFile } from '@/lib/api';
 import { enumLabel, fieldLabel } from '@/lib/i18n';
 import { useI18n } from '../Providers';

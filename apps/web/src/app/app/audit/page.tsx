@@ -1,5 +1,5 @@
 'use client';
-import { intlTag } from '@codela/shared';
+import { intlTag } from '@codela/shared/src/locales';
 import { api } from '@/lib/api';
 import { ErrorBox, Loading, useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';

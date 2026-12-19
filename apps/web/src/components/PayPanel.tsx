@@ -1,5 +1,5 @@
 'use client';
-import { amountStep, fromMinor, parseAmount } from '@codela/shared';
+import { amountStep, fromMinor, parseAmount } from '@codela/shared/src/money';
 import { useEffect, useState } from 'react';
 import { ApiError, api, toApiError } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';

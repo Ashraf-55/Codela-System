@@ -1,5 +1,5 @@
 'use client';
-import { amountStep, parseAmount } from '@codela/shared';
+import { amountStep, parseAmount } from '@codela/shared/src/money';
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
