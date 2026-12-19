@@ -10,6 +10,7 @@
  * the permission answers of an employee login and of an anonymous caller. Only what differs between two runs of the same code is normalised:
  * ids, timestamps, dates (kept as days from today), tokens and cursors; the order of rows that tie on time is not compared (rows are sorted).
  */
+import './clock'; // first: the time of day is pinned for every answer (see clock.ts)
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -74,7 +75,7 @@ async function capture(): Promise<Record<string, unknown>> {
   const env = { ...process.env, DATABASE_FILE: file, HEAVY_WORKERS: '0', NODE_ENV: 'development', DEMO_PASSWORD: PASSWORD };
   // the demo seed is the create/update flow of every product; its complaints (a sample the API refused) are part of the snapshot
   let seedLog = '';
-  try { execFileSync(path.join(ROOT, 'node_modules', '.bin', 'tsx'), [path.join(ROOT, 'apps/api/src/seed-demo.ts')], { env, cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }); }
+  try { execFileSync(path.join(ROOT, 'node_modules', '.bin', 'tsx'), ['--import', path.join(ROOT, 'apps/api/test/equivalence/clock.ts'), path.join(ROOT, 'apps/api/src/seed-demo.ts')], { env, cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }); }
   catch (e) { seedLog = `seed failed: ${String((e as { stderr?: Buffer }).stderr ?? e)}`; }
   process.env.HEAVY_WORKERS = '0';
   const db = createDb(file);
