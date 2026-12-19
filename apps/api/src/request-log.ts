@@ -4,7 +4,8 @@ import type { NextFunction, Request, Response } from 'express';
 /**
  * Structured logs (P1-5, S5, TD-5): one JSON line per request on stdout (PM2 / systemd collect it). The line carries the
  * time, a request id (kept from a proxy's x-request-id when it is a plain token, otherwise new, and sent back to the
- * caller), the method, the path WITHOUT its query string, the status, the duration and the tenant. Never a body, a
+ * caller), the method, the path WITHOUT its query string, the status, the duration and the tenant, and `deprecated: true`
+ * when the route is a deprecated one (audit L-1: its real use is measured from these lines). Never a body, a
  * cookie, a header value, a query string or a personal detail.
  */
 export type LogSink = (line: string) => void;
@@ -25,7 +26,7 @@ export function requestLog(log?: LogSink | false) {
     if (log !== false) res.on('finish', () => {
       const status = res.statusCode;
       logLine({ level: status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info', msg: 'request', requestId: id, method: req.method, path: req.originalUrl.split('?')[0], status,
-        ms: Math.round(Number(process.hrtime.bigint() - start) / 1e5) / 10, tenantId: req.auth?.tenantId ?? null });
+        ms: Math.round(Number(process.hrtime.bigint() - start) / 1e5) / 10, tenantId: req.auth?.tenantId ?? null, ...(res.locals.deprecated ? { deprecated: true } : {}) });
     });
     next();
   };

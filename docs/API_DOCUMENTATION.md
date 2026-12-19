@@ -34,3 +34,7 @@ Error codes you will meet: `VALIDATION_ERROR` 400 · `REFERENCE_NOT_FOUND` 400 �
 
 ## Product entities
 `GET /tenant/p-meta` returns, for the signed-in user, every readable entity of the tenant's product with its fields, types, enums and permissions — that is the authoritative per-product reference. Each product's rules live in `apps/api/src/products/defs/<product>.ts` and are exercised by `apps/api/test/<product>.test.ts`.
+
+## Legacy customers API
+`GET|POST /tenant/customers` · `GET|PATCH|DELETE /tenant/customers/:id` is **deprecated** (audit L-1). It still works exactly as before (same answers, permissions `customers.*`, plan limits and audit), but every answer carries `Deprecation: true` and `Link: <…#legacy-customers-api>; rel="deprecation"`, and each call is marked `"deprecated": true` in the request log so its use can be measured. Nothing is removed without the owner's decision.
+**Use instead:** the product's own customer records through the generic entity API, `GET|POST /tenant/p/:entity` and `GET|PATCH /tenant/p/:entity/:id`, with the entity of the product (`customer` in most products, `patient` in Medical, `client` in Estate and Build, `student` in Learn; `GET /tenant/p-meta` lists them). One person across roles is found through `GET /tenant/parties/match?phone=&email=`.

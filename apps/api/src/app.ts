@@ -55,6 +55,9 @@ import { aiRouter } from './ai/routes';
 import { makeDispatch } from './ai/dispatch';
 import { providerFromEnv, type AiProvider } from './ai/provider';
 
+/** Where the legacy /tenant/customers API's deprecation and its replacement are documented (audit L-1). */
+const LEGACY_CUSTOMERS_DOCS = 'https://github.com/Ashraf-55/Codela-System/blob/main/docs/API_DOCUMENTATION.md#legacy-customers-api';
+
 export interface AppOptions { globalRateLimitMax?: number; providers?: Providers; paymentProvider?: ProviderChoice; webhookSecrets?: Record<string, string>; trustProxy?: TrustProxySetting; uploadDir?: string; /** tests: an S3 storage against a fake server */ uploadStorage?: FileStorage; portalEmailVerification?: boolean; publicFormRateLimitMax?: number; rootDomain?: string; resolveTxt?: ResolveTxt; sandboxBilling?: boolean; db: Db; secureCookies?: boolean; csrfSecret?: string; authRateLimitMax?: number; sessionDays?: number ; staffEmailVerification?: boolean; publicUrl?: string;
   /** P1-5: where the JSON request log goes (default stdout; off under unit tests unless given). */ log?: LogSink | false;
   /** Codela AI (TD-4): the language-model provider; default = Claude when ANTHROPIC_API_KEY is set, else none (the assistant says it is not configured). Tests pass a FakeProvider. */ aiProvider?: AiProvider | null;
@@ -192,6 +195,8 @@ export function createApp(opts: AppOptions) {
   const indexCustomer = (tenantId: string, c: { id: string; name: string; ref: string; phone: string | null; email: string | null }) =>
     indexEntity(db, tenantId, { entityType: 'customer', entityId: c.id, title: c.name, subtitle: c.ref, terms: [c.ref, c.phone, c.email, c.id], permissionKey: 'customers.read' });
   const cust = express.Router();
+  // audit L-1: the legacy customers API keeps working exactly as before, but says it is deprecated and every call is marked in the request log
+  cust.use((_req, res, next) => { res.setHeader('Deprecation', 'true'); res.setHeader('Link', `<${LEGACY_CUSTOMERS_DOCS}>; rel="deprecation"`); res.locals.deprecated = true; next(); });
   cust.get('/', requirePermission('customers.read'), (req, res) => res.json({ data: scoped(db, req.auth!.tenantId).customers.list() }));
   cust.get('/:id', requirePermission('customers.read'), (req, res, next) => {
     const c = scoped(db, req.auth!.tenantId).customers.get(String(req.params.id));
