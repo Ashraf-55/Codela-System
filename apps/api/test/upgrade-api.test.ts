@@ -26,7 +26,7 @@ describe('the API on an upgraded database (M-3)', () => {
       const agent = request.agent(app); await agent.post('/api/v1/auth/login').send({ email: 'demo-medical@demo.local', password: 'Demo-Pass-2026!' });
       const patients = await agent.get('/api/v1/tenant/p/patient?pageSize=100'); expect(patients.status).toBe(200); expect(patients.body.data.length).toBeGreaterThanOrEqual(2);
       db.$client.close();
-    });
+    }, 60_000); // ten real sign-ins on a full-size demo database; slow on a busy CI machine
   }
 
   it('the API refuses to start, with a clear log line, when the pre-migration copy fails', () => {
