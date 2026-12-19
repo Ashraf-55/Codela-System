@@ -79,3 +79,34 @@
 - **إثبات تطابق السلوك:** `apps/api/test/equivalence/snapshot.ts` بيبذر بيانات demo للمنتجات العشرة، وبيسجل أكتر من 3900 إجابة API، وبيقارنها بالـ baseline اللي اتسجل على الكود قبل التحويل.
   - الإجابات دي فيها: القوائم كاملة، وأول السجلات، ولوحة المؤشرات، وكل التقارير، وشاشات كل منتج، والبحث، وتعديل مرفوض، وتعديل حقيقي، وحذف لكل كيان، وصلاحيات موظف، والوصول من غير تسجيل دخول.
   - **الفرق المسموح بيه: صفر.**
+
+## Stage 3 design (PostgreSQL — جاري على فرع `c20/t1-db`)
+- **مصدر واحد للجداول:** `packages/db/src/schema.ts` لسه هو المكان الوحيد اللي الجداول بتتعرّف فيه.
+  - `schema.pg.ts` بيتولّد منه آليًا بـ `npm run gen:pg-schema -w @codela/db` (السكربت `packages/db/scripts/gen-pg-schema.mjs`).
+  - اختبار `schema-pg.test.ts` بيفشل لو الملف المتولّد قديم.
+  - التحويلات: `json` ← `jsonb`، و`integer boolean` ← `boolean`، و`integer` ← `bigint` (بيرجع رقم JS)، والتواريخ والـ ids فاضلين `text` بنفس القيم ونفس الترتيب.
+  - الـ default الخاص بـ `created_at` بيكتب نفس نص ISO بالملّي ثانية.
+- **migrations منفصلة:** `packages/db/migrations-pg` (اتعملت بـ `drizzle-kit generate --config drizzle.pg.config.ts`). أول ملف هو baseline بالـ 51 جدول، واتجرّب على PostgreSQL 16.
+- **الاتصال:** `createPgDb(url)` في `client.pg.ts`.
+  - بيستخدم `pg.Pool` و drizzle node-postgres.
+  - `count(*)` و `numeric` بيرجعوا أرقام زي SQLite.
+  - الـ db اللي بيرجع بيوجّه أي query جوه `withTransaction` لاتصال الـ transaction نفسه (AsyncLocalStorage)، فالكود اللي بيكتب `db.…` جوه transaction بيفضل جواها.
+- **نفس الـ primitives:** `getOne` و `runQuery` و `raw*` و `withTransaction` و `jsonKey` بيشتغلوا على الاتنين، والكود اللي بيناديهم مش بيتغير.
+  - transaction في PostgreSQL = `SERIALIZABLE` مع إعادة المحاولة عند 40001/40P01. ده المقابل لكاتب واحد في نفس الوقت في SQLite.
+  - إعادة المحاولة آمنة لأن جسم الـ transaction مش بيعمل غير شغل قاعدة بيانات. ده متضمون من المرحلة 2، والـ probe بيفحصه في كل اختبار على SQLite.
+  - الـ transaction المتداخلة = savepoint.
+- **اختيار القاعدة:** `DATABASE_URL=postgres://…` يعني PostgreSQL، وغير كده SQLite (`DATABASE_FILE`).
+- **متبقي (بالترتيب):**
+  1. ربط اختيار الجداول بالـ dialect (`@codela/db` يصدّر جداول pg لما `DATABASE_URL` يكون postgres).
+  2. `createDb` الـ async في الاختبارات والسيرفر (الاختبارات بتنادي `createDb(':memory:')` بشكل متزامن).
+  3. ترجمة SQL الخاص بـ SQLite في مكان واحد:
+     - `jf()`/`json_extract` في `store.ts` (المقارنات مع booleans `1/0`).
+     - `LIKE … ESCAPE` (في SQLite مش حساس لحالة الحروف ← `ILIKE` في PostgreSQL).
+     - FTS5 في `search.ts`/`store.ts` ← `tsvector`/`pg_trgm`.
+     - `insert or replace` في الـ rollups ← `on conflict do update`.
+     - `rowid` و `total()` و `datetime(` و `strftime`.
+     - فهارس `perf.ts` على `json_extract` ← فهارس تعبيرية على `->>`.
+     - ترتيب NULL: في SQLite بيكون الأول، وفي PostgreSQL بيكون الأخير ← `nulls first`.
+  4. تشغيل Vitest كله وإثبات التطابق للمنتجات العشرة على PostgreSQL 16.
+  5. backup/restore و migration-backup لـ PostgreSQL (`pg_dump`).
+- **قرار محتاج موافقة:** `jsonb` بيرتّب مفاتيح الـ JSON بطريقته، فترتيب المفاتيح جوه `data` في ردود الـ API ممكن يختلف عن SQLite (القيم نفسها مش بتتغير). البديل `json` بيحافظ على الترتيب، لكن من غير فهارس GIN.

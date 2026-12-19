@@ -9,33 +9,46 @@ import type { Db } from './client';
  * not their callers. Outside the data-layer files no code calls `.get()`, `.all()` or `.run()` (apps/api/test/architecture.test.ts).
  */
 
+/** Marks a PostgreSQL database (client.pg.ts). SQLite query builders have `.get()` / `.run()`; PostgreSQL ones are only awaitable. */
+export const PG = Symbol.for('codela.db.pg');
+const isPg = (db: unknown) => !!(db as Record<symbol, unknown>)[PG];
+
 /** The first row of a query, or undefined (drizzle's `.get()`). */
 export async function getOne<T>(q: { get(): T }): Promise<T> {
-  return q.get();
+  if (typeof (q as { get?: unknown }).get === 'function') return q.get();
+  return ((await (q as unknown as PromiseLike<T[]>)) as T[])[0];
 }
 
-/** Run a write and report how many rows it changed (drizzle's `.run().changes`). */
+/** Run a write and report how many rows it changed (drizzle's `.run().changes`; PostgreSQL's rowCount). */
 export async function runQuery(q: { run(): { changes: number } }): Promise<{ changes: number }> {
-  return { changes: q.run().changes };
+  if (typeof (q as { run?: unknown }).run === 'function') return { changes: q.run().changes };
+  return { changes: ((await (q as unknown as PromiseLike<{ rowCount: number | null }>)) as { rowCount: number | null }).rowCount ?? 0 };
 }
 
 /** Raw SQL: first row, every row, or a write. The SQL text itself is the caller's (SQLite dialect today; kept inside store-like modules). */
+type PgExec = { execute(q: SQL): Promise<{ rows: unknown[]; rowCount: number | null }> };
 export async function rawGet<T = unknown>(db: Db, q: SQL): Promise<T> {
+  if (isPg(db)) return (await (db as unknown as PgExec).execute(q)).rows[0] as T;
   return db.get<T>(q);
 }
 export async function rawAll<T = unknown>(db: Db, q: SQL): Promise<T[]> {
+  if (isPg(db)) return (await (db as unknown as PgExec).execute(q)).rows as T[];
   return db.all<T>(q);
 }
 export async function rawRun(db: Db, q: SQL): Promise<{ changes: number }> {
+  if (isPg(db)) return { changes: (await (db as unknown as PgExec).execute(q)).rowCount ?? 0 };
   return { changes: db.run(q).changes };
 }
 
 /** SQL dialect: a top-level key of a JSON column (SQLite json_extract; PostgreSQL `->>` with a cast). The key is written as a literal
  *  (so an expression index can match it) and must therefore be a plain identifier. The records table's own JSON reads stay in store.ts. */
-export function jsonKey(column: SQLWrapper, key: string): SQL {
+export function jsonKey(column: SQLWrapper, key: string, dialect: 'sqlite' | 'pg' = DIALECT): SQL {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`bad JSON key ${key}`);
+  if (dialect === 'pg') return sql`(${column} ->> ${sql.raw(`'${key}'`)})`;
   return sql`json_extract(${column}, ${sql.raw(`'$.${key}'`)})`;
 }
+/** Which SQL the process speaks: PostgreSQL when DATABASE_URL is a postgres:// URL, otherwise SQLite (DATABASE_FILE). Read once, at start. */
+export const DIALECT: 'sqlite' | 'pg' = /^postgres(ql)?:/.test(process.env.DATABASE_URL ?? '') ? 'pg' : 'sqlite';
 
 /*
  * Transactions. better-sqlite3's own transactions are synchronous and cannot span an `await`, so on SQLite a transaction is
@@ -47,11 +60,14 @@ export function jsonKey(column: SQLWrapper, key: string): SQL {
  * transaction. That is checked (a setImmediate that must not fire before COMMIT): it throws under tests and is logged otherwise.
  * `tx` is the same connection on SQLite; on PostgreSQL it is the transaction's own client, so bodies should use `tx`.
  */
-interface TxScope { client: object; depth: number }
+interface TxScope { client: object; depth: number; tx?: unknown }
 const scope = new AsyncLocalStorage<TxScope>();
+/** The open transaction of this async call chain (client.pg.ts routes `db.…` to it). */
+export const txScope = scope;
 const queues = new WeakMap<object, Promise<void>>();
 
 export async function withTransaction<T>(db: Db, fn: (tx: Db) => T | Promise<T>): Promise<T> {
+  if (isPg(db)) return pgTransaction(db, fn);
   const client = db.$client;
   const cur = scope.getStore();
   if (cur && cur.client === client) {
@@ -88,5 +104,30 @@ export async function withTransaction<T>(db: Db, fn: (tx: Db) => T | Promise<T>)
     }
   } finally {
     clearImmediate(probe); done();
+  }
+}
+
+/*
+ * PostgreSQL: SERIALIZABLE, the isolation that matches SQLite's one-writer-at-a-time (a read-then-write such as the next record code or
+ * a stock balance cannot interleave with another request's), retried on a serialization failure or deadlock. Re-running the body is
+ * safe because a body only does database work (stage 2; checked by the probe above on SQLite under every test). A nested call is a
+ * savepoint of the open transaction.
+ */
+type PgTx = { transaction<R>(f: (tx: unknown) => Promise<R>, cfg?: { isolationLevel: string }): Promise<R> };
+const RETRYABLE = new Set(['40001', '40P01']);
+async function pgTransaction<T>(db: Db, fn: (tx: Db) => T | Promise<T>): Promise<T> {
+  const pool = db.$client as unknown as object; const cur = scope.getStore();
+  if (cur && cur.client === pool && cur.tx) {
+    return (cur.tx as PgTx).transaction(async (sp) => scope.run({ client: pool, depth: cur.depth + 1, tx: sp }, async () => fn(db)));
+  }
+  const base = (db as unknown as { $base: PgTx }).$base;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await base.transaction(async (tx) => scope.run({ client: pool, depth: 1, tx }, async () => fn(db)), { isolationLevel: 'serializable' });
+    } catch (e) {
+      const code = (e as { code?: string; cause?: { code?: string } }).code ?? (e as { cause?: { code?: string } }).cause?.code;
+      if (!code || !RETRYABLE.has(code) || attempt >= 8) throw e;
+      await new Promise((r) => setTimeout(r, Math.floor(Math.random() * 10 * attempt)));
+    }
   }
 }

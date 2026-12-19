@@ -6,13 +6,16 @@
   "type": "module",
   "dependencies": {
     "better-sqlite3": "^13.0.3",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
+    "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11"
   },
   "scripts": {
-    "generate": "drizzle-kit generate"
+    "generate": "drizzle-kit generate",
+    "gen:pg-schema": "node scripts/gen-pg-schema.mjs"
   }
 }
