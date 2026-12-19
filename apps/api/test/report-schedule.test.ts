@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { auditLogs, customReports, memberships, notificationOutbox, notifications, plans, reportExports, subscriptions, users } from '@codela/db';
-import { KEEP_EXPORTS, nextRun, runReportSchedules } from '../src/products/report-schedule';
+import { KEEP_EXPORTS, exportReportSheet, nextRun, runReportSchedules } from '../src/products/report-schedule';
 import { productOf } from '../src/products/routes';
 import { employeeAgent, setup, tenantClient, type TC } from './_helpers';
 
@@ -92,5 +92,20 @@ describe('advanced reports: scheduled exports', () => {
     expect(nextRun('monthly', new Date('2027-01-31T06:00:00Z'))).toBe('2027-02-28T06:00:00.000Z');
     expect(nextRun('weekly', new Date('2027-01-31T06:00:00Z'))).toBe('2027-02-07T06:00:00.000Z');
     expect(nextRun('daily', new Date('2027-12-31T23:30:00Z'))).toBe('2028-01-01T23:30:00.000Z');
+  });
+});
+
+describe('scheduled report figures follow the business currency', () => {
+  const e = { name: 'Sales', money: true, createdAt: '2026-12-19T10:00:00.000Z', rows: [{ key: 'a', labelAr: 'أ', labelEn: 'A', value: 1125 }, { key: 'b', labelAr: 'ب', labelEn: 'B', value: 2250 }] };
+  it('EGP (2 decimals) is unchanged', () => {
+    const s = exportReportSheet(e, false, 'EGP');
+    expect(s.rows[1]).toEqual(['A', 11.25]); expect(s.rows[3]).toEqual(['Total', 33.75]);
+  });
+  it('KWD (3 decimals): 1125 fils is 1.125 KWD, not 11.25', () => {
+    const s = exportReportSheet(e, false, 'KWD');
+    expect(s.rows[1]).toEqual(['A', 1.125]); expect(s.rows[2]).toEqual(['B', 2.25]); expect(s.rows[3]).toEqual(['Total', 3.375]);
+  });
+  it('counts are never scaled', () => {
+    expect(exportReportSheet({ ...e, money: false }, false, 'KWD').rows[1]).toEqual(['A', 1125]);
   });
 });

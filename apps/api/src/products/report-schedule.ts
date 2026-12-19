@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { and, asc, desc, eq, isNotNull, lte, notInArray } from 'drizzle-orm';
 import { auditLogs, customReports, getOne, reportExports, users, withTransaction, type Db, type ReportExportRow, type ReportSchedule } from '@codela/db';
-import { hasPermission } from '@codela/shared';
+import { fromMinor, hasPermission, minorToNumber } from '@codela/shared';
 import { requirePermission } from '../auth';
 import { notFound } from '../errors';
 import { activeRole } from '../access';
@@ -10,7 +10,7 @@ import { advancedReportsOn, requireAdvancedReports } from '../entitlements';
 import { notifyTenant } from '../notify';
 import { enqueue } from '../outbox';
 import { XLSX_TYPE, xlsx, type Cell, type Sheet } from '../xlsx';
-import type { ProductDef } from './framework';
+import { tenantCurrency, type ProductDef } from './framework';
 import { repoFor } from './repo';
 import { titles } from './export';
 import { asReportDef } from './report-builder';
@@ -65,9 +65,10 @@ async function labelled(db: Db, tenantId: string, p: ProductDef, r: Row, groups:
   });
   return { rows, money: r.def.agg === 'sum' && def.fields[r.def.field ?? '']?.type === 'money' };
 }
-export function exportReportSheet(e: { name: string; money: boolean; rows: ReportExportRow[]; createdAt: string }, ar: boolean): Sheet {
-  const rows: Cell[][] = [[ar ? 'البند' : 'Item', ar ? 'القيمة' : 'Value'], ...e.rows.map((x) => [ar ? x.labelAr : x.labelEn, e.money ? x.value / 100 : x.value])];
-  rows.push([ar ? 'الإجمالي' : 'Total', e.rows.reduce((a, x) => a + (e.money ? x.value / 100 : x.value), 0)], [], [ar ? `${e.name} · ${e.createdAt.slice(0, 16).replace('T', ' ')}` : `${e.name} · ${e.createdAt.slice(0, 16).replace('T', ' ')} UTC`]);
+export function exportReportSheet(e: { name: string; money: boolean; rows: ReportExportRow[]; createdAt: string }, ar: boolean, currency: string): Sheet {
+  const val = (v: number) => (e.money ? minorToNumber(v, currency) : v); // money figures are minor units of the business's own currency
+  const rows: Cell[][] = [[ar ? 'البند' : 'Item', ar ? 'القيمة' : 'Value'], ...e.rows.map((x) => [ar ? x.labelAr : x.labelEn, val(x.value)])];
+  rows.push([ar ? 'الإجمالي' : 'Total', e.money ? minorToNumber(e.rows.reduce((a, x) => a + x.value, 0), currency) : e.rows.reduce((a, x) => a + x.value, 0)], [], [ar ? `${e.name} · ${e.createdAt.slice(0, 16).replace('T', ' ')}` : `${e.name} · ${e.createdAt.slice(0, 16).replace('T', ' ')} UTC`]);
   return { name: e.name.slice(0, 31) || 'Report', rtl: ar, rows };
 }
 
@@ -97,7 +98,7 @@ export async function runReportSchedules(db: Db, productOf: (db: Db, tenantId: s
         const keep = (await d.select({ id: reportExports.id }).from(reportExports).where(eq(reportExports.reportId, r.id)).orderBy(desc(reportExports.createdAt), desc(reportExports.id)).limit(KEEP_EXPORTS)).map((x) => x.id);
         await d.delete(reportExports).where(and(eq(reportExports.tenantId, r.tenantId), eq(reportExports.reportId, r.id), notInArray(reportExports.id, keep)));
         await d.insert(auditLogs).values({ action: 'custom_report.exported', tenantId: r.tenantId, actorId: s.by, entity: 'customReport', entityId: r.id, meta: { exportId: e.id, rows: rows.length } });
-        const fmt = (v: number) => (money ? (v / 100).toFixed(2) : String(v));
+        const cur = await tenantCurrency({ db: d, tenantId: r.tenantId }); const fmt = (v: number) => (money ? fromMinor(Math.round(v), cur) : String(v));
         const lines = (ar: boolean) => rows.slice(0, 20).map((x) => `${ar ? x.labelAr : x.labelEn}: ${fmt(x.value)}`).join('\n') + (rows.length > 20 ? (ar ? `\n… و${rows.length - 20} غيرهم` : `\n… and ${rows.length - 20} more`) : '');
         const title = `Scheduled report ready: ${r.name} / تقرير مجدول جاهز: ${r.name}`;
         const body = rows.length ? `${lines(false)}\n\n${lines(true)}` : 'No figures yet / لا توجد أرقام بعد';
@@ -133,7 +134,7 @@ export function reportScheduleRouter(db: Db) {
       const e = await getExport(db, req.auth!.tenantId, String(req.params.id)); if (!e) throw notFound('Export not found'); const ar = req.query.lang !== 'en';
       await db.insert(auditLogs).values({ action: 'report.export', tenantId: req.auth!.tenantId, actorId: req.auth!.userId, entity: 'customReport', entityId: e.reportId, meta: { format: 'xlsx', exportId: e.id } });
       res.setHeader('cache-control', 'no-store'); res.setHeader('content-type', XLSX_TYPE); res.setHeader('content-disposition', `attachment; filename="report-${e.createdAt.slice(0, 10)}.xlsx"`);
-      res.send(xlsx([exportReportSheet(e, ar)]));
+      res.send(xlsx([exportReportSheet(e, ar, await tenantCurrency({ db, tenantId: req.auth!.tenantId }))]));
     } catch (e) { next(e); }
   });
   return r;
