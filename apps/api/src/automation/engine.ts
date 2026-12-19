@@ -8,6 +8,7 @@ import { assertWithinLimit } from '../entitlements';
 import { validateData, type EntityDef, type FieldDef, type HookCtx, type ProductDef, type RecordRow } from '../products/framework';
 import { createRecord, updateRecord } from '../products/store';
 import { messageAboutRecord } from '../products/status-notify';
+import { withCustomFields } from '../products/custom-fields';
 import { enabledRulesNow, recordRunNow, workRunsSinceNow, type RuleInput, type RuleRow } from './store';
 
 /* Automation rules ("when X happens, do Y") written by a business. They run on the same event point as the status messages: an entity's
@@ -104,8 +105,9 @@ function runAction(ctx: HookCtx, p: ProductDef, def: EntityDef, rec: RecordRow, 
 const errorOf = (e: unknown) => (e instanceof HttpError ? { code: e.code, message: e.message.slice(0, 300), ...(e.fields ? { fields: Object.keys(e.fields) } : {}) } : { code: 'ERROR', message: String((e as Error)?.message ?? e).slice(0, 300) });
 
 /** Runs the business's enabled rules of this entity that match this save. Called from the entity's afterSave (see withAutomations). */
-export function runAutomations(ctx: HookCtx, p: ProductDef, def: EntityDef, op: Op) {
+export function runAutomations(ctx: HookCtx, shared: ProductDef, sharedDef: EntityDef, op: Op) {
   if (!ctx?.db || !ctx.tenantId) return;
+  const p = withCustomFields(ctx.db, ctx.tenantId, shared); const def = p.entities.find((e) => e.key === sharedDef.key) ?? sharedDef; // the business's own fields count too
   const rules = enabledRulesNow(ctx.db, ctx.tenantId, def.key).filter((r) => ruleMatches(def, r, op));
   if (!rules.length) return;
   const cur = chain.getStore() ?? { depth: 0, fired: new Set<string>() };

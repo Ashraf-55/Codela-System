@@ -23,7 +23,8 @@ export default function EntityList() {
     // a link already named in every row's title (a line "Qena hub ← Cairo hub") is not repeated as its own column
     .filter(([k, f]) => { const rows = res.data?.data ?? []; return f.type !== 'ref' || !rows.length || !rows.every((r) => !!r.data[k] && app.recTitle(def, r).includes(app.refTitle(f.entity, r.data[k]))); });
   const state = shown.find(([k, f]) => (k === 'status' || k === 'stage') && f.type === 'enum'); // the state always has a column: it is what people scan a list for
-  const cols = state && !shown.slice(0, 5).includes(state) ? [...shown.slice(0, 4), state] : shown.slice(0, 5);
+  const base = shown.filter(([, f]) => !f.custom); const pinned = shown.filter(([, f]) => f.custom && f.inList).slice(0, 2); // a business's own fields it chose to see in the list
+  const cols = [...(state && !base.slice(0, 5).includes(state) ? [...base.slice(0, 4), state] : base.slice(0, 5)), ...pinned];
   const sortable = (k: string) => def.fields[k] && def.fields[k].type !== 'lines';
   const meta = res.data?.meta as { total?: number; capped?: boolean; hasMore?: boolean; nextCursor?: string | null } | undefined; const total = meta?.total ?? 0; const capped = !!meta?.capped; const hasNext = !!meta?.hasMore;
   const goNext = () => { if (meta?.nextCursor) setCursors((c) => { const n = c.slice(0, page - 1); n[page - 1] = meta.nextCursor!; return n; }); setPage(page + 1); };

@@ -628,3 +628,19 @@ export const automationRuns = sqliteTable('automation_runs', {
   detail: text('detail', { mode: 'json' }).$type<Record<string, unknown>>().notNull().default({}),
   createdAt: createdAt(),
 }, (t) => [index('automation_runs_tenant_ix').on(t.tenantId, t.createdAt), index('automation_runs_rule_ix').on(t.ruleId, t.createdAt)]);
+/** A business's own extra field on one of its record types (migration 0035b). Values live in records.data under `key`; a removed field is only hidden, its data stays. */
+export interface CustomFieldOption { value: string; ar: string; en: string }
+export const customFields = sqliteTable('custom_fields', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  entity: text('entity').notNull(),
+  key: text('key').notNull(), // cf_<n>, never reused within the entity
+  labelAr: text('label_ar').notNull(),
+  labelEn: text('label_en').notNull(),
+  type: text('type').notNull(), // string | text | int | money | date | bool | enum
+  options: text('options', { mode: 'json' }).$type<CustomFieldOption[]>().notNull().default([]),
+  inList: integer('in_list', { mode: 'boolean' }).notNull().default(false),
+  hidden: integer('hidden', { mode: 'boolean' }).notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('custom_fields_key_uq').on(t.tenantId, t.entity, t.key)]);

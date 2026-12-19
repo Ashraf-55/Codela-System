@@ -19,6 +19,7 @@ import { accountingSummary } from './shared/books';
 import { stockAnalytics } from './defs/automotive-ext2';
 import { createRecord, deleteRecord, makeHookCtx, getRecord, publicCatalog, publicRow, updateRecord } from './store';
 import { repoFor } from './repo';
+import { withCustomFields } from './custom-fields';
 import { exportSheet } from './export';
 import { XLSX_TYPE, xlsx } from '../xlsx';
 import { computeInsights, insightSheets, periodOf } from './business-insights';
@@ -43,7 +44,7 @@ export const productOf = (db: Db, tenantId: string): ProductDef => {
   const t = db.select({ p: tenants.productSlug }).from(tenants).where(eq(tenants.id, tenantId)).get();
   const p = t && getProduct(t.p);
   if (!p) throw notFound('This product has no management modules yet');
-  return p;
+  return withCustomFields(db, tenantId, p); // the business's own extra fields, if it has any
 };
 const entityOf = (p: ProductDef, key: string): EntityDef => p.entities.find((e) => e.key === key) ?? (() => { throw notFound('Unknown entity'); })();
 const need = (req: Request, def: EntityDef, action: 'read' | 'create' | 'update' | 'delete' | 'approve' | 'export') => {
@@ -68,7 +69,7 @@ export function productTenantRouter(db: Db) {
       const entities = p.entities.filter((e) => hasPermission(req.auth!.permissions, `${e.module}.read`)).map((e) => ({ auto: autoOf(e), e })).map(({ auto, e }) => ({
         key: e.key, module: e.module, group: groupOf(p.slug, e.key) ?? 'setup', inMenu: (groupOf(p.slug, e.key) ?? 'setup') in groupsFor(p.slug), noCreate: !!e.noCreate, partyRole: PARTY_ROLE_BY_ENTITY[e.key], labelEn: e.labelEn, labelAr: e.labelAr, titleField: e.titleField, filterable: e.filterable ?? [], noDelete: !!e.noDelete, noUpdate: !!e.noUpdate,
         autoCode: !!e.autoCode, canCreate: hasPermission(req.auth!.permissions, `${e.module}.create`), canUpdate: hasPermission(req.auth!.permissions, `${e.module}.update`), canDelete: hasPermission(req.auth!.permissions, `${e.module}.delete`), canApprove: hasPermission(req.auth!.permissions, `${e.module}.approve`), approvalValues: e.approvals?.values ?? [], flow: e.flow ?? null, lockedWhen: e.immutableWhen ?? null, canExport: hasPermission(req.auth!.permissions, `${e.module}.export`),
-        fields: Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, { type: f.type, required: !!f.required, readonly: !!f.readonly, hidden: !!f.hidden, essential: !!f.essential, auto: auto.has(k), values: f.values, entity: f.entity, default: f.default, fields: f.fields, labelAr: f.labelAr, labelEn: f.labelEn, valueLabels: f.valueLabels }])) }));
+        fields: Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, { type: f.type, required: !!f.required, readonly: !!f.readonly, hidden: !!f.hidden, essential: !!f.essential, auto: auto.has(k), values: f.values, entity: f.entity, default: f.default, fields: f.fields, labelAr: f.labelAr, labelEn: f.labelEn, valueLabels: f.valueLabels, ...(f.custom ? { custom: true, inList: !!f.inList } : {}) }])) }));
       res.json({ data: { product: p.slug, entities, groups: groupsFor(p.slug) } });
     } catch (e) { next(e); }
   });

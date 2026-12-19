@@ -45,6 +45,12 @@ export const MESSAGE_AR: Record<string, string> = {
   'This record has no customer e-mail or phone to message': 'لا يوجد بريد أو هاتف للعميل في هذا السجل لإرسال رسالة',
   'This business has reached the maximum number of rules': 'وصلت للحد الأقصى لعدد القواعد',
   'Rule not found': 'القاعدة غير موجودة',
+  // custom fields (CODELA 2.0 phase 4)
+  'This record type has reached the maximum number of extra fields': 'وصل هذا النوع من السجلات للحد الأقصى من الحقول الإضافية',
+  'A list value in use cannot be removed; rename it instead': 'لا يمكن حذف قيمة من القائمة قد تكون مستخدمة؛ غيّر اسمها بدلًا من ذلك',
+  'A list field needs at least two values': 'حقل القائمة يحتاج قيمتين على الأقل',
+  'Each list value must be different': 'كل قيمة في القائمة يجب أن تكون مختلفة',
+  'Field not found': 'الحقل غير موجود',
   'This phase belongs to another project': 'هذه المرحلة تابعة لمشروع آخر',
   'Unknown property': 'العقار غير موجود',
   'This property is not for sale': 'هذا العقار ليس للبيع',
