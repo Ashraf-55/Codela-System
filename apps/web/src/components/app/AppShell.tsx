@@ -138,6 +138,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   ];
   const settingsLinks: [unknown, string, string][] = [
     [ctx.can('subscription.manage'), '/app/billing', t('billing')], [ctx.can('roles.manage'), '/app/roles', L('الأدوار والصلاحيات', 'Roles & permissions')], [ctx.can('tenant.settings'), '/app/settings', t('settings')],
+    // Developers lives inside Settings (one link there); someone given only «المطورين» cannot open Settings, so the menu takes them straight to it
+    [!ctx.can('tenant.settings') && ctx.can('developers.manage'), '/app/settings/developers', L('المطورين', 'Developers')],
     [ctx.can('tenant.settings'), '/app/site', t('website')], [ctx.can('domains.manage'), '/app/domains', t('domains')], [ctx.can('tenant.settings'), '/app/outbox', L('الرسائل الصادرة', 'Outbox')],
     [ctx.can('employees.read'), '/app/team', t('team')], [ctx.can('audit.read'), '/app/audit', t('audit')],
   ];
