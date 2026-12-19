@@ -1,12 +1,13 @@
 import { notifyTenant } from '../../notify';
 import { tenantLocalNow, type EntityDef, type HookCtx, type RecordRow } from '../framework';
 import { mapSeq } from '../../async-seq';
+import { ledgerSum } from '../shared/stock';
 
 /* Phase 4 (plan 7.2), batch 1: menu options (sizes, modifier groups, combos), kitchen stations and tickets,
    weighted-average cost, stock counts. Everything here is an addition; nothing is merged or removed. */
 
 /** Stock of one ingredient at one branch = the sum of that branch's ledger rows. */
-export const branchBalance = async (ctx: HookCtx, ingredientId: string, branchId: string) => (await ctx.find('branchStockLedger', { ingredientId, branchId })).reduce((a, r) => a + Number(r.data.delta ?? 0), 0);
+export const branchBalance = async (ctx: HookCtx, ingredientId: string, branchId: string) => await ledgerSum(ctx, 'branchStockLedger', { ingredientId, branchId });
 
 /** Weighted-average cost after receiving `qty` more at `unitCost`. A negative or empty stock does not drag the average. */
 export async function weightedCost(ctx: HookCtx, ingredientId: string, qty: number, unitCost: number): Promise<number> {

@@ -6,6 +6,7 @@ import { OR_SETTINGS, PLACE_FIELDS, deliveryRoute, placeAndWindow } from './flee
 import { cashCollection, cashHandover, invoice, invoiceShipment, merchantSettlement, payment } from './fleet-finance';
 import { boardNextTrip, event, hubOf, lineTrip, planRoute, transportLine, type RouteRow } from './fleet-network';
 import { forEachSeq, reduceSeq } from '../../async-seq';
+import { customerEntity, field } from '../shared/entities';
 
 const normPhone = (p: unknown) => latinDigits(String(p ?? '')).replace(/[\s\-().]/g, '');
 const today = (ctx: HookCtx) => ctx.now.toISOString().slice(0, 10);
@@ -21,8 +22,8 @@ const branch: EntityDef = { key: 'branch', module: 'branches', labelEn: 'Branch'
     return data;
   },
   public: { fields: ['name', 'address', 'phone'], filter: { active: true }, title: ['فروعنا ومراكز الفرز', 'Our branches and hubs'] } };
-const customer: EntityDef = { key: 'customer', module: 'fleetCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email', 'company'],
-  fields: { name: { type: 'string', required: true }, company: { type: 'string' }, phone: { type: 'phone', required: true, unique: true }, email: { type: 'email' }, address: { type: 'string' } } };
+const customer = customerEntity('fleetCustomers', { name: field.name(), company: field.company(), phone: field.phone({ required: true, unique: true }), email: field.email(), address: field.address() },
+  { searchFields: ['name', 'phone', 'email', 'company'] });
 const driver: EntityDef = { key: 'driver', module: 'drivers', labelEn: 'Driver', labelAr: 'سائق', titleField: 'name', searchFields: ['name', 'phone', 'licenseNo'], filterable: ['active', 'branchId'],
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, licenseNo: { type: 'string', max: 40 }, licenseExpiry: { type: 'date' }, branchId: { type: 'ref', entity: 'branch' }, active: { type: 'bool', default: true },
     // smart dispatch: the driver's usual vehicle, the areas they cover and their daily shift

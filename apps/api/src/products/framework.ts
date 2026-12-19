@@ -46,6 +46,8 @@ export interface EntityDef {
   sensitive?: boolean;                  // reads of single records are audit-logged
   /** Moving `field` to one of `values` is an approval decision: it needs the module's `approve` permission, not just `update`. */
   approvals?: { field: string; values: string[] };
+  /** Creating a record needs this action of the module instead of `create` (e.g. reversing a payment is an `approve` decision, audit M-4). */
+  createAction?: 'create' | 'approve';
   /** The moves allowed from each state of the status field (the same map the hook enforces): the detail page offers only these buttons. */
   flow?: Record<string, string[]>;
   public?: { fields: string[]; filter?: Record<string, unknown>; filterable?: string[]; title?: readonly [ar: string, en: string] }; // exposed on the public website catalog; `title` is its section heading there ("Our branches"), else the entity name

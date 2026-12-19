@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { tenants, getOne } from '@codela/db';
 import { notifyTenant } from '../../notify';
 import { latinDigits, productSetting, validateData, type EntityDef, type HookCtx, type ProductDef, type ProductSetting, type RecordRow } from '../framework';
+import { customerEntity, field } from '../shared/entities';
 
 /** The store's own settings (Settings page). */
 export const STORE_SETTINGS: Record<string, ProductSetting> = {
@@ -71,8 +72,7 @@ const stockMovement: EntityDef = { key: 'stockMovement', module: 'inventory', la
     await setStock(ctx, v, Number(v.data.stock ?? 0) + delta, Number(v.data.reserved ?? 0));
   } };
 
-const customer: EntityDef = { key: 'customer', module: 'shopCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email'],
-  fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' }, city: { type: 'string' }, notes: { type: 'text' } } };
+const customer = customerEntity('shopCustomers', { name: field.name(), phone: field.phone(), email: field.email(), address: field.address(), city: { type: 'string' }, notes: field.notes() });
 
 const coupon: EntityDef = { key: 'coupon', module: 'coupons', labelEn: 'Coupon', labelAr: 'كوبون', titleField: 'code', searchFields: ['code'], filterable: ['active'],
   fields: { code: { type: 'string', required: true, unique: true, max: 40 }, type: { type: 'enum', values: ['percent', 'fixed'], required: true }, value: { type: 'int', min: 1, required: true },

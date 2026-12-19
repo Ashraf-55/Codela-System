@@ -14,6 +14,8 @@ const D: Dict = {
   home: { ar: 'الرئيسية', en: 'Home' }, products: { ar: 'المنتجات', en: 'Products' }, pricing: { ar: 'الأسعار', en: 'Pricing' }, contact: { ar: 'تواصل معنا', en: 'Contact' },
   login: { ar: 'تسجيل الدخول', en: 'Log in' }, register: { ar: 'ابدأ تجربتك المجانية', en: 'Start free trial' }, logout: { ar: 'تسجيل الخروج', en: 'Log out' },
   dashboard: { ar: 'لوحة التحكم', en: 'Dashboard' }, markRead: { ar: 'تحديد كمقروء', en: 'Mark as read' }, search: { ar: 'بحث', en: 'Search' }, searchPlaceholder: { ar: 'ابحث في كل شيء…', en: 'Search everything…' }, notifications: { ar: 'الإشعارات', en: 'Notifications' },
+  // A-5 / U-2: two different money flows, two different names (never «الدفع اليدوي» for both): what a business's customers pay it, and what the business pays Codela
+  customerPayments: { ar: 'مدفوعات عملائك', en: "Your customers' payments" }, subscriptionPayment: { ar: 'دفع اشتراكك في Codela', en: 'Pay your Codela subscription' }, subscriptionPayments: { ar: 'مدفوعات الاشتراكات', en: 'Subscription payments' },
   billing: { ar: 'الاشتراك والفوترة', en: 'Subscription & billing' }, website: { ar: 'الموقع والهوية', en: 'Website & branding' }, domains: { ar: 'الدومينات', en: 'Domains' }, team: { ar: 'الفريق', en: 'Team' }, audit: { ar: 'سجل النشاط', en: 'Activity log' },
   reports: { ar: 'التقارير', en: 'Reports' }, settings: { ar: 'الإعدادات', en: 'Settings' }, language: { ar: 'English', en: 'العربية' }, theme: { ar: 'الوضع', en: 'Theme' },
   loading: { ar: 'جارٍ التحميل…', en: 'Loading…' }, empty: { ar: 'لا توجد بيانات', en: 'Nothing here yet' }, error: { ar: 'حدث خطأ', en: 'Something went wrong' }, retry: { ar: 'إعادة المحاولة', en: 'Retry' },

@@ -43,7 +43,7 @@ const paymentAccount: EntityDef = { key: 'paymentAccount', module: 'paymentAccou
 
 function paymentRequest(slug: string): EntityDef {
   const cfg = PAYABLE[slug];
-  return { key: 'paymentRequest', flow: { pending: ['approved', 'rejected'], approved: REFUNDERS[slug] ? ['refunded'] : [] }, module: 'payments', labelEn: 'Payment request', labelAr: 'طلب دفع', titleField: '$code', subtitleField: 'status', autoCode: 'PRQ-', noCreate: true, noDelete: true, approvals: { field: 'status', values: ['approved', 'rejected', 'refunded'] },
+  return { key: 'paymentRequest', flow: { pending: ['approved', 'rejected'], approved: REFUNDERS[slug] ? ['refunded'] : [] }, module: 'payments', labelEn: 'Customer payment request', labelAr: 'طلب دفع من عميل', titleField: '$code', subtitleField: 'status', autoCode: 'PRQ-', noCreate: true, noDelete: true, approvals: { field: 'status', values: ['approved', 'rejected', 'refunded'] },
     searchFields: ['targetCode', 'reference', 'payerName', 'payerPhone'], filterable: ['status', 'method', 'targetEntity', 'targetId'], immutableWhen: { field: 'status', values: ['rejected', 'refunded'] },
     fields: { targetEntity: { type: 'string', readonly: true }, targetId: { type: 'string', readonly: true }, targetCode: { type: 'string', readonly: true }, method: { type: 'enum', values: [...METHODS], readonly: true },
       amount: { type: 'money', readonly: true }, reference: { type: 'string', max: 80, readonly: true }, refNorm: { type: 'string', readonly: true }, payerName: { type: 'string', readonly: true }, payerPhone: { type: 'string', readonly: true },

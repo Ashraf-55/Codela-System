@@ -4,6 +4,7 @@ import { enqueue } from '../../outbox';
 import { notifyTenant } from '../../notify';
 import { MEDICAL_EXT_ENTITIES, checkCase } from './medical-ext';
 import { mapSeq } from '../../async-seq';
+import { branchEntity, field } from '../shared/entities';
 
 const hm = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const INACTIVE_APPT = ['cancelled', 'no_show'];
@@ -13,9 +14,8 @@ const APPT_NEXT: Record<string, string[]> = { scheduled: ['confirmed', 'arrived'
 const specialty: EntityDef = { key: 'specialty', module: 'specialties', labelEn: 'Specialty', labelAr: 'تخصص', titleField: 'name', searchFields: ['name'],
   fields: { name: { type: 'string', required: true, unique: true }, description: { type: 'text' } }, public: { fields: ['name', 'description'] } };
 
-const branch: EntityDef = { key: 'branch', module: 'branches', labelEn: 'Branch', labelAr: 'فرع', titleField: 'name', searchFields: ['name', 'address'], filterable: ['active'],
-  fields: { name: { type: 'string', required: true, unique: true }, address: { type: 'string' }, phone: { type: 'phone' }, hours: { type: 'string' }, mapUrl: { type: 'url' }, mapEmbedUrl: { type: 'url' }, active: { type: 'bool', default: true } },
-  public: { fields: ['name', 'address', 'phone', 'hours', 'mapUrl', 'mapEmbedUrl'], filter: { active: true } } };
+const branch = branchEntity({ name: field.name({ unique: true }), address: field.address(), phone: field.phone(), hours: field.hours(), mapUrl: field.url(), mapEmbedUrl: field.url(), active: field.active() },
+  { filterable: ['active'], public: { fields: ['name', 'address', 'phone', 'hours', 'mapUrl', 'mapEmbedUrl'], filter: { active: true } } });
 const doctor: EntityDef = { key: 'doctor', module: 'doctors', labelEn: 'Doctor', labelAr: 'طبيب', titleField: 'name', searchFields: ['name', 'phone', 'email'], filterable: ['specialtyId', 'active'],
   fields: { name: { type: 'string', required: true }, specialtyId: { type: 'ref', entity: 'specialty' }, phone: { type: 'phone' }, email: { type: 'email' }, bio: { type: 'text' },
     consultationFee: { type: 'money' }, image: { type: 'url' }, branchId: { type: 'ref', entity: 'branch' }, active: { type: 'bool', default: true } },

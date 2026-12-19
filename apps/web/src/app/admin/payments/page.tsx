@@ -5,6 +5,7 @@ import { ApiError, api } from '@/lib/api';
 import { fmtMoney } from '@/lib/i18n';
 import { ErrorBox, Loading, useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
+import { t as tr } from '@/lib/i18n';
 
 interface Row { id: string; tenantName: string; tenantSlug: string; method: string; reference: string; payerName: string | null; amount: number; currency: string; billingPeriod: string; kind?: string; addOnKey?: string | null; planName?: string | null; reviewerName?: string | null; status: string; reviewNote: string | null; reviewedAt: string | null; createdAt: string }
 const METHOD: Record<string, string> = { instapay: 'InstaPay', vodafone_cash: 'Vodafone Cash' };
@@ -59,7 +60,7 @@ export default function Payments() {
   const { locale } = useI18n(); const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const [status, setStatus] = useState('pending'); const res = useAsync(() => api<Row[]>(`/platform/manual-payments?status=${status}&pageSize=50`, { scope: 'platform' }), [status]);
   return (
-    <><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('مراجعة المدفوعات', 'Payment review')}</h1>
+    <><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{tr('subscriptionPayments', locale)}</h1>
       <Instructions />
       <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ maxWidth: 240 }} aria-label="status"><option value="pending">{t('قيد المراجعة', 'Pending')}</option><option value="approved">{t('تمت الموافقة', 'Approved')}</option><option value="rejected">{t('مرفوض', 'Rejected')}</option></select>
       {res.error ? <ErrorBox error={res.error} retry={res.reload} /> : !res.data ? <Loading /> : !res.data.data.length ? <p className="muted">{t('لا توجد طلبات.', 'No requests.')}</p> : res.data.data.map((r) => (

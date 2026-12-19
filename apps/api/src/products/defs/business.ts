@@ -8,13 +8,15 @@ import { startEngagement } from './business-flow';
 import type { EntityDef, HookCtx, ProductDef } from '../framework';
 import { notifyTenant } from '../../notify';
 import { mapSeq, reduceSeq } from '../../async-seq';
+import { customerEntity, field, supplierEntity } from '../shared/entities';
+import { stockSign } from '../shared/stock';
 
 const today = (ctx: HookCtx) => ctx.now.toISOString().slice(0, 10);
-const customer: EntityDef = { key: 'customer', module: 'businessCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'company', 'phone', 'email', 'taxId'],
-  fields: { name: { type: 'string', required: true }, company: { type: 'string' }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' }, taxId: { type: 'string', max: 30 } } };
+const customer = customerEntity('businessCustomers', { name: field.name(), company: field.company(), phone: field.phone(), email: field.email(), address: field.address(), taxId: field.taxId() },
+  { searchFields: ['name', 'company', 'phone', 'email', 'taxId'] });
 const warehouse: EntityDef = { key: 'warehouse', module: 'warehouses', labelEn: 'Warehouse', labelAr: 'مخزن', titleField: 'name', searchFields: ['name', 'location'], fields: { name: { type: 'string', required: true, unique: true }, location: { type: 'string' } } };
-const supplier: EntityDef = { key: 'supplier', module: 'suppliers', labelEn: 'Supplier', labelAr: 'مورد', titleField: 'name', searchFields: ['name', 'phone', 'email', 'taxId'],
-  fields: { name: { type: 'string', required: true, unique: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' }, taxId: { type: 'string', max: 30 } } };
+const supplier = supplierEntity('suppliers', { name: field.name({ unique: true }), phone: field.phone(), email: field.email(), address: field.address(), taxId: field.taxId() },
+  { searchFields: ['name', 'phone', 'email', 'taxId'] });
 const product: EntityDef = { key: 'product', module: 'products', labelEn: 'Product', labelAr: 'منتج', titleField: 'name', subtitleField: 'sku', searchFields: ['sku', 'name'], filterable: ['supplierId', 'active'],
   fields: { sku: { type: 'string', required: true, unique: true, max: 60 }, name: { type: 'string', required: true }, unit: { type: 'string', max: 20 }, price: { type: 'money', required: true }, cost: { type: 'money' },
     stock: { type: 'int', readonly: true }, reorderLevel: { type: 'int', min: 0 }, supplierId: { type: 'ref', entity: 'supplier' }, active: { type: 'bool', default: true } },
@@ -22,7 +24,7 @@ const product: EntityDef = { key: 'product', module: 'products', labelEn: 'Produ
   public: { fields: ['name', 'sku', 'unit', 'price'], filter: { active: true } } };
 
 const PLUS = ['in', 'adjust_up', 'transfer_in', 'return'];
-const signed = (t: unknown) => (PLUS.includes(String(t)) ? 1 : -1);
+const signed = (t: unknown) => stockSign(t, PLUS);
 const balance = async (ctx: HookCtx, productId: string, warehouseId: string) => (await ctx.find('stockMovement', { productId, warehouseId })).reduce((a, m) => a + signed(m.data.type) * Number(m.data.qty), 0);
 const stockMovement: EntityDef = { key: 'stockMovement', module: 'stock', labelEn: 'Stock movement', labelAr: 'حركة مخزون', titleField: '$code', subtitleField: 'type', autoCode: 'SM-', noUpdate: true, noDelete: true, filterable: ['productId', 'warehouseId', 'type'],
   fields: { productId: { type: 'ref', entity: 'product', required: true }, warehouseId: { type: 'ref', entity: 'warehouse', required: true }, type: { type: 'enum', values: ['in', 'out', 'adjust_up', 'adjust_down', 'return'], required: true },
@@ -130,6 +132,25 @@ const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payme
     await book(ctx, { type: 'income', amount: Number(record.data.amount), refType: 'payment', refId: record.id, description: `invoice ${inv.code}` });
   } };
 
+/** Audit M-4: a payment recorded by mistake is corrected by a reversal entry: the payment itself is never edited or deleted.
+ *  Reversing is an approval decision (`payments.approve`), needs a reason, is audited like every record, happens once per payment,
+ *  and undoes exactly what the payment did: the invoice's paid amount and status, a reversing journal entry, and the simple ledger. */
+const paymentReversal: EntityDef = { key: 'paymentReversal', module: 'payments', createAction: 'approve', labelEn: 'Payment reversal', labelAr: 'عكس دفعة', titleField: '$code', subtitleField: 'reason', autoCode: 'REV-', noUpdate: true, noDelete: true, filterable: ['paymentId', 'invoiceId'],
+  fields: { paymentId: { type: 'ref', entity: 'payment', required: true }, reason: { type: 'string', required: true, max: 300 }, invoiceId: { type: 'ref', entity: 'invoice', readonly: true }, amount: { type: 'money', readonly: true }, reversedAt: { type: 'datetime', readonly: true } },
+  beforeSave: async (ctx, { data }) => {
+    if (!String(data.reason ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Write the reason for the reversal');
+    const pay = await ctx.get(String(data.paymentId)); if (!pay || pay.entityType !== 'payment') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown payment');
+    if ((await ctx.find('paymentReversal', { paymentId: pay!.id })).length) ctx.fail(409, 'ALREADY_REVERSED', 'This payment is already reversed');
+    return { paymentId: pay!.id, reason: String(data.reason).trim(), invoiceId: pay!.data.invoiceId, amount: Number(pay!.data.amount), reversedAt: ctx.now.toISOString() };
+  },
+  afterSave: async (ctx, { record }) => {
+    const pay = (await ctx.get(String(record.data.paymentId)))!; const inv = (await ctx.get(String(record.data.invoiceId)))!; const amount = Number(record.data.amount);
+    const paid = Number(inv.data.paidAmount) - amount;
+    await ctx.patch(inv.id, { paidAmount: paid, status: paid <= 0 ? 'issued' : 'partially_paid' }); await recalcProjectMoney(ctx, inv.data.projectId);
+    await bizPost(ctx, { memo: `payment reversal ${record.code} (${pay.code})`, source: 'paymentReversal', refId: record.id, lines: [{ code: '1100', debit: amount }, { code: await moneyCode(ctx, pay.data.method, pay.data.cashAccountId), credit: amount }] });
+    await book(ctx, { type: 'income', amount: -amount, refType: 'paymentReversal', refId: record.id, description: `reversal of ${pay.code} — invoice ${inv.code}` });
+  } };
+
 const lead: EntityDef = { key: 'lead', module: 'leads', labelEn: 'Lead', labelAr: 'عميل محتمل', titleField: 'name', subtitleField: '$code', autoCode: 'LD-', searchFields: ['name', 'company', 'phone', 'email'], filterable: ['stage', 'source'],
   immutableWhen: { field: 'stage', values: ['won', 'lost'] },
   fields: { name: { type: 'string', required: true }, company: { type: 'string' }, phone: { type: 'phone' }, email: { type: 'email' }, source: { type: 'enum', values: ['website', 'referral', 'call', 'event', 'other'], default: 'other' },
@@ -231,7 +252,7 @@ const jobApplication: EntityDef = { key: 'jobApplication', module: 'jobApplicati
 
 export const business: ProductDef = {
   slug: 'business',
-  entities: [...BUSINESS_PROJECT_ENTITIES, ...BUSINESS_STUDIO_ENTITIES, ...BUSINESS_HR_ENTITIES, ...BUSINESS_BOOK_ENTITIES, ...AUTOMOTIVE_BOOK_ENTITIES.filter((e) => e.key !== 'expense'), customer, warehouse, supplier, product, stockMovement, transfer, ledgerEntry, expense, purchaseOrder, invoice, payment, lead, deal, employee, task, inquiry, quotation, attendance, companyService, teamMember, industry, portfolioItem, job, jobApplication],
+  entities: [...BUSINESS_PROJECT_ENTITIES, ...BUSINESS_STUDIO_ENTITIES, ...BUSINESS_HR_ENTITIES, ...BUSINESS_BOOK_ENTITIES, ...AUTOMOTIVE_BOOK_ENTITIES.filter((e) => e.key !== 'expense'), customer, warehouse, supplier, product, stockMovement, transfer, ledgerEntry, expense, purchaseOrder, invoice, payment, paymentReversal, lead, deal, employee, task, inquiry, quotation, attendance, companyService, teamMember, industry, portfolioItem, job, jobApplication],
   kpis: [
     { key: 'customers', labelEn: 'Customers', labelAr: 'العملاء', entity: 'customer', agg: 'count' },
     { key: 'openDeals', labelEn: 'Open deals', labelAr: 'صفقات مفتوحة', entity: 'deal', agg: 'count', where: { stage: ['prospecting', 'qualified', 'proposal', 'negotiation'] } },

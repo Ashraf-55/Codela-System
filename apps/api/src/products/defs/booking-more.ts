@@ -3,6 +3,7 @@ import { enqueueMany, type Channel } from '../../outbox';
 import { segmentMembers } from '../store';
 import { tenantLocalNow, type EntityDef, type HookCtx, type RecordRow } from '../framework';
 import { addMonths } from '../shared/estate-math';
+import { field, supplierEntity } from '../shared/entities';
 
 // Salon gaps (plan 7.6): monthly memberships that discount every visit, customer segments and campaigns sent through the outbox,
 // suppliers and purchase orders that bring stock in (per branch), and stock kept per branch.
@@ -79,8 +80,8 @@ export async function segmentCustomers(ctx: HookCtx, seg: RecordRow): Promise<Se
 }
 
 /* ---- suppliers and purchase orders ---- */
-export const supplier: EntityDef = { key: 'supplier', module: 'purchases', labelEn: 'Supplier', labelAr: 'مورد', titleField: 'name', subtitleField: 'phone', searchFields: ['name', 'phone', 'email'], filterable: ['active'],
-  fields: { name: { type: 'string', required: true, unique: true, max: 160 }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string', max: 300 }, notes: { type: 'text', max: 1000 }, active: { type: 'bool', default: true } } };
+export const supplier = supplierEntity('purchases', { name: field.name({ unique: true, max: 160 }), phone: field.phone(), email: field.email(), address: field.address({ max: 300 }), notes: field.notes({ max: 1000 }), active: field.active() },
+  { subtitleField: 'phone', searchFields: ['name', 'phone', 'email'], filterable: ['active'] });
 
 const PO_NEXT = { draft: ['ordered', 'cancelled'], ordered: ['received', 'cancelled'] };
 /** A purchase from a supplier. Receiving it brings every line into stock (at the branch it was ordered for) and updates the product's average cost, once. */

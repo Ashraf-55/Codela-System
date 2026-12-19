@@ -8,6 +8,8 @@ import { redeemValue, pointsEntry } from '../shared/loyalty';
 import { RESTAURANT_MORE_ENTITIES, branchBase, dinerFor, newQrToken, normPhone, postMovement, postSale, settleDiner } from './restaurant-more';
 import { RESTAURANT_EXT_ENTITIES, branchBalance, cancelTickets, createTickets, lowStockAlert, priceMenuLine, weightedCost, wireMoveOrder, type LineExtra, type OPart } from './restaurant-ext';
 import { mapSeq } from '../../async-seq';
+import { branchEntity, field, supplierEntity } from '../shared/entities';
+import { postLedgerTransfer, stockSign } from '../shared/stock';
 
 const menuCategory: EntityDef = { key: 'menuCategory', module: 'menuCategories', labelEn: 'Menu category', labelAr: 'قسم المنيو', titleField: 'name', searchFields: ['name'], filterable: ['active'],
   fields: { name: { type: 'string', required: true, unique: true }, sortOrder: { type: 'int', min: 0, default: 0 }, active: { type: 'bool', default: true } },
@@ -21,9 +23,8 @@ const menuItem: EntityDef = { key: 'menuItem', module: 'menuItems', labelEn: 'Me
     onlinePrice: { type: 'money' }, availableFrom: { type: 'time' }, availableTo: { type: 'time' }, stationId: { type: 'ref', entity: 'station' } },
   beforeSave: (ctx, { data }) => { if (!!data.availableFrom !== !!data.availableTo) ctx.fail(400, 'VALIDATION_ERROR', 'Set both the start and the end of the hours this item is sold'); if (data.isCombo === true && !(data.comboItems as unknown[] | undefined)?.length) ctx.fail(400, 'VALIDATION_ERROR', 'A combo needs at least one item'); return data; },
   public: { fields: ['name', 'categoryId', 'description', 'price', 'image', 'extras', 'prepTimeMin', 'sizes', 'groupIds', 'isCombo', 'comboItems', 'onlinePrice', 'availableFrom', 'availableTo'], filter: { available: true }, filterable: ['categoryId'] } };
-const branch: EntityDef = { key: 'branch', module: 'branches', labelEn: 'Branch', labelAr: 'فرع', titleField: 'name', searchFields: ['name', 'address'],
-  fields: { name: { type: 'string', required: true }, address: { type: 'string' }, phone: { type: 'phone' }, hours: { type: 'string' }, mapUrl: { type: 'url' } },
-  public: { fields: ['name', 'address', 'phone', 'hours', 'mapUrl'] } };
+const branch = branchEntity({ name: field.name(), address: field.address(), phone: field.phone(), hours: field.hours(), mapUrl: field.url() },
+  { public: { fields: ['name', 'address', 'phone', 'hours', 'mapUrl'] } });
 const restaurantTable: EntityDef = { key: 'restaurantTable', module: 'tables', labelEn: 'Table', labelAr: 'طاولة', titleField: 'number', searchFields: ['number', 'zone'], filterable: ['status', 'zone'],
   fields: { number: { type: 'string', required: true, unique: true, max: 20 }, seats: { type: 'int', min: 1, max: 100, required: true }, zone: { type: 'string' },
     status: { type: 'enum', values: ['free', 'occupied', 'reserved', 'out_of_service'], default: 'free', valueLabels: { free: ['متاحة', 'Free'], occupied: ['مشغولة', 'Occupied'], reserved: ['محجوزة', 'Reserved'], out_of_service: ['خارج الخدمة', 'Out of service'] } },
@@ -48,7 +49,7 @@ const ingredientMovement: EntityDef = { key: 'ingredientMovement', module: 'stoc
     return { ...data, cost: Number(data.qty) * unit, source, at: ctx.now.toISOString() };
   },
   afterSave: async (ctx, { record }) => {
-    const i = (await ctx.get(String(record.data.ingredientId)))!; const sign = PLUS.includes(String(record.data.type)) ? 1 : -1;
+    const i = (await ctx.get(String(record.data.ingredientId)))!; const sign = stockSign(record.data.type, PLUS);
     const before = Number(i.data.stock ?? 0), after = before + sign * Number(record.data.qty); await ctx.patch(i.id, { stock: after }); await lowStockAlert(ctx, i, before, after);
     if (record.data.branchId) await ctx.create('branchStockLedger', { ingredientId: i.id, branchId: record.data.branchId, delta: sign * Number(record.data.qty), kind: 'movement', movementId: record.id, at: ctx.now.toISOString() });
     await postMovement(ctx, record);
@@ -66,14 +67,12 @@ const ingredientTransfer: EntityDef = { key: 'ingredientTransfer', module: 'stoc
   },
   afterSave: async (ctx, { record }) => {
     const d = record.data, at = ctx.now.toISOString();
-    await ctx.create('branchStockLedger', { ingredientId: d.ingredientId, branchId: d.fromBranchId, delta: -Number(d.qty), kind: 'transfer_out', transferId: record.id, at });
-    await ctx.create('branchStockLedger', { ingredientId: d.ingredientId, branchId: d.toBranchId, delta: Number(d.qty), kind: 'transfer_in', transferId: record.id, at });
+    await postLedgerTransfer(ctx, 'branchStockLedger', { item: { ingredientId: d.ingredientId }, place: 'branchId', from: d.fromBranchId, to: d.toBranchId, qty: Number(d.qty), source: { transferId: record.id }, at });
   } };
 const recipe: EntityDef = { key: 'recipe', module: 'recipes', labelEn: 'Recipe', labelAr: 'وصفة', titleField: '$code', autoCode: 'RCP-',
   fields: { itemId: { type: 'ref', entity: 'menuItem', required: true, unique: true }, lines: { type: 'lines', required: true, max: 50, fields: { ingredientId: { type: 'ref', entity: 'ingredient', required: true }, qty: { type: 'int', min: 1, required: true } } } } };
 
-const supplier: EntityDef = { key: 'supplier', module: 'suppliers', labelEn: 'Supplier', labelAr: 'مورد', titleField: 'name', searchFields: ['name', 'phone'],
-  fields: { name: { type: 'string', required: true, unique: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' }, notes: { type: 'text' } } };
+const supplier = supplierEntity('suppliers', { name: field.name({ unique: true }), phone: field.phone(), email: field.email(), address: field.address(), notes: field.notes() });
 /** Purchase of raw materials: totals are computed on the server; receiving it adds every line to the ingredient stock ledger exactly once. */
 const purchase: EntityDef = { key: 'purchase', module: 'purchasing', labelEn: 'Purchase invoice', labelAr: 'فاتورة مشتريات', titleField: '$code', subtitleField: 'status', autoCode: 'PUR-', searchFields: ['reference'], noDelete: true,
   filterable: ['status', 'supplierId'], immutableWhen: { field: 'status', values: ['received', 'cancelled'] },

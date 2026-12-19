@@ -7,7 +7,8 @@ import { business } from './helpers';
  * menu page in Chromium, Firefox and WebKit for blocked content; this spec checks the header and the pop-up receipt.
  */
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? 'Demo-Pass-2026!';
-const strict = (csp: string | undefined) => { expect(csp, 'a Content-Security-Policy header').toBeTruthy(); expect(csp).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/); expect(csp).toContain("object-src 'none'"); expect(csp).toContain("frame-ancestors 'self'"); };
+const strict = (csp: string | undefined) => { expect(csp, 'a Content-Security-Policy header').toBeTruthy(); expect(csp).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/); expect(csp).toContain("object-src 'none'"); expect(csp).toContain("frame-ancestors 'self'");
+  expect(csp, 'fonts are self-hosted: no outside font host is allowed').not.toMatch(/fonts\.(googleapis|gstatic)\.com/); };
 const blocked = (page: Page, out: string[]) => page.on('console', (m) => { if (/Content.Security.Policy/i.test(m.text())) out.push(m.text().slice(0, 200)); });
 
 test('strict CSP with a fresh nonce on the product, the dashboard and a business website', async ({ browser }) => {

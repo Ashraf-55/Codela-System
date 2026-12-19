@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
+import { MONEY_PAGES } from '@/lib/money-pages';
 
 interface Rec { id: string; code: string | null; data: Record<string, any>; createdAt?: string }
 
@@ -33,7 +34,7 @@ export default function Cash() {
   };
   return (
     <>
-      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('تحصيلات المناديب', 'Driver cash collections')}</h1>
+      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t(...MONEY_PAGES['/app/cash'])}</h1>
         <div className="row" role="tablist" aria-label={t('الحالة', 'Status')}>{(['collected', 'settled'] as const).map((s) => <button key={s} role="tab" aria-selected={status === s} className={`btn sm ${status === s ? 'primary' : ''}`} onClick={() => setStatus(s)}>{s === 'collected' ? t('مع المناديب', 'With drivers') : t('تم استلامها', 'Received')}</button>)}</div></div>
       {msg && <div className={`alert ${msg.ok ? 'ok' : msg.warn ? 'warn' : 'error'}`} role="alert">{msg.text}</div>}
       {!groups.length ? <div className="card" style={{ textAlign: 'center' }}><p className="muted">{status === 'collected' ? t('لا توجد نقدية مع المناديب الآن.', 'No cash is with the drivers now.') : t('لم تُستلم أي نقدية بعد.', 'No cash received yet.')}</p></div> : groups.map(([id, list]) => { const who = name.get(id) ?? id.slice(0, 8); const total = list.reduce((a, r) => a + Number(r.data.amount ?? 0), 0); return (

@@ -13,6 +13,8 @@ import { LocaleSwitch, ThemeToggle, useI18n } from '../Providers';
 import { QuickAdd } from './QuickAdd';
 import { Tour } from './Tour';
 import { TwoFactor } from '../TwoFactor';
+import { MONEY_PAGES } from '@/lib/money-pages';
+import { fullMenu as menuSections } from '@/lib/menu-sections';
 // Codela AI: loaded on its own, after the dashboard, so it adds nothing to the first load (and never to the public sites)
 const AssistantButton = dynamic(() => import('./Assistant').then((m) => m.AssistantButton), { ssr: false });
 
@@ -95,18 +97,18 @@ export function AppShell({ children }: { children: ReactNode }) {
     [P === 'restaurant' && ctx.can('recipes.read'), '/app/food-cost', L('📊 تكلفة الأصناف', '📊 Food cost')],
     [P === 'restaurant' && ctx.can('kitchen.read'), '/app/kitchen', L('👨‍🍳 شاشة المطبخ', '👨‍🍳 Kitchen')],
     [P === 'realestate' && ctx.can('properties.create'), '/app/property-new', L('🏠 عقار جديد', '🏠 New property')],
-    [P === 'realestate' && ctx.can('installments.read'), '/app/collections', L('💰 التحصيل والأقساط', '💰 Collections')],
-    [P === 'realestate' && (ctx.can('installments.read') || ctx.can('expenses.read') || (ctx.can('brokers.read') && ctx.can('sales.read'))), '/app/estate-money', L('💼 المالية والمستهدفات', '💼 Finance & targets')],
+    [P === 'realestate' && ctx.can('installments.read'), '/app/collections', L(...MONEY_PAGES['/app/collections'])],
+    [P === 'realestate' && (ctx.can('installments.read') || ctx.can('expenses.read') || (ctx.can('brokers.read') && ctx.can('sales.read'))), '/app/estate-money', L(...MONEY_PAGES['/app/estate-money'])],
     [P === 'medical' && ctx.can('appointments.read'), '/app/clinic-reports', L('📊 تقارير العيادة', '📊 Clinic reports')],
     [BOARDS[P] && entities.some((e) => e.key === BOARDS[P].entity), '/app/board', BOARDS[P]?.title[locale] ?? ''],
     [P === 'realestate' && ctx.can('leads.read'), '/app/lead-performance', L('أداء العملاء المحتملين', 'Lead performance')],
     [P === 'business' && ctx.can('quotations.read'), '/app/quotations', L('عروض الأسعار', 'Quotations')],
-    [P === 'business' && ctx.can('journal.read'), '/app/finance', L('💰 الدفاتر والتقارير المالية', '💰 Books & financial reports')],
+    [P === 'business' && ctx.can('journal.read'), '/app/finance', L(...MONEY_PAGES['/app/finance'])],
     [P === 'business' && (ctx.can('tasks.read') || ctx.can('projects.read')), '/app/work', L('🗂️ المشاريع والمهام', '🗂️ Projects & tasks')],
     [P === 'business' && (ctx.can('content.read') || ctx.can('campaigns.read') || ctx.can('shoots.read')), '/app/studio', L('🎬 استوديو المحتوى والحملات', '🎬 Content & campaigns studio')],
     [P === 'business', '/app/reports', L('📊 التقارير والتحليلات', '📊 Reports & analytics')],
     [P === 'business' && ctx.can('stock.read'), '/app/stock', L('المخزون حسب المخزن', 'Stock by warehouse')],
-    [P === 'fleet' && ctx.can('collections.read'), '/app/cash', L('تحصيلات المناديب', 'Driver cash')],
+    [P === 'fleet' && ctx.can('collections.read'), '/app/cash', L(...MONEY_PAGES['/app/cash'])],
     [P === 'fleet' && ctx.can('dispatch.create'), '/app/routes', L('🗺️ تخطيط المسارات', '🗺️ Route planning')],
     [P === 'automotive' && ctx.can('workOrders.read'), '/app/workorders', L('أوامر الشغل', 'Work orders')],
     [P === 'automotive' && ctx.can('warranties.read'), '/app/warranties', L('الضمان', 'Warranties')],
@@ -119,7 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     [P === 'medical' && ctx.can('labs.read'), '/app/lab', L('المعمل', 'Laboratory')],
     [P === 'medical' && ctx.can('imaging.read'), '/app/radiology', L('الأشعة', 'Radiology')],
     [['booking', 'medical'].includes(P), '/app/calendar', L('التقويم', 'Calendar')],
-    [entities.find((e) => e.key === 'paymentRequest'), '/app/payments', L('مدفوعات العملاء', 'Customer payments')],
+    [entities.find((e) => e.key === 'paymentRequest'), '/app/payments', L(...MONEY_PAGES['/app/payments'])],
     [P === 'business' && entities.find((e) => e.key === 'attendance'), '/app/attendance', L('الحضور والانصراف', 'Attendance')],
     [P === 'business' && entities.find((e) => e.key === 'quotation'), '/app/board?b=quotations', L('عروض الأسعار', 'Quotations')],
     [P === 'business' && entities.find((e) => e.key === 'jobApplication'), '/app/board?b=applications', L('طلبات التوظيف', 'Applications')],
@@ -132,7 +134,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     [P === 'realestate', '/app/board?b=viewings', L('المعاينات', 'Viewings')],
     [P === 'restaurant' && entities.find((e) => e.key === 'order')?.canCreate, '/app/pos', L('نقطة البيع', 'POS')],
     [P === 'restaurant' && ctx.can('tables.read'), '/app/floor', L('🍽️ الصالة', '🍽️ Dining room')],
-    [P === 'restaurant' && ctx.can('journal.read'), '/app/treasury', L('💰 الخزينة', '💰 Treasury')],
+    [P === 'restaurant' && ctx.can('journal.read'), '/app/treasury', L(...MONEY_PAGES['/app/treasury'])],
     [P === 'restaurant' && ctx.can('stock.read'), '/app/usage', L('⚖️ الاستهلاك النظري والفعلي', '⚖️ Theoretical vs actual')],
     [P === 'restaurant' && ctx.can('tables.update'), '/app/table-qr', L('📱 رموز QR للطاولات', '📱 Table QR codes')],
   ];
@@ -150,6 +152,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const contactItems: MenuItem[] = (entities.some((e) => e.partyRole) ? [{ href: '/app/contacts', text: L('👤 جهات الاتصال', '👤 Contacts') }] : []).filter((i) => keep(i.href, i.text));
   const settingItems: MenuItem[] = settingsLinks.filter(([ok]) => ok).map(([, href, text]) => ({ href, text, settings: true })).filter((i) => keep(i.href, i.text));
   const allItems = [...topItems, ...groupItems.flatMap((x) => x.items), ...contactItems, ...settingItems];
+  const full = menuSections(P, [...topItems, ...contactItems], groupItems, settingItems); // the full menu in its fixed sections; allItems keeps the old order the essential menu is filled from
   const essential = essentialOf(P, allItems); const showEssential = !!essential && !fullMenu;
   const navLink = (i: MenuItem) => <Link key={i.href} className="item" href={i.href} aria-current={(i.exact ? path === i.href : path === i.href || path.startsWith(i.href + '/')) ? 'page' : undefined} onClick={() => setOpen(false)}>{i.text}</Link>;
   const setMenu = (full: boolean) => { setFullMenu(full); try { localStorage.setItem(MENU_KEY, full ? 'full' : 'essential'); } catch { /* private mode: the choice lasts for this visit */ } };
@@ -166,14 +169,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button type="button" className="item nav-toggle" onClick={() => setMenu(true)}>☰ {L('كل الأقسام', 'All sections')} <span className="small">({allItems.length})</span></button>
           </> : <>
             {essential && <button type="button" className="item nav-toggle" onClick={() => setMenu(false)}>★ {L('القائمة الأساسية', 'Essential menu')}</button>}
-            {topItems.map(navLink)}
-            {groupItems.map(({ gk, g, items }) => {
-              const active = items.some((i) => path === i.href || path.startsWith(i.href + '/'));
-              return <details key={gk} className="nav-group" open={active || undefined}><summary><span aria-hidden="true">{g.icon}</span> {locale === 'ar' ? g.ar : g.en}<span className="small"> ({entities.filter((e) => (e.group ?? 'setup') === gk).length})</span></summary>{items.map(navLink)}</details>;
+            {full.top.map(navLink)}
+            {full.sections.map((sec) => { // U-1: the same fixed sections in every product; settings stay open as before
+              const active = sec.items.some((i) => path === i.href || path.startsWith(i.href + '/'));
+              return <details key={sec.key} className="nav-group" open={active || sec.key === 'settings' || undefined}><summary><span aria-hidden="true">{sec.icon}</span> {locale === 'ar' ? sec.ar : sec.en}<span className="small"> ({sec.items.length})</span></summary>{sec.items.map(navLink)}</details>;
             })}
-            {contactItems.map(navLink)}
-            <h4>{t('settings')}</h4>
-            {settingItems.map(navLink)}
           </>}
         </aside>
         <div style={{ minWidth: 0 }}>

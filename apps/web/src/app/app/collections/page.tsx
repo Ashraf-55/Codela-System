@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { ErrorBox, Loading, useAsync, type Rec } from '@/components/app/AppShell';
 import { MsgBox, useMed, useMsg } from '@/components/app/medical-ui';
+import { MONEY_PAGES } from '@/lib/money-pages';
 
 interface Item { id: string; code: string; kind: string; dueDate: string; amount: number; paidAmount: number; remaining: number; status: string; clientName: string | null; daysLate: number }
 interface Board { scope: string; items: Item[]; total: number; capped: boolean }
@@ -17,7 +18,7 @@ export default function Collections() {
   if (board.error) return <ErrorBox error={board.error} retry={board.reload} />; if (!board.data) return <Loading />;
   return (
     <>
-      <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('التحصيل والأقساط', 'Collections & instalments')}</h1>
+      <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t(...MONEY_PAGES['/app/collections'])}</h1>
       <div className="row"><button className={`btn sm${scope === 'overdue' ? ' primary' : ''}`} aria-pressed={scope === 'overdue'} onClick={() => setScope('overdue')}>{t('متأخرة', 'Overdue')}</button><button className={`btn sm${scope === 'upcoming' ? ' primary' : ''}`} aria-pressed={scope === 'upcoming'} onClick={() => setScope('upcoming')}>{t('مستحقة خلال 30 يومًا', 'Due in 30 days')}</button>
         <span className="badge info">{t('الإجمالي', 'Total')}: {app.money(board.data.total)}</span></div>
       <MsgBox msg={msg} />
