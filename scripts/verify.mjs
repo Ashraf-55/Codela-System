@@ -37,7 +37,7 @@ run('npm', ['run', 'seed:demo'], { env: dbEnv, stdio: ['ignore', 'ignore', 'inhe
 run('npm', ['run', 'create-admin'], { env: { ...dbEnv, ADMIN_EMAIL: admin.email, ADMIN_PASSWORD: admin.password, ADMIN_TOTP_SECRET: admin.totp } });
 
 step(`3/4 API on :${API_PORT}, web on :${WEB_PORT}`);
-start('API', 'npm', ['run', 'start:api'], ROOT, { ...dbEnv, PORT: String(API_PORT), E2E_RELAX_RATE_LIMITS: '1' });
+start('API', 'npm', ['run', 'start:api'], ROOT, { ...dbEnv, PORT: String(API_PORT), E2E_RELAX_RATE_LIMITS: '1', AI_PROVIDER: 'demo' }); // Codela AI: the offline demo model (no key on CI)
 start('web', 'npx', ['next', 'start', '-p', String(WEB_PORT)], join(ROOT, 'apps/web'), { API_URL: `http://127.0.0.1:${API_PORT}` });
 await waitFor(`http://127.0.0.1:${API_PORT}/api/v1/health`, 'the API'); await waitFor(`http://127.0.0.1:${WEB_PORT}/login`, 'the web app');
 

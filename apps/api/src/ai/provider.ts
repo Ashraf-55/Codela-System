@@ -50,8 +50,10 @@ export class AnthropicProvider implements AiProvider {
   }
 }
 
-/** The real provider when ANTHROPIC_API_KEY is set, otherwise null (the assistant then says it is not configured). */
+/** The real provider when ANTHROPIC_API_KEY is set, otherwise null (the assistant then says it is not configured).
+ *  AI_PROVIDER=demo (never in production) runs the offline DemoProvider, so the browser tests can exercise the whole flow without a key. */
 export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvider | null {
+  if (env.AI_PROVIDER === 'demo' && env.NODE_ENV !== 'production') return new DemoProvider();
   const key = env.ANTHROPIC_API_KEY?.trim(); if (!key) return null;
   const effort = (EFFORTS as readonly string[]).includes(env.AI_EFFORT ?? '') ? (env.AI_EFFORT as (typeof EFFORTS)[number]) : 'medium';
   return new AnthropicProvider(key, env.AI_MODEL?.trim() || DEFAULT_MODEL, effort);
@@ -76,5 +78,33 @@ export class FakeProvider implements AiProvider {
     (step.tools ?? []).forEach((t, k) => content.push({ type: 'tool_use', id: `toolu_fake_${this.i}_${k}`, name: t.name, input: t.input } as AiBlock));
     return { content, stopReason: step.tools?.length ? 'tool_use' : 'end_turn', model: this.model,
       usage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 0, cacheWriteTokens: 0, ...step.usage } };
+  }
+}
+
+/**
+ * Offline stand-in for local development and the browser tests (AI_PROVIDER=demo; refused in production): "add customer X" /
+ * «أضف عميل X» suggests that customer, anything else reads the dashboard, then it answers from what the tool returned.
+ */
+export class DemoProvider implements AiProvider {
+  readonly name = 'demo'; readonly model = 'demo';
+  async chat(req: AiChatRequest): Promise<AiTurn> {
+    const usage = { inputTokens: 100, outputTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const first = req.messages.find((m) => m.role === 'user' && typeof m.content === 'string')?.content as string | undefined ?? '';
+    const ar = /[\u0600-\u06FF]/.test(first.replace(/^\[today: [^\]]*\]\n/, ''));
+    const last = req.messages.at(-1)!; const has = (n: string) => req.tools.some((t) => t.name === n);
+    const reply = (text: string): AiTurn => ({ content: [{ type: 'text', text, citations: null } as AiBlock], stopReason: 'end_turn', model: this.model, usage });
+    if (typeof last.content === 'string') {
+      const m = /(?:add (?:a )?customer|أضف عميل(?:ًا|ا)?)\s*(?:named|اسمه)?\s*[:«"]?\s*([^»"\n]{2,80})/i.exec(last.content);
+      const call = (name: string, input: Record<string, unknown>): AiTurn => ({ content: [{ type: 'tool_use', id: `toolu_demo_${req.messages.length}`, name, input } as AiBlock], stopReason: 'tool_use', model: this.model, usage });
+      if (m && has('propose_create')) return call('propose_create', { entity: 'customer', data: { name: m[1].trim() } });
+      if (has('dashboard')) return call('dashboard', {});
+      return reply(ar ? 'لا أستطيع قراءة بيانات لهذا الحساب.' : 'I cannot read any data for this account.');
+    }
+    const results = (last.content as { type: string; content?: unknown; is_error?: boolean }[]).filter((b) => b.type === 'tool_result');
+    const r = results[0]; let data: Record<string, unknown> = {}; try { data = JSON.parse(String(r?.content ?? '{}')); } catch { /* not JSON */ }
+    if (r?.is_error) return reply(ar ? `تعذّر ذلك: ${String(data.message ?? '')}` : `That did not work: ${String(data.message ?? '')}`);
+    if (data.proposalId) return reply(ar ? 'جهّزت الاقتراح بالأسفل. راجعه واضغط «تأكيد وحفظ» لحفظه.' : 'I prepared the suggestion below. Review it and press "Confirm & save" to save it.');
+    const kpis = (data.kpis as { label?: string; labelAr?: string; value: number }[] | undefined) ?? [];
+    return reply((ar ? 'أرقام لوحة التحكم: ' : 'Dashboard figures: ') + (kpis.slice(0, 6).map((k) => `${(ar ? k.labelAr : k.label) ?? ''}: ${k.value}`).join('، ') || (ar ? 'لا توجد أرقام بعد.' : 'none yet.')));
   }
 }
