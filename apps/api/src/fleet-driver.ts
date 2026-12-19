@@ -1,7 +1,5 @@
 import express, { type Request, type Router } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { files, memberships, roles, rolePermissions, users, type Db } from '@codela/db';
 import { z } from 'zod';
@@ -9,7 +7,7 @@ import { HttpError, badRequest, conflict, notFound } from './errors';
 import { assertWithinLimit, assertWritable } from './entitlements';
 import { requirePermission } from './auth';
 import { detectFile } from './file-validation';
-import { absPath, send } from './uploads';
+import { sendStored, storageFor } from './uploads';
 import { productOf } from './products/routes';
 import { createRecord, getRecord, listRecords, makeHookCtx, updateRecord } from './products/store';
 import { suggest } from './products/defs/fleet-dispatch';
@@ -76,28 +74,28 @@ export function fleetDriverRoutes(r: Router, db: Db, d: FleetDriverDeps) {
       makeHookCtx(x.ctx, db).patch(inc.id, { source: 'driver' }); res.status(201).json({ data: { code: inc.code } });
     } catch (e) { next(e); }
   });
-  r.put('/tenant/driver/shipments/:id/proof', requirePermission('driver.use'), express.raw({ type: () => true, limit: PROOF_MAX }), (req, res, next) => {
-    let target: string | undefined;
+  r.put('/tenant/driver/shipments/:id/proof', requirePermission('driver.use'), express.raw({ type: () => true, limit: PROOF_MAX }), async (req, res, next) => {
+    let target: { tenantId: string; key: string } | undefined;
     try {
       const x = driverOf(req); assertWritable(db, x.a.tenantId); const s = own(x, String(req.params.id));
       if (!['out_for_delivery', 'delivered', 'failed_attempt'].includes(String(s.data.status))) throw new HttpError(409, 'NOT_OUT_FOR_DELIVERY', 'Proof can be added once the shipment is out for delivery');
       const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0); if (!buf.length) throw badRequest('A photo is required');
       const det = detectFile(buf, 'proof'); if (!det || det.kind !== 'image') throw new HttpError(415, 'UNSUPPORTED_FILE_TYPE', 'The proof must be a PNG, JPG or WEBP photo');
-      const key = `${randomBytes(16).toString('hex')}.${det.ext}`; mkdirSync(path.join(d.uploadDir, x.a.tenantId), { recursive: true }); target = absPath(d.uploadDir, x.a.tenantId, key); writeFileSync(target, buf, { flag: 'wx', mode: 0o640 });
+      const key = `${randomBytes(16).toString('hex')}.${det.ext}`; await storageFor(d.uploadDir).write(x.a.tenantId, key, buf); target = { tenantId: x.a.tenantId, key };
       const f = db.insert(files).values({ tenantId: x.a.tenantId, ownerUserId: x.a.userId, purpose: 'proof', originalName: 'proof', mime: det.mime, size: buf.length, sha256: createHash('sha256').update(buf).digest('hex'), storageKey: key, visibility: 'private', entityType: 'shipment', entityId: s.id }).returning().get();
       const old = s.data.proofFileId ? db.select().from(files).where(and(eq(files.id, String(s.data.proofFileId)), eq(files.tenantId, x.a.tenantId), eq(files.purpose, 'proof'))).get() : undefined;
       makeHookCtx(x.ctx, db).patch(s.id, { proofFileId: f.id });
-      if (old) { db.delete(files).where(eq(files.id, old.id)).run(); rmSync(absPath(d.uploadDir, x.a.tenantId, old.storageKey), { force: true }); }
+      if (old) { db.delete(files).where(eq(files.id, old.id)).run(); await storageFor(d.uploadDir).remove(x.a.tenantId, old.storageKey).catch(() => undefined); }
       res.status(201).json({ data: { ok: true } });
-    } catch (e) { if (target) rmSync(target, { force: true }); next(e); }
+    } catch (e) { if (target) await storageFor(d.uploadDir).remove(target.tenantId, target.key).catch(() => undefined); next(e); }
   });
 
   // ---- staff side: review the proof photo, and create driver logins ----
-  r.get('/tenant/fleet/shipments/:id/proof', requirePermission('shipments.read'), (req, res, next) => {
+  r.get('/tenant/fleet/shipments/:id/proof', requirePermission('shipments.read'), async (req, res, next) => {
     try {
       const a = req.auth!; fleetOnly(a.tenantId); const s = getRecord(db, a.tenantId, String(req.params.id)); if (!s || s.entityType !== 'shipment' || !s.data.proofFileId) throw notFound('Proof not found');
       const f = db.select().from(files).where(and(eq(files.id, String(s.data.proofFileId)), eq(files.tenantId, a.tenantId), eq(files.purpose, 'proof'))).get(); if (!f) throw notFound('Proof not found');
-      d.audit('shipment.proof_viewed', a.tenantId, a.userId, 'shipment', s.id); send(res, absPath(d.uploadDir, a.tenantId, f.storageKey), f, 'inline', 'private, no-store');
+      d.audit('shipment.proof_viewed', a.tenantId, a.userId, 'shipment', s.id); await sendStored(res, d.uploadDir, f, 'inline', 'private, no-store');
     } catch (e) { next(e); }
   });
   /** A web shipping request becomes a shipment (plan 7.8: one contact, one request): the sender is found by phone or added as a customer, and the shipment form opens filled from the request. */

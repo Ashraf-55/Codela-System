@@ -1,16 +1,18 @@
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import * as schema from './schema';
+import { backupBeforeMigrate, MIGRATIONS_FOLDER } from './migration-backup';
 
 export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
 
-const MIGRATIONS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
+const MIGRATIONS = MIGRATIONS_FOLDER;
 
-/** Open a SQLite database (WAL, FK on, busy timeout) and apply migrations. */
-export function createDb(file: string): Db {
+export interface CreateDbOptions { /** where the pre-migration copy goes (default BACKUP_DIR or data/backups) */ backupDir?: string; backupKeep?: number }
+
+/** Open a SQLite database (WAL, FK on, busy timeout) and apply migrations. A database that gets a NEW migration is copied first (plan M-3);
+ *  if that copy fails this throws PreMigrationBackupError and no migration is applied. */
+export function createDb(file: string, opts: CreateDbOptions = {}): Db {
   const sqlite = new Database(file);
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma('busy_timeout = 5000');
@@ -27,6 +29,9 @@ export function createDb(file: string): Db {
   }
   cachePrepared(sqlite);
   const db = drizzle(sqlite, { schema });
+  let pre: ReturnType<typeof backupBeforeMigrate>;
+  try { pre = backupBeforeMigrate(sqlite, file, { dir: opts.backupDir, keep: opts.backupKeep }); } catch (e) { sqlite.close(); throw e; }
+  if (pre) console.log(JSON.stringify({ time: new Date().toISOString(), level: 'info', msg: 'pre-migration backup written', file: pre.file, pending: pre.pending, ms: pre.ms }));
   migrate(db, { migrationsFolder: MIGRATIONS });
   return db;
 }

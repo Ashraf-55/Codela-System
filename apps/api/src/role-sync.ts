@@ -4,12 +4,14 @@ import { getProduct } from './products/registry';
 
 const perms = (m: Record<string, string[]>) => Object.entries(m).flatMap(([mod, acts]) => acts.map((a) => `${mod}.${a}`));
 
-/** Permissions a product-specific role should hold (undefined for roles that are not product-defined). */
+/** Permissions a product-specific role should hold (undefined for roles that are not product-defined). Each permission once:
+ *  several entities share a module, and a repeated new permission made the start-up sync insert it twice (found by the M-3 upgrade test). */
 export function productRolePermissions(slug: string, role: string): string[] | undefined {
   const p = getProduct(slug); if (!p) return undefined;
-  if (role === 'manager') return p.entities.map((e) => `${e.module}.*`);
-  if (role === 'employee') return perms(p.employeeModules);
-  const r = p.roles?.[role]; return r ? perms(r.modules) : undefined;
+  const once = (xs: string[]) => [...new Set(xs)];
+  if (role === 'manager') return once(p.entities.map((e) => `${e.module}.*`));
+  if (role === 'employee') return once(perms(p.employeeModules));
+  const r = p.roles?.[role]; return r ? once(perms(r.modules)) : undefined;
 }
 
 /** Idempotent and additive: gives existing tenants the permissions of modules/roles added after they registered. Never removes anything. */

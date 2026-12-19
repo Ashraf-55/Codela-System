@@ -1,4 +1,4 @@
-import { createDb, seedPlatform } from '@codela/db';
+import { createDb, seedPlatform, PreMigrationBackupError, type Db } from '@codela/db';
 import { logLine } from './request-log';
 import { createApp } from './app';
 import { databaseFile, loadEnv } from './env';
@@ -13,7 +13,12 @@ loadEnv();
 installCrashHandlers();
 const port = Number(process.env.PORT ?? 4000);
 const file = databaseFile();
-const db = createDb(file);   // applies pending migrations
+let db: Db;
+try { db = createDb(file); }  // applies pending migrations, after a copy of the database when one is pending (plan M-3)
+catch (e) {
+  if (e instanceof PreMigrationBackupError) { logLine({ level: 'fatal', msg: `API not started: ${e.message}`, db: file }); process.exit(1); }
+  throw e;
+}
 seedPlatform(db);            // idempotent: never overwrites admin edits
 logLine({ level: 'info', msg: 'performance indexes ready', count: ensurePerfIndexes(db) });
 db.$client.pragma('optimize');

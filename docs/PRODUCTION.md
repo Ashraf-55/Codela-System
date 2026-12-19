@@ -27,32 +27,62 @@ npm run start:web      # Next.js
 ```
 Health: `GET /api/v1/health` (process) and `GET /api/v1/ready` (database). Point uptime monitoring at `/api/v1/ready`.
 
-## 5. Backups (database + uploads)
-`npm run backup` writes a consistent, integrity-checked copy to `data/backups` (keeps `BACKUP_KEEP`=14). Schedule it, e.g. cron `15 2 * * * cd /srv/codela && npm run backup`, then copy `data/backups` AND `UPLOAD_DIR` off the machine (rsync/object storage), **encrypted** (5.2).
+## 5. Backups (database + uploads, encrypted, off the server) — plan M-2
+`npm run backup` (daily via `deploy/systemd/codela-backup.timer`) writes ONE archive `data/backups/codela-YYYYMMDD-HHMMSS.tar.age` containing:
+- `db.sqlite`: a consistent snapshot of the database (integrity-checked),
+- `uploads.tar`: every uploaded file the snapshot refers to (from local disk or from S3 upload storage),
+- `manifest.json`: row counts per table and per company, a SHA-256 per file, app version, last migration, and any file listed in the database but missing from storage (`missingUploads`, also printed as a warning).
 
-### 5.1 Restore (tested automatically: `apps/api/test/backup.test.ts`)
-1. `npm run restore -- data/backups/codela-YYYYMMDD-HHMMSS.db data/codela-restored.db` checks the backup (SQLite integrity check), writes it to a **new** file and checks that copy. It refuses to write over a file that exists, so the live database is never overwritten by mistake.
-2. Stop the API, point `DATABASE_FILE` at the new file (or move the old file aside and rename the new one), restore `UPLOAD_DIR` from the same date, start the API. Pending migrations run on start.
-3. Sign in and open a few records. The automated test does the same on every run: real data through the API, backup, restore to a new file, then **every table has the same number of rows** and the owner signs in to the same customers.
-Rehearse it on the staging machine once a month and after every upgrade.
+The archive is encrypted with [age](https://age-encryption.org) to `BACKUP_AGE_RECIPIENT` (a **public** key, `age1…`). The private key is **never** put on the server: make it on your own computer with `age-keygen -o codela-backup-key.txt`, put the printed public key in `.env`, and keep the key file in two safe places off the server. Without the key no one (including whoever gets the server) can read a backup; if you lose it, every backup is lost too.
+
+With `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` (optional `BACKUP_S3_PREFIX`) each archive is also sent to S3-compatible storage (AWS S3, Cloudflare R2, Backblaze B2). Give that key **write-only** permission (PutObject, no read, no delete) and turn on bucket versioning or object lock; the app never deletes anything remotely. The storage service checks every upload against its MD5 (`Content-MD5`), so a damaged transfer is refused. An unencrypted backup is never sent: with S3 set and no recipient the backup fails. `BACKUP_KEEP` (default 14) archives stay locally; each run is recorded in `job_runs` (`backup`) and two runs never overlap.
+
+### 5.1 Restore (tested automatically: `apps/api/test/backup.test.ts`, weekly drill `.github/workflows/restore-drill.yml`)
+1. Copy the archive to the machine (from `data/backups` or the bucket) and the private key file (only for the restore; delete it afterwards).
+2. `npm run restore -- codela-YYYYMMDD-HHMMSS.tar.age data/restored/codela.db --uploads data/restored/uploads --identity /path/codela-backup-key.txt`
+   It decrypts, then checks **before writing anything**: every hash in the manifest, the database integrity check, every row count per table and per company, and every file. A wrong key, a damaged or changed archive stops it with nothing written. It writes only to a **new** database file and a **new** (or empty) uploads folder.
+3. Stop the API, point `DATABASE_FILE` and `UPLOAD_DIR` at the restored ones, start the API, sign in and open a few records.
+Older single-file backups (`codela-*.db`) still restore with `npm run restore -- <file.db> <new.db>`.
+Rehearse once a month on a staging machine: `npx tsx scripts/restore-drill.mts` runs the whole cycle (demo data → backup → restore → compare) and also downloads the archive back from the bucket when `BACKUP_S3_*` is set.
 
 ### 5.2 Encryption at rest (S6)
-- **The server disk:** the SQLite file is not encrypted by the app (only the sensitive secrets inside it are, with `SECRETS_KEY`). Use an encrypted volume: the provider's encrypted block storage (most providers turn it on per volume), or LUKS on your own machine. This is the hosting setup's job, done once when the server is created.
-- **Backups leaving the server:** encrypt before the copy leaves the machine, with a key that is **not** stored on that server. With [age](https://age-encryption.org): `age -r <public-key> -o codela-….db.age data/backups/codela-….db` (the private key stays offline). Or with OpenSSL: `openssl enc -aes-256-cbc -pbkdf2 -salt -in codela-….db -out codela-….db.enc -pass file:/root/backup.pass` (keep `/root/backup.pass` readable by root only and keep a copy of it outside the server). Do the same for the uploads archive.
-- To restore an encrypted copy: decrypt it to a file first (`age -d -i key.txt …` or `openssl enc -d -aes-256-cbc -pbkdf2 …`), then 5.1.
+- **The server disk:** the SQLite file is not encrypted by the app (only the sensitive secrets inside it are, with `SECRETS_KEY`). Use an encrypted volume: the provider's encrypted block storage, or LUKS on your own machine.
+- **Backups leaving the server:** handled by 5 (age, public key only on the server). To inspect an archive by hand: `age -d -i codela-backup-key.txt codela-….tar.age | tar -x`.
 - Never commit a backup, a key or `data/` to the repository.
+
+### 5.3 What is proven and what is not (read before going live)
+| | Status |
+|---|---|
+| Encrypted backup, restore, wrong key, damaged archive, changed counts/files, restore to new locations only | Passed in Vitest on every push (in-process fake S3 that checks AWS signatures and MD5) |
+| The same S3 code against a real S3-compatible server (RustFS) with signature checks, plus the full restore drill with the archive downloaded back from the bucket | Passed locally and in the weekly `restore-drill` workflow |
+| Interoperability with the `age` command-line tool (both directions) | Passed (tests + drill) |
+| **Your real bucket (AWS S3 / R2 / B2) and your real keys** | **Never run** — no credentials exist yet. Once they are in `.env` on the server run **`npm run backup:live-check`**: it writes one small encrypted test object and confirms the storage accepted the exact bytes. It exits with code 2 and "Not configured, nothing was sent" when a setting is missing. Then run `npm run backup` once and the restore drill against a copy downloaded from the bucket. |
+
+### 5.4 Database upgrades and rollback (plan M-3)
+- On start, the API compares the migrations it ships with the ones already applied (`__drizzle_migrations`). When a database that already has data is about to get new migrations, it first writes `codela-premigrate-YYYYMMDD-HHMMSS-at-<last migration>.db` to `BACKUP_DIR` (integrity-checked, after a free-space check; the newest `BACKUP_KEEP` are kept) and logs `pre-migration backup written`.
+- If that copy cannot be made (disk full, folder not writable) **the API does not start** and no migration is applied. The log line reads `API not started: pre-migration backup failed: … pending migration(s) (…) were NOT applied`. Fix the cause and start again.
+- Every push tests the upgrade from demo snapshots of older versions (`packages/db/test/snapshots/`, demo data only): all later migrations apply, no table loses rows, `PRAGMA integrity_check` is `ok`, `foreign_key_check` is empty, and the ten demo owners sign in. New migrations that `DROP`, `DELETE`, or `UPDATE` without `WHERE` fail the tests unless the owner approved them and the statement carries `-- migration-approved: <who, when, why>`.
+- **Rollback after a bad upgrade:**
+  1. Stop the API (`systemctl stop codela-api`).
+  2. `npm run restore -- data/backups/codela-premigrate-<time>-at-<NNNN>.db data/rollback/codela.db` (writes a new, checked file; the current database is left untouched for investigation).
+  3. Check out / unpack the previous release (`git checkout <previous tag>`, `npm ci`).
+  4. Point `DATABASE_FILE` at `data/rollback/codela.db` and start the API. The previous release finds no pending migrations and starts on the copy.
+  5. Data written between the upgrade and the rollback is only in the set-aside database: copy anything needed by hand before deleting it.
+
+## 5b. Uploaded files on S3-compatible storage (several API servers)
+`UPLOAD_STORAGE=s3` with `UPLOAD_S3_ENDPOINT`, `UPLOAD_S3_BUCKET`, `UPLOAD_S3_REGION`, `UPLOAD_S3_ACCESS_KEY_ID`, `UPLOAD_S3_SECRET_ACCESS_KEY` (optional `UPLOAD_S3_PREFIX`) keeps every uploaded file (documents, X-rays, receipts, proofs, avatars, lesson videos) in a **private** bucket (read/write/delete key, separate from the backup key) instead of `UPLOAD_DIR`; the API still streams them with the same access checks, so the bucket is never public. Default is the local disk. A half-configured S3 setting stops the API at start rather than silently writing to disk. Moving existing files: copy `UPLOAD_DIR/<tenant>/<key>` to `<prefix><tenant>/<key>` with any S3 tool, or restore a backup with `uploadsStorage` (`apps/api/src/backup.ts`). Tested against the in-process fake and RustFS; **not yet against your real bucket**.
 
 ## 6. Logging & monitoring
 The API logs unhandled errors to stdout (`[api] unhandled error METHOD path message`, no bodies/secrets); collect with journald/pm2 logs. No error-tracking service (Sentry etc.) is integrated; add one if needed.
 
 ## 7. Upgrade procedure
-Back up → `git pull`/new zip → `npm ci` → `npm run check` → restart API (migrations run on start; they are additive) → restart web.
+Back up (`npm run backup`) → `git pull`/new zip → `npm ci` → `npm run check` → restart API (migrations run on start, after an automatic pre-migration copy; 5.4) → restart web. Rollback: 5.4.
 
 ## 8. Go-live checklist
 - [ ] Staging run of `npm run check` and a manual walk-through
 - [ ] Paymob sandbox payment end to end (callback URL reachable over HTTPS), then live keys
 - [ ] E-mail/SMS/WhatsApp test messages to your own phone/mailbox
-- [ ] Backup + restore rehearsal (5.1), encrypted volume and encrypted off-server backups (5.2)
+- [ ] `npm run backup:live-check` OK with the real bucket and key, then a backup + restore rehearsal from the bucket copy (5.1, 5.3), encrypted volume (5.2)
 - [ ] `/api/v1/ready` monitored; disk space alert
 - [ ] Super-admin created with a unique strong password
 
@@ -66,5 +96,5 @@ Set `SENTRY_DSN` (Sentry, GlitchTip or self-hosted). Without it nothing is sent.
 * **Docker:** `cp .env.example .env` (fill CSRF_SECRET etc.), `DOMAIN=app.example.com ROOT_DOMAIN=example.com docker compose up -d --build`. Caddy gets HTTPS certificates for `DOMAIN` automatically; tenant subdomains need a wildcard certificate (DNS challenge, see `deploy/Caddyfile`). Data lives in the `codela-data` volume.
 * **pm2:** `npm ci && npm run build && pm2 start deploy/ecosystem.config.cjs && pm2 save && pm2 startup`.
 * **systemd:** copy `deploy/systemd/*` to `/etc/systemd/system/`, edit `User` / `WorkingDirectory`, `systemctl enable --now codela-api codela-web codela-backup.timer`.
-* Always: ONE api instance (SQLite), a reverse proxy in front (`TRUST_PROXY=1`, `WEB_TRUST_PROXY_HOPS=1`), off-machine copies of `data/backups` and `data/uploads`.
+* Always: ONE api instance (SQLite), a reverse proxy in front (`TRUST_PROXY=1`, `WEB_TRUST_PROXY_HOPS=1`), `BACKUP_AGE_RECIPIENT` + `BACKUP_S3_*` set so backups leave the machine encrypted (5).
 * None of these files was executed in the authoring environment (no Docker, no network). Treat the first deployment as the test and read the logs.

@@ -8,7 +8,7 @@ import { tenantLocalNow } from './products/framework';
 import { createRecord, getRecord, listRecords, updateRecord } from './products/store';
 import { and, eq } from 'drizzle-orm';
 import { files } from '@codela/db';
-import { absPath, send } from './uploads';
+import { sendStored } from './uploads';
 
 /**
  * The learning side of the student portal. Every route is scoped to an enrolment that belongs to the signed-in account's own student record
@@ -82,12 +82,12 @@ export function learningPortalRoutes(r: Router, db: Db, d: LearningDeps) {
   });
 
   /** Streams (video, with Range support) or downloads (documents) the file of one lesson. Same rule as the lesson content itself: paid + unexpired access, or a free preview lesson. */
-  r.get('/portal/learning/enrollments/:id/lessons/:lessonId/file', d.auth, (req, res, next) => {
+  r.get('/portal/learning/enrollments/:id/lessons/:lessonId/file', d.auth, async (req, res, next) => {
     try {
       const m = mine(req); const l = child(m, String(req.params.lessonId), 'lesson');
       if (!l.data.isPreview) needAccess(m);
       const f = l.data.fileId ? db.select().from(files).where(and(eq(files.id, String(l.data.fileId)), eq(files.tenantId, m.tenantId), eq(files.entityId, l.id))).get() : undefined; if (!f) throw notFound('This lesson has no file');
-      send(res, absPath(d.uploadDir, m.tenantId, f.storageKey), f, f.mime.startsWith('video/') && req.query.download !== '1' ? 'inline' : 'attachment', 'private, no-store');
+      await sendStored(res, d.uploadDir, f, f.mime.startsWith('video/') && req.query.download !== '1' ? 'inline' : 'attachment', 'private, no-store');
     } catch (e) { next(e); }
   });
   r.get('/portal/learning/enrollments/:id/exams/:examId', d.auth, (req, res, next) => {

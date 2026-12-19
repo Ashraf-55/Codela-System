@@ -30,7 +30,7 @@ import { restaurantRouter } from './restaurant-routes';
 import { etaRouter } from './eta-routes';
 import { parseTrustProxy, type TrustProxySetting } from './trust-proxy';
 import { providersFromEnv } from './providers/notify';
-import { filesRouters } from './uploads';
+import { filesRouters, storageFromEnv, useStorage, type FileStorage } from './uploads';
 import { manualPaymentTenantRouter } from './manual-payments';
 import { portalRouter } from './portal';
 import { customerPaymentPublicRouter, customerPaymentTenantRouter } from './customer-payments';
@@ -48,7 +48,7 @@ import { gateUserLogin, twoFactorRouter } from './login-gate';
 import { REPO_ROOT } from './env';
 import path from 'node:path';
 
-export interface AppOptions { globalRateLimitMax?: number; providers?: Providers; paymentProvider?: ProviderChoice; webhookSecrets?: Record<string, string>; trustProxy?: TrustProxySetting; uploadDir?: string; portalEmailVerification?: boolean; publicFormRateLimitMax?: number; rootDomain?: string; resolveTxt?: ResolveTxt; sandboxBilling?: boolean; db: Db; secureCookies?: boolean; csrfSecret?: string; authRateLimitMax?: number; sessionDays?: number ; staffEmailVerification?: boolean; publicUrl?: string;
+export interface AppOptions { globalRateLimitMax?: number; providers?: Providers; paymentProvider?: ProviderChoice; webhookSecrets?: Record<string, string>; trustProxy?: TrustProxySetting; uploadDir?: string; /** tests: an S3 storage against a fake server */ uploadStorage?: FileStorage; portalEmailVerification?: boolean; publicFormRateLimitMax?: number; rootDomain?: string; resolveTxt?: ResolveTxt; sandboxBilling?: boolean; db: Db; secureCookies?: boolean; csrfSecret?: string; authRateLimitMax?: number; sessionDays?: number ; staffEmailVerification?: boolean; publicUrl?: string;
   /** P1-5: where the JSON request log goes (default stdout; off under unit tests unless given). */ log?: LogSink | false;
   /** P1-3: platform staff must turn on two-step sign-in (default on; PLATFORM_MFA_REQUIRED=0 turns it off, local development only). */ platformMfaRequired?: boolean }
 
@@ -315,6 +315,7 @@ export function createApp(opts: AppOptions) {
   });
   api.use('/public', productPublicRouter(db, site.resolveTenant, formLimiter, async (tenantId) => dispatchQueued(db, providers, tenantId)));
   const uploadDir = opts.uploadDir ?? (process.env.UPLOAD_DIR ? path.resolve(REPO_ROOT, process.env.UPLOAD_DIR) : path.join(REPO_ROOT, 'data', 'uploads'));
+  useStorage(uploadDir, opts.uploadStorage ?? storageFromEnv(uploadDir)); // local disk (default) or UPLOAD_STORAGE=s3: one storage layer for every upload
   const fr = filesRouters(db, { uploadDir });
   api.use(accountRecoveryRouter(db, { secure, csrfSecret, limiter: authLimiter, publicUrl, afterEnqueue }));
   api.use('/public', portalRouter(db, { secure, csrfSecret, sessionMs, limiter: authLimiter, resolveTenant: site.resolveTenant,
