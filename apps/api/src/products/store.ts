@@ -131,7 +131,7 @@ export async function createRecord(c: Ctx, def: EntityDef, input: unknown, opts:
       const finalData = clean(await def.beforeSave?.(ctx, { action: 'create', data }) ?? data);
       if (opts.dupCheck) await assertNotDuplicate(db, c.tenantId, def.key, finalData);
       const rec = await insertRow(c, db, def, finalData);
-      def.afterSave?.(ctx, { action: 'create', record: rec });
+      await def.afterSave?.(ctx, { action: 'create', record: rec });
       await syncParty(db, c.tenantId, def.key, rec);
       await db.insert(auditLogs).values({ action: 'record.created', tenantId: c.tenantId, actorId: c.userId, entity: def.key, entityId: rec.id });
       const created = (await getRecord(db, c.tenantId, rec.id))!; // webhooks and automation rules, same transaction; a rule may have changed the record
@@ -163,7 +163,7 @@ export async function updateRecord(c: Ctx, def: EntityDef, id: string, input: un
       await db.update(records).set({ data: finalData, uniqueKey: uniqueKeyOf(def, finalData), updatedAt: new Date().toISOString() })
         .where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))); bumpTenant(c.tenantId);
       const rec = (await getRecord(db, c.tenantId, id))!; await reindex(db, c.tenantId, def, rec);
-      def.afterSave?.(ctx, { action: 'update', record: rec, previous: existing });
+      await def.afterSave?.(ctx, { action: 'update', record: rec, previous: existing });
       await syncParty(db, c.tenantId, def.key, rec);
       await db.insert(auditLogs).values({ action: 'record.updated', tenantId: c.tenantId, actorId: c.userId, entity: def.key, entityId: id });
       const updated = (await getRecord(db, c.tenantId, id))!;
@@ -193,7 +193,7 @@ export async function deleteRecord(c: Ctx, def: EntityDef, id: string): Promise<
       const n = (await getOne(db.select({ c: count() }).from(records).where(and(eq(records.tenantId, c.tenantId), eq(records.entityType, other.key), sql`${jf(name)} = ${id}`))))!.c;
       if (n > 0) throw new HttpError(409, 'IN_USE', `Cannot delete: referenced by ${n} ${other.labelEn} record(s)`);
     }
-    def.beforeDelete?.(hookCtx(c, db), existing);
+    await def.beforeDelete?.(hookCtx(c, db), existing);
     await db.delete(records).where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))); bumpTenant(c.tenantId);
     await unlinkParty(db, c.tenantId, def.key, id);
     await removeFromIndex(db, c.tenantId, def.key, id);
