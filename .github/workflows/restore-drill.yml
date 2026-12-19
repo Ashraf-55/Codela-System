@@ -52,8 +52,8 @@ jobs:
           sleep 3
       - name: Backup, upgrade, storage and real-S3 tests
         run: npx vitest run apps/api/test/s3-real.test.ts apps/api/test/backup.test.ts apps/api/test/upload-storage.test.ts apps/api/test/upgrade-api.test.ts packages/db/test/upgrade.test.ts
-      - name: Restore drill (real commands, archive downloaded back from the bucket)
-        run: npx tsx scripts/restore-drill.mts
+      - name: Restore + disaster-recovery drill (archive downloaded back from the bucket, new API started on the restored copy)
+        run: npx tsx scripts/restore-drill.mts --dr
         env:
           BACKUP_S3_ENDPOINT: ${{ env.S3_TEST_ENDPOINT }}
           BACKUP_S3_BUCKET: ${{ env.S3_TEST_BUCKET }}

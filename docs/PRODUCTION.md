@@ -58,6 +58,22 @@ Rehearse once a month on a staging machine: `npx tsx scripts/restore-drill.mts` 
 | Interoperability with the `age` command-line tool (both directions) | Passed (tests + drill) |
 | **Your real bucket (AWS S3 / R2 / B2) and your real keys** | **Never run** — no credentials exist yet. Once they are in `.env` on the server run **`npm run backup:live-check`**: it writes one small encrypted test object and confirms the storage accepted the exact bytes. It exits with code 2 and "Not configured, nothing was sent" when a setting is missing. Then run `npm run backup` once and the restore drill against a copy downloaded from the bucket. |
 
+### 5.3a Disaster recovery (the server is lost)
+1. New server: install as in §4, put the same `.env` on it (keep a copy of `.env` and the backup key **off** the server, e.g. in a password manager — without the key the backups cannot be opened).
+2. Download the latest archive from the bucket and restore it as in §5.1 (new locations only), point `DATABASE_FILE` / `UPLOAD_DIR` at them.
+3. Start the API (it applies any pending migration, with its own pre-migration backup), then the web app, then switch DNS.
+4. Check: every business owner can sign in and a stored file opens.
+
+`npm run dr:drill` rehearses steps 2–4 on a copy: it backs up, writes a change **after** the backup, restores into new folders, starts a fresh API on the restored copy, signs in every demo business, downloads a restored file and compares its bytes, and confirms the later change is gone (that is the data you lose). It writes the measured times to `DR_REPORT` (default: the drill folder).
+
+| | Status |
+|---|---|
+| The drill above with the demo data (10 businesses), archive kept locally | Passed locally: recovery 5.5 s from restore start to sign-ins served, restored data 1.5 s old |
+| The same with the archive downloaded back from an S3-compatible server (RustFS) | Runs in the `drill` job of the `restore-drill` workflow (weekly and on changes) |
+| **Recovery time on your real data** | **Not measured**: it grows with the database and uploads size and the download from your bucket. Run `npm run dr:drill` with your `BACKUP_S3_*` settings on a spare machine before going live and write the time down |
+| **Data loss (RPO)** | At most one backup interval: daily with `codela-backup.timer`. Run backups more often if a day of data is too much to lose |
+| A real server rebuild, DNS switch, PostgreSQL | **Never run**: no production servers and no PostgreSQL driver yet |
+
 ### 5.4 Database upgrades and rollback (plan M-3)
 - On start, the API compares the migrations it ships with the ones already applied (`__drizzle_migrations`). When a database that already has data is about to get new migrations, it first writes `codela-premigrate-YYYYMMDD-HHMMSS-at-<last migration>.db` to `BACKUP_DIR` (integrity-checked, after a free-space check; the newest `BACKUP_KEEP` are kept) and logs `pre-migration backup written`.
 - If that copy cannot be made (disk full, folder not writable) **the API does not start** and no migration is applied. The log line reads `API not started: pre-migration backup failed: … pending migration(s) (…) were NOT applied`. Fix the cause and start again.
