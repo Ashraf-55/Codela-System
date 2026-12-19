@@ -51,6 +51,11 @@ export const MESSAGE_AR: Record<string, string> = {
   'A list field needs at least two values': 'حقل القائمة يحتاج قيمتين على الأقل',
   'Each list value must be different': 'كل قيمة في القائمة يجب أن تكون مختلفة',
   'Field not found': 'الحقل غير موجود',
+  // report builder (CODELA 2.0 phase 4)
+  'This business has reached the maximum number of reports': 'وصلت للحد الأقصى لعدد التقارير',
+  'Choose a field to group by': 'اختر الحقل الذي يُجمَّع التقرير حسبه',
+  'Choose a number or amount to add up': 'اختر رقمًا أو مبلغًا لجمعه',
+  'Report not found': 'التقرير غير موجود',
   'This phase belongs to another project': 'هذه المرحلة تابعة لمشروع آخر',
   'Unknown property': 'العقار غير موجود',
   'This property is not for sale': 'هذا العقار ليس للبيع',

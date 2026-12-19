@@ -20,6 +20,7 @@ import { stockAnalytics } from './defs/automotive-ext2';
 import { createRecord, deleteRecord, makeHookCtx, getRecord, publicCatalog, publicRow, updateRecord } from './store';
 import { repoFor } from './repo';
 import { withCustomFields } from './custom-fields';
+import { customReportByKey, customReportDefs } from './report-builder';
 import { exportSheet } from './export';
 import { XLSX_TYPE, xlsx } from '../xlsx';
 import { computeInsights, insightSheets, periodOf } from './business-insights';
@@ -149,13 +150,14 @@ export function productTenantRouter(db: Db) {
         if (kpiScoped(k)) continue;
         kpis[k.key] = await val(k); labels[k.key] = { en: k.labelEn, ar: k.labelAr, money: !!k.money, ...(k.derived?.percent ? { percent: true } : {}) };
       }
-      const reports = p.reports.filter((x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`) && !scoped(x.entity)).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum' && entityOf(p, x.entity).fields[x.field ?? '']?.type === 'money', ...((f) => ({ groupRef: f?.type === 'ref' ? f.entity ?? null : null, valueLabels: f?.type === 'enum' ? f.valueLabels : undefined }))(entityOf(p, x.entity).fields[x.groupBy]) }));
+      const built = customReportDefs(db, req.auth!.tenantId, p); // reports the business built itself: same definition, same checks, same engine
+      const reports = [...p.reports, ...built].filter((x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`) && !scoped(x.entity)).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum' && entityOf(p, x.entity).fields[x.field ?? '']?.type === 'money', ...((f) => ({ groupRef: f?.type === 'ref' ? f.entity ?? null : null, valueLabels: f?.type === 'enum' ? f.valueLabels : undefined }))(entityOf(p, x.entity).fields[x.groupBy]), ...('customId' in x ? { custom: { id: (x as (typeof built)[number]).customId, pinned: (x as (typeof built)[number]).pinned } } : {}) }));
       res.json({ data: { kpis, labels, reports, scoped: p.entities.filter((e) => e.ownRows && hasPermission(req.auth!.permissions, `${e.module}.read`) && scoped(e.key)).map((e) => e.key) } }); // tables this user sees only their own rows of
     } catch (e) { next(e); }
   });
   r.get('/reports/:key', async (req, res, next) => {
     try {
-      const p = productOf(db, req.auth!.tenantId); const rep = p.reports.find((x) => x.key === req.params.key);
+      const p = productOf(db, req.auth!.tenantId); const rep = p.reports.find((x) => x.key === req.params.key) ?? customReportByKey(db, req.auth!.tenantId, p, String(req.params.key));
       if (!rep) throw notFound('Unknown report');
       need(req, entityOf(p, rep.entity), 'read'); if (ownScope(req, p, entityOf(p, rep.entity))) throw forbidden(); // company-wide totals over rows this user may not see
       res.json({ data: await repoFor(db, req.auth!.tenantId).reportAsync(rep) });

@@ -49,8 +49,8 @@ export default function Dashboard() {
       {app.can('tenant.settings') && <GettingStarted />}
       {d.scoped?.includes('task') && <MyTasks />}
       <div className="grid g4">{Object.entries(d.kpis).map(([k, v]) => <div key={k} className="card kpi"><span>{d.labels[k][locale]}</span><b className="mono">{d.labels[k].money ? app.money(v) : num(v, locale)}{d.labels[k].percent && (locale === 'ar' ? '٪' : '%')}</b></div>)}</div>
-      {d.reports.length > 0 && <><h2 style={{ fontSize: '1.2rem', margin: 0 }}>{t('reports')}</h2>
-      <div className="grid g2" style={{ alignItems: 'start' }}>{d.reports.map((r) => <ReportCard key={r.key} r={r} />)}</div></>}
+      {d.reports.length > 0 && <><div className="row between"><h2 style={{ fontSize: '1.2rem', margin: 0 }}>{t('reports')}</h2>{app.can('tenant.settings') && <Link className="btn sm" href="/app/reports#report-builder">{locale === 'ar' ? 'كل التقارير وبناء تقرير' : 'All reports & build one'}</Link>}</div>
+      <div className="grid g2" style={{ alignItems: 'start' }}>{d.reports.filter((r) => !r.custom || r.custom.pinned).map((r) => <ReportCard key={r.key} r={r} />)}</div></>}
     </>
   );
 }

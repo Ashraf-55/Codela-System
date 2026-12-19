@@ -150,7 +150,7 @@ const usable = (f: FieldDef | undefined) => !!f && f.type !== 'lines';
 /** A refused rule names the part of it that is wrong (`trigger`, `conditions.1`, `actions.0.data.name` ...) so the builder can point at it. */
 const refuse = (path: string, message: string): never => { throw new HttpError(400, 'VALIDATION_ERROR', message, { [path]: [message] }); };
 function checkValue(def: EntityDef, field: string, value: unknown, path: string) {
-  const r = validateData({ fields: { [field]: { ...def.fields[field], required: false } } }, { [field]: value }, { partial: true });
+  const r = validateData({ fields: { [field]: { ...def.fields[field], required: false, readonly: false } } }, { [field]: value }, { partial: true });
   if (r.errors[field]) refuse(path, 'Invalid input');
   return r.data[field];
 }

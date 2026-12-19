@@ -644,3 +644,15 @@ export const customFields = sqliteTable('custom_fields', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('custom_fields_key_uq').on(t.tenantId, t.entity, t.key)]);
+/** A report a business builds itself (migration 0035c): the same definition as a built-in report, run by the same engine. */
+export interface CustomReportDef { entity: string; groupBy: string; agg: 'count' | 'sum'; field?: string; where?: Record<string, string | number | boolean | (string | number)[]> }
+export const customReports = sqliteTable('custom_reports', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  def: text('def', { mode: 'json' }).$type<CustomReportDef>().notNull(),
+  pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false), // shown on the dashboard
+  createdBy: text('created_by'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('custom_reports_tenant_ix').on(t.tenantId, t.createdAt)]);
