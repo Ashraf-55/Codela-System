@@ -260,6 +260,7 @@ export const FIELD_LABELS: Record<string, Bi> = {
 // Per-entity overrides for keys that mean different things in different places (plan 4.1 last bullet / 3.2: title vs address).
 export const ENTITY_FIELD_LABELS: Record<string, Record<string, Bi>> = {
   order: { mergedIntoId: ['دُمج في الطلب', 'Merged into'] },
+  paymentReversal: { reason: ['سبب العكس', 'Reason for the reversal'], amount: ['المبلغ المعكوس', 'Amount reversed'], reversedAt: ['تاريخ العكس', 'Reversed at'] },
   restaurantTable: { mergedIntoId: ['مضمومة إلى الطاولة', 'Joined to table'] },
   membership: { planId: ['الخطة', 'Plan'], months: ['المدة (شهور)', 'Duration (months)'] },
   unitHold: { hours: ['مدة الحجز (ساعة)', 'Hold for (hours)'] },
