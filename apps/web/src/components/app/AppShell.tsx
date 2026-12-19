@@ -14,6 +14,7 @@ import { QuickAdd } from './QuickAdd';
 import { Tour } from './Tour';
 import { TwoFactor } from '../TwoFactor';
 import { MONEY_PAGES } from '@/lib/money-pages';
+import { fullMenu as menuSections } from '@/lib/menu-sections';
 // Codela AI: loaded on its own, after the dashboard, so it adds nothing to the first load (and never to the public sites)
 const AssistantButton = dynamic(() => import('./Assistant').then((m) => m.AssistantButton), { ssr: false });
 
@@ -151,6 +152,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const contactItems: MenuItem[] = (entities.some((e) => e.partyRole) ? [{ href: '/app/contacts', text: L('👤 جهات الاتصال', '👤 Contacts') }] : []).filter((i) => keep(i.href, i.text));
   const settingItems: MenuItem[] = settingsLinks.filter(([ok]) => ok).map(([, href, text]) => ({ href, text, settings: true })).filter((i) => keep(i.href, i.text));
   const allItems = [...topItems, ...groupItems.flatMap((x) => x.items), ...contactItems, ...settingItems];
+  const full = menuSections(P, [...topItems, ...contactItems], groupItems, settingItems); // the full menu in its fixed sections; allItems keeps the old order the essential menu is filled from
   const essential = essentialOf(P, allItems); const showEssential = !!essential && !fullMenu;
   const navLink = (i: MenuItem) => <Link key={i.href} className="item" href={i.href} aria-current={(i.exact ? path === i.href : path === i.href || path.startsWith(i.href + '/')) ? 'page' : undefined} onClick={() => setOpen(false)}>{i.text}</Link>;
   const setMenu = (full: boolean) => { setFullMenu(full); try { localStorage.setItem(MENU_KEY, full ? 'full' : 'essential'); } catch { /* private mode: the choice lasts for this visit */ } };
@@ -167,14 +169,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button type="button" className="item nav-toggle" onClick={() => setMenu(true)}>☰ {L('كل الأقسام', 'All sections')} <span className="small">({allItems.length})</span></button>
           </> : <>
             {essential && <button type="button" className="item nav-toggle" onClick={() => setMenu(false)}>★ {L('القائمة الأساسية', 'Essential menu')}</button>}
-            {topItems.map(navLink)}
-            {groupItems.map(({ gk, g, items }) => {
-              const active = items.some((i) => path === i.href || path.startsWith(i.href + '/'));
-              return <details key={gk} className="nav-group" open={active || undefined}><summary><span aria-hidden="true">{g.icon}</span> {locale === 'ar' ? g.ar : g.en}<span className="small"> ({entities.filter((e) => (e.group ?? 'setup') === gk).length})</span></summary>{items.map(navLink)}</details>;
+            {full.top.map(navLink)}
+            {full.sections.map((sec) => { // U-1: the same fixed sections in every product; settings stay open as before
+              const active = sec.items.some((i) => path === i.href || path.startsWith(i.href + '/'));
+              return <details key={sec.key} className="nav-group" open={active || sec.key === 'settings' || undefined}><summary><span aria-hidden="true">{sec.icon}</span> {locale === 'ar' ? sec.ar : sec.en}<span className="small"> ({sec.items.length})</span></summary>{sec.items.map(navLink)}</details>;
             })}
-            {contactItems.map(navLink)}
-            <h4>{t('settings')}</h4>
-            {settingItems.map(navLink)}
           </>}
         </aside>
         <div style={{ minWidth: 0 }}>
