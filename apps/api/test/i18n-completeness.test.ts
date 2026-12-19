@@ -108,3 +108,37 @@ describe('sidebar groups (plan 4.3: grouped by workflow)', () => {
     for (const g of Object.values(GROUPS)) { expect(AR.test(g.ar)).toBe(true); expect(g.en).toBeTruthy(); expect(g.icon).toBeTruthy(); }
   });
 });
+
+import { LANGUAGE_PACKS, SUPPORTED_LOCALES, missingFromPack } from '@codela/shared';
+import { MESSAGE_AR } from '../src/messages-ar';
+import { dictionaryEnglish } from '../../web/src/lib/i18n';
+
+/** Every English text a person can see: product labels, list values, KPIs and reports, validation and server messages, the web dictionary. */
+function englishSources(): string[] {
+  const out: string[] = [];
+  const fields = (fs: Record<string, FieldDef>) => { for (const f of Object.values(fs)) { if (f.labelEn) out.push(f.labelEn); for (const l of Object.values(f.valueLabels ?? {})) out.push(l[1]); if (f.type === 'lines' && f.fields) fields(f.fields); } };
+  for (const p of Object.values(PRODUCTS)) {
+    for (const e of p.entities) { out.push(e.labelEn); fields(e.fields); }
+    for (const k of p.kpis) if (!k.hidden) out.push(k.labelEn);
+    for (const r of p.reports) out.push(r.labelEn);
+  }
+  for (const [, en] of Object.values(ERROR_MESSAGES)) out.push(en);
+  out.push(...Object.keys(MESSAGE_AR), ...dictionaryEnglish());
+  return out.filter(Boolean);
+}
+
+describe('language packs: a language added beyond Arabic and English ships complete', () => {
+  const sources = englishSources();
+  it('collects the texts a pack must cover from every product and the web', () => {
+    expect(new Set(sources).size).toBeGreaterThan(1000);
+  });
+  for (const l of SUPPORTED_LOCALES.filter((x) => x !== 'ar' && x !== 'en')) {
+    it(`${l}: its pack translates every text`, () => { expect(missingFromPack(LANGUAGE_PACKS[l], sources)).toEqual([]); });
+  }
+  it('the check names exactly what a pack is missing (proved with a throw-away pack, no language is added)', () => {
+    const all = [...new Set(sources)]; const pack = Object.fromEntries(all.slice(1).map((s) => [s, `«${s}»`]));
+    expect(missingFromPack(pack, sources)).toEqual([all[0]]);
+    expect(missingFromPack({ ...pack, [all[0]]: '  ' }, sources)).toEqual([all[0]]); // a blank translation does not count
+    expect(missingFromPack(undefined, ['a', 'b', 'a'])).toEqual(['a', 'b']);
+  });
+});

@@ -58,6 +58,22 @@ Rehearse once a month on a staging machine: `npx tsx scripts/restore-drill.mts` 
 | Interoperability with the `age` command-line tool (both directions) | Passed (tests + drill) |
 | **Your real bucket (AWS S3 / R2 / B2) and your real keys** | **Never run** — no credentials exist yet. Once they are in `.env` on the server run **`npm run backup:live-check`**: it writes one small encrypted test object and confirms the storage accepted the exact bytes. It exits with code 2 and "Not configured, nothing was sent" when a setting is missing. Then run `npm run backup` once and the restore drill against a copy downloaded from the bucket. |
 
+### 5.3a Disaster recovery (the server is lost)
+1. New server: install as in §4, put the same `.env` on it (keep a copy of `.env` and the backup key **off** the server, e.g. in a password manager — without the key the backups cannot be opened).
+2. Download the latest archive from the bucket and restore it as in §5.1 (new locations only), point `DATABASE_FILE` / `UPLOAD_DIR` at them.
+3. Start the API (it applies any pending migration, with its own pre-migration backup), then the web app, then switch DNS.
+4. Check: every business owner can sign in and a stored file opens.
+
+`npm run dr:drill` rehearses steps 2–4 on a copy: it backs up, writes a change **after** the backup, restores into new folders, starts a fresh API on the restored copy, signs in every demo business, downloads a restored file and compares its bytes, and confirms the later change is gone (that is the data you lose). It writes the measured times to `DR_REPORT` (default: the drill folder).
+
+| | Status |
+|---|---|
+| The drill above with the demo data (10 businesses), archive kept locally | Passed locally: recovery 5.5 s from restore start to sign-ins served, restored data 1.5 s old |
+| The same with the archive downloaded back from an S3-compatible server (RustFS) | Runs in the `drill` job of the `restore-drill` workflow (weekly and on changes) |
+| **Recovery time on your real data** | **Not measured**: it grows with the database and uploads size and the download from your bucket. Run `npm run dr:drill` with your `BACKUP_S3_*` settings on a spare machine before going live and write the time down |
+| **Data loss (RPO)** | At most one backup interval: daily with `codela-backup.timer`. Run backups more often if a day of data is too much to lose |
+| A real server rebuild, DNS switch, PostgreSQL | **Never run**: no production servers and no PostgreSQL driver yet |
+
 ### 5.4 Database upgrades and rollback (plan M-3)
 - On start, the API compares the migrations it ships with the ones already applied (`__drizzle_migrations`). When a database that already has data is about to get new migrations, it first writes `codela-premigrate-YYYYMMDD-HHMMSS-at-<last migration>.db` to `BACKUP_DIR` (integrity-checked, after a free-space check; the newest `BACKUP_KEEP` are kept) and logs `pre-migration backup written`.
 - If that copy cannot be made (disk full, folder not writable) **the API does not start** and no migration is applied. The log line reads `API not started: pre-migration backup failed: … pending migration(s) (…) were NOT applied`. Fix the cause and start again.
@@ -71,6 +87,33 @@ Rehearse once a month on a staging machine: `npx tsx scripts/restore-drill.mts` 
 
 ## 5b. Uploaded files on S3-compatible storage (several API servers)
 `UPLOAD_STORAGE=s3` with `UPLOAD_S3_ENDPOINT`, `UPLOAD_S3_BUCKET`, `UPLOAD_S3_REGION`, `UPLOAD_S3_ACCESS_KEY_ID`, `UPLOAD_S3_SECRET_ACCESS_KEY` (optional `UPLOAD_S3_PREFIX`) keeps every uploaded file (documents, X-rays, receipts, proofs, avatars, lesson videos) in a **private** bucket (read/write/delete key, separate from the backup key) instead of `UPLOAD_DIR`; the API still streams them with the same access checks, so the bucket is never public. Default is the local disk. A half-configured S3 setting stops the API at start rather than silently writing to disk. Moving existing files: copy `UPLOAD_DIR/<tenant>/<key>` to `<prefix><tenant>/<key>` with any S3 tool, or restore a backup with `uploadsStorage` (`apps/api/src/backup.ts`). Tested against the in-process fake and RustFS; **not yet against your real bucket**.
+
+## 5c. Company sign-in (SSO, OpenID Connect)
+The owner connects the company's identity provider in **Settings > Company sign-in (SSO)**: issuer URL, client ID, client secret (stored encrypted with `SECRETS_KEY`, never shown again), optional allowed e-mail domains. Register the app at the provider as a *web* application with the redirect URI shown there (`https://<your web domain>/login/sso`, from `PUBLIC_WEB_URL` when set) and the scopes `openid email profile`. Staff then follow the link **Company sign-in (SSO)** (Arabic: «شركتك تستخدم SSO؟ ادخل بحساب الشركة») under the login form and enter the business address.
+- It works next to the password login (nothing is switched off) and only for people who already have an active login in that business (no automatic accounts). The provider must confirm the e-mail (`email_verified`).
+- A user who turned on two-step sign-in still enters the authenticator code after the provider, with the same five-attempt lock-out as the password login; "require two-step sign-in" for the team applies as before.
+- Security: authorization code + PKCE (S256), state and nonce in a signed, single-use, 10-minute cookie; ID tokens are accepted only with an asymmetric signature from the provider's published keys (RS/PS/ES), the right issuer, audience, nonce and expiry. Every refusal is written to the audit log (`auth.sso.failed`), every SSO sign-in as `auth.login` with `method: sso`.
+
+| | Status |
+|---|---|
+| Sign-in, second step, lock-out, forged/expired/wrong-audience/wrong-nonce/`alg: none` tokens, wrong state, replay, unverified/unknown e-mail, other business, domain rule | Passed in Vitest on every push (in-process provider that checks the secret, redirect URI and PKCE) |
+| The same code against a real Keycloak (its own login page, real tokens and keys) | Passed locally and in the `sso-keycloak` job of the `restore-drill` workflow |
+| **Your company's Microsoft Entra / Google Workspace / Okta tenant** | **Never run** — no IdP account exists yet. After saving the settings run **`npm run sso:live-check -- <business address>`** on the server (discovery + signing keys; exit 2 = not configured), use **Check connection** in Settings, then sign in once with a test account. |
+
+## 5d. More than one API instance
+Several API processes can serve the same database behind Caddy (`deploy/Caddyfile.api-pool`, `deploy/systemd/codela-api@.service`): Caddy spreads requests round-robin, skips an instance that fails `/api/v1/health` and retries a request on another one. The web app's `API_URL` points at the pool (`http://127.0.0.1:4000`); the instances listen on 4001, 4002, …
+- **Every instance**: `RATE_LIMIT_STORE=database`. The sign-in, form, API and assistant limits then count in the `rate_limit_hits` table, once for all instances; left at the default (`memory`) each instance counts alone and every limit is multiplied by the number of instances. Expired counters are pruned hourly.
+- **Exactly one instance** has `MIGRATE_ON_START=1` (the systemd template gives it to port 4001); the others start with `0` and, while a migration is pending, exit with code 75 and are restarted by systemd until it is applied. Two instances never migrate at once.
+- **Client addresses**: with the web app and Caddy on the same machine keep `TRUST_PROXY=loopback` on the API (two local proxies). `TRUST_PROXY=1` would make every visitor look like the web app, and one visitor's sign-in limit would block everyone. On separate machines list the web servers in `API_POOL_TRUSTED` (Caddy) and Caddy's address in `TRUST_PROXY`.
+- Sessions, background-job locks (`job_runs`) and everything else a request needs are already in the database; uploaded files go to S3 (`UPLOAD_STORAGE=s3`, §5b) once instances run on different machines.
+- Known, bounded: the plan-limit check on record counts keeps a 30-second per-process estimate far below the limit (above 95% it always counts exactly), so two instances together can pass a record limit by what the other instance wrote in those 30 seconds while the business was under 95%.
+
+| | Status |
+|---|---|
+| Shared rate-limit counters, window reset, pruning; two app instances sharing one sign-in limit; sessions valid on the other instance; the non-migrating instance refusing to start while a migration is pending | Passed in Vitest on every push (`rate-limit-store.test.ts`, `multi-instance.test.ts` part 1) |
+| Two real API processes behind Caddy 2.10.2 (`deploy/Caddyfile.api-pool`): both answer, one session, the 31st wrong sign-in from one visitor is refused across both while another visitor is not, the pool keeps answering after one instance stops | Passed locally and in the `multi-instance` job of the `restore-drill` workflow. The same test fails with `RATE_LIMIT_STORE=memory` (the 31st attempt gets through) |
+| The same on **PostgreSQL** | **Not run yet**: it needs the PostgreSQL driver (in progress). The test takes `MULTI_INSTANCE_DATABASE_URL` and passes it to both processes as `DATABASE_URL`; until then both use one SQLite file, which only stands in for it |
+| Instances on **separate machines** / your production servers | **Never run**: no servers yet |
 
 ## 6. Logging & monitoring
 The API logs unhandled errors to stdout (`[api] unhandled error METHOD path message`, no bodies/secrets); collect with journald/pm2 logs. No error-tracking service (Sentry etc.) is integrated; add one if needed.

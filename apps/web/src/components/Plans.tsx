@@ -1,3 +1,4 @@
+import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { fmtMoney, t, type Locale } from '@/lib/i18n';
 
@@ -15,7 +16,7 @@ export function PlanCards({ plans, locale, slug }: { plans: Plan[]; locale: Loca
           <div className="muted small">{fmtMoney(p.priceAnnual, p.currency, locale)} {t('perYear', locale)}</div>
           <p><span className="badge info">{t('freeTrial', locale)}: {p.trialDays} {t('days', locale)}</span></p>
           <ul className="ticks">{Object.entries(p.limits).map(([k, v]) => (
-            <li key={k}>{LIMIT_LABELS[k]?.[locale] ?? k}{typeof v === 'number' ? `: ${new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-US').format(v)}` : v ? '' : ` — ${t('no', locale)}`}</li>))}</ul>
+            <li key={k}>{LIMIT_LABELS[k]?.[locale] ?? k}{typeof v === 'number' ? `: ${new Intl.NumberFormat(intlTag(locale)).format(v)}` : v ? '' : ` — ${t('no', locale)}`}</li>))}</ul>
           <Link className="btn primary block" href={`/register?product=${slug}&plan=${p.tier}`}>{t('register', locale)}</Link>
         </section>
       ))}

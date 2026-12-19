@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ApiError, api, listAll } from '@/lib/api';
@@ -55,7 +56,7 @@ export default function EInvoicePage() {
           <ul className="stack" data-testid="eta-docs" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{docs.data.map((d) => { const x = stateOf(d.id); const status = x ? String(x.data.status) : ''; return (
             <li key={d.id} className="stack" style={{ borderBottom: '1px solid var(--line, #e5e7eb)', paddingBottom: 8 }} data-testid={`eta-${d.code}`}>
               <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                <span><b className="mono">{d.code}</b> <span className="small muted">{kind(d)} · {new Date(d.at).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</span></span>
+                <span><b className="mono">{d.code}</b> <span className="small muted">{kind(d)} · {new Date(d.at).toLocaleDateString(intlTag(locale, 'date'))}</span></span>
                 <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}><b className="mono">{app.money(d.total)}</b>
                   {status ? <span className={`badge ${status === 'valid' ? 'ok' : status === 'submitted' ? 'info' : 'bad'}`}>{enumLabel(status, locale, sub?.fields.status)}</span> : <span className="badge">{t('لم تُرسل', 'Not sent')}</span>}
                   <button className="btn sm" disabled={busy === d.id} aria-expanded={open?.id === d.id} onClick={() => void preview(d)}>{t('معاينة', 'Preview')}</button>

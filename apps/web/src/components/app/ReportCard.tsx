@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared/src/locales';
 import { useEffect } from 'react';
 import { api } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
@@ -8,7 +9,7 @@ import { useI18n } from '@/components/Providers';
 /** A report as the API describes it (GET /tenant/dashboard → reports). */
 export interface ReportMeta { key: string; labelEn: string; labelAr: string; money: boolean; groupRef: string | null; valueLabels?: Record<string, [string, string]>; custom?: { id: string; pinned: boolean } } // custom: built by the business (report builder); pinned = on the dashboard
 /** Counts in the app's digits (Arabic-Indic in Arabic), the same as money. */
-export const num = (v: number, locale: string) => new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-US').format(v);
+export const num = (v: number, locale: string) => new Intl.NumberFormat(intlTag(locale)).format(v);
 /** One grouped report as labelled bars: used by the dashboard (top 8) and the reports page (top 12). */
 export function ReportCard({ r, top = 8 }: { r: ReportMeta; top?: number }) {
   const app = useApp(); const { t, locale } = useI18n(); const res = useAsync(() => api<{ key: string; value: number }[]>(`/tenant/reports/${r.key}`), [r.key]);

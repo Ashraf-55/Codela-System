@@ -1,0 +1,35 @@
+# More than one API instance (CODELA 2.0 phase 5): one unit per port, behind deploy/Caddyfile.api-pool.
+# Copy to /etc/systemd/system/, adjust User and WorkingDirectory, then (instead of codela-api.service):
+#   systemctl disable --now codela-api && systemctl daemon-reload && systemctl enable --now codela-api@4001 codela-api@4002
+# and point the web app at the pool: API_URL=http://127.0.0.1:4000 in codela-web.service.
+#
+# - Only codela-api@4001 applies database migrations (MIGRATE_ON_START=1). The others start with MIGRATE_ON_START=0: while a
+#   migration is still pending they exit with 75 and systemd starts them again a few seconds later.
+# - RATE_LIMIT_STORE=database: the sign-in, form and API limits are counted once for all instances, not once per instance.
+# - TRUST_PROXY=loopback: requests arrive through two proxies on this machine (the web app, then Caddy). Do NOT keep TRUST_PROXY=1
+#   from the single-instance unit: the API would then see every visitor as the web app and one visitor's limit would block all.
+# - Uploaded files: on one machine the local folder is shared; on several machines set UPLOAD_STORAGE=s3 (docs/PRODUCTION.md §5b).
+[Unit]
+Description=Codela API instance on port %i
+After=network.target
+
+[Service]
+Type=simple
+User=codela
+WorkingDirectory=/opt/codela
+Environment=NODE_ENV=production PORT=%i TRUST_PROXY=loopback RATE_LIMIT_STORE=database MIGRATE_ON_START=0
+EnvironmentFile=/opt/codela/.env
+# the instance on 4001 is the one that migrates
+ExecStart=/bin/sh -c 'if [ "%i" = "4001" ]; then export MIGRATE_ON_START=1; fi; exec /usr/bin/npm run start:api'
+Restart=on-failure
+RestartSec=3
+RestartForceExitStatus=75
+# hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/codela/data
+
+[Install]
+WantedBy=multi-user.target

@@ -2,13 +2,14 @@ import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import * as schema from './schema';
-import { backupBeforeMigrate, MIGRATIONS_FOLDER } from './migration-backup';
+import { backupBeforeMigrate, migrationStatus, MigrationsPendingError, MIGRATIONS_FOLDER } from './migration-backup';
 
 export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
 
 const MIGRATIONS = MIGRATIONS_FOLDER;
 
-export interface CreateDbOptions { /** where the pre-migration copy goes (default BACKUP_DIR or data/backups) */ backupDir?: string; backupKeep?: number }
+export interface CreateDbOptions { /** where the pre-migration copy goes (default BACKUP_DIR or data/backups) */ backupDir?: string; backupKeep?: number;
+  /** false: never migrate, refuse to start while a migration is pending (the second and later API instances; MIGRATE_ON_START=0). Default true. */ migrate?: boolean }
 
 /** Open a SQLite database (WAL, FK on, busy timeout) and apply migrations. A database that gets a NEW migration is copied first (plan M-3);
  *  if that copy fails this throws PreMigrationBackupError and no migration is applied. */
@@ -29,6 +30,11 @@ export function createDb(file: string, opts: CreateDbOptions = {}): Db {
   }
   cachePrepared(sqlite);
   const db = drizzle(sqlite, { schema });
+  if (opts.migrate === false) { // only one instance applies migrations; the others wait until it has, so two never migrate at once
+    const { pending } = migrationStatus(sqlite);
+    if (pending.length) { sqlite.close(); throw new MigrationsPendingError(`${pending.length} migration(s) (${pending.join(', ')}) are not applied yet and this instance does not migrate (MIGRATE_ON_START=0). Start the instance that migrates first; this one will start once they are applied.`); }
+    return db;
+  }
   let pre: ReturnType<typeof backupBeforeMigrate>;
   try { pre = backupBeforeMigrate(sqlite, file, { dir: opts.backupDir, keep: opts.backupKeep }); } catch (e) { sqlite.close(); throw e; }
   if (pre) console.log(JSON.stringify({ time: new Date().toISOString(), level: 'info', msg: 'pre-migration backup written', file: pre.file, pending: pre.pending, ms: pre.ms }));

@@ -1,4 +1,5 @@
 'use client';
+import { amountStep, minorToNumber, parseAmount } from '@codela/shared/src/money';
 import { useMemo, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
@@ -9,7 +10,6 @@ interface QLine { description: string; qty: string; unitPrice: string }
 const STATUSES = ['draft', 'sent', 'accepted', 'rejected', 'expired'] as const;
 const NEXT: Record<string, string[]> = { draft: ['sent', 'rejected'], sent: ['accepted', 'rejected', 'expired'] };
 const blank = () => ({ id: '', customerId: '', dealId: '', title: '', validUntil: '', notes: '', discount: '0', taxPct: '0', lines: [{ description: '', qty: '1', unitPrice: '' }] as QLine[] });
-const minor = (v: string) => Math.round(Number(v || 0) * 100);
 
 /** Business: quotations — create / edit drafts, track the status flow (draft → sent → accepted / rejected / expired), see the pipeline value and conversion, print. The server enforces every rule (locked once sent, transitions, totals). */
 export default function Quotations() {
@@ -22,7 +22,7 @@ export default function Quotations() {
   const cname = useMemo(() => new Map((customers.data ?? []).map((c) => [c.id, String(c.data.name)])), [customers.data]);
   if (!app.can('quotations.read')) return <div className="alert warn" role="alert">{t('لا تملك صلاحية عروض الأسعار.', 'You cannot view quotations.')}</div>;
   if (qs.error) return <ErrorBox error={qs.error} retry={qs.reload} />; if (!qs.data) return <Loading />;
-  const m = app.money; const all = qs.data; const num = (r: Rec, k: string) => Number(r.data[k] ?? 0);
+  const m = app.money; const minor = (v: string) => parseAmount(v || 0, app.currency); const all = qs.data; const num = (r: Rec, k: string) => Number(r.data[k] ?? 0);
   const count = (s: string) => all.filter((r) => r.data.status === s).length; const sum = (s: string[]) => all.filter((r) => s.includes(String(r.data.status))).reduce((a, r) => a + num(r, 'total'), 0);
   const decided = count('accepted') + count('rejected') + count('expired'); const rate = decided ? Math.round((count('accepted') / decided) * 100) : null;
   const shown = all.filter((r) => (!status || r.data.status === status) && (!q.trim() || `${r.code} ${r.data.title} ${cname.get(String(r.data.customerId)) ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())));
@@ -37,7 +37,7 @@ export default function Quotations() {
   }
   async function move(r: Rec, to: string) { setBusy(true); setMsg(null); try { await api(`/tenant/p/quotation/${r.id}`, { method: 'PATCH', body: { status: to } }); setMsg({ ok: true, text: t('تم تحديث الحالة.', 'Status updated.') }); qs.reload(); } catch (e) { fail(e); } finally { setBusy(false); } }
   const edit = (r: Rec) => setF({ id: r.id, customerId: String(r.data.customerId), dealId: String(r.data.dealId ?? ''), title: String(r.data.title), validUntil: String(r.data.validUntil ?? '').slice(0, 10), notes: String(r.data.notes ?? ''), discount: String(num(r, 'discount') / 100), taxPct: String(num(r, 'taxBp') / 100),
-    lines: (r.data.lines as { description: string; qty: number; unitPrice: number }[]).map((l) => ({ description: l.description, qty: String(l.qty), unitPrice: String(l.unitPrice / 100) })) });
+    lines: (r.data.lines as { description: string; qty: number; unitPrice: number }[]).map((l) => ({ description: l.description, qty: String(l.qty), unitPrice: String(minorToNumber(l.unitPrice, app.currency)) })) });
   const setLine = (i: number, k: keyof QLine, v: string) => setF((x) => x && ({ ...x, lines: x.lines.map((l, n) => (n === i ? { ...l, [k]: v } : l)) }));
   const label = (s: string) => ({ draft: t('مسودة', 'Draft'), sent: t('مُرسل', 'Sent'), accepted: t('مقبول', 'Accepted'), rejected: t('مرفوض', 'Rejected'), expired: t('منتهي', 'Expired') } as Record<string, string>)[s] ?? s;
   const act = (s: string) => ({ sent: t('إرسال', 'Send'), accepted: t('قبول', 'Accept'), rejected: t('رفض', 'Reject'), expired: t('تعليم كمنتهي', 'Mark expired') } as Record<string, string>)[s] ?? s;
@@ -60,14 +60,14 @@ export default function Quotations() {
           {app.entity('deal') && <label className="field">{t('الصفقة (اختياري)', 'Deal (optional)')}<select value={f.dealId} onChange={(e) => setF({ ...f, dealId: e.target.value })}><option value="">—</option>{(deals.data ?? []).filter((d) => d.data.customerId === f.customerId).map((d) => <option key={d.id} value={d.id}>{String(d.data.title ?? d.code)}</option>)}</select></label>}
           <label className="field">{t('عنوان العرض', 'Title')}<input maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
           <label className="field">{t('صالح حتى', 'Valid until')}<input type="date" value={f.validUntil} onChange={(e) => setF({ ...f, validUntil: e.target.value })} /></label>
-          <label className="field">{t('الخصم', 'Discount')}<input type="number" min={0} step="0.01" value={f.discount} onChange={(e) => setF({ ...f, discount: e.target.value })} /></label>
+          <label className="field">{t('الخصم', 'Discount')}<input type="number" min={0} step={amountStep(app.currency)} value={f.discount} onChange={(e) => setF({ ...f, discount: e.target.value })} /></label>
           <label className="field">{t('ضريبة %', 'Tax %')}<input type="number" min={0} max={100} step="0.01" value={f.taxPct} onChange={(e) => setF({ ...f, taxPct: e.target.value })} /></label>
         </div>
         <div className="table-wrap"><table><caption className="sr-only">{t('بنود العرض', 'Quotation lines')}</caption><thead><tr><th scope="col">{t('البند', 'Description')}</th><th scope="col">{t('الكمية', 'Qty')}</th><th scope="col">{t('سعر الوحدة', 'Unit price')}</th><th scope="col">{t('الإجمالي', 'Total')}</th><th scope="col"><span className="sr-only">{t('حذف', 'Remove')}</span></th></tr></thead>
           <tbody>{f.lines.map((l, i) => <tr key={i}>
             <td><input aria-label={`${t('البند', 'Description')} ${i + 1}`} maxLength={300} value={l.description} onChange={(e) => setLine(i, 'description', e.target.value)} /></td>
             <td><input aria-label={`${t('الكمية', 'Qty')} ${i + 1}`} type="number" min={1} step={1} value={l.qty} onChange={(e) => setLine(i, 'qty', e.target.value)} style={{ width: 80 }} /></td>
-            <td><input aria-label={`${t('سعر الوحدة', 'Unit price')} ${i + 1}`} type="number" min={0} step="0.01" value={l.unitPrice} onChange={(e) => setLine(i, 'unitPrice', e.target.value)} style={{ width: 120 }} /></td>
+            <td><input aria-label={`${t('سعر الوحدة', 'Unit price')} ${i + 1}`} type="number" min={0} step={amountStep(app.currency)} value={l.unitPrice} onChange={(e) => setLine(i, 'unitPrice', e.target.value)} style={{ width: 120 }} /></td>
             <td>{m(Number(l.qty || 0) * minor(l.unitPrice))}</td>
             <td><button className="btn sm danger" disabled={f.lines.length === 1} onClick={() => setF({ ...f, lines: f.lines.filter((_, n) => n !== i) })} aria-label={`${t('حذف البند', 'Remove line')} ${i + 1}`}>×</button></td></tr>)}</tbody></table></div>
         <div><button className="btn sm" onClick={() => setF({ ...f, lines: [...f.lines, { description: '', qty: '1', unitPrice: '' }] })} disabled={f.lines.length >= 200}>+ {t('بند', 'Add line')}</button></div>

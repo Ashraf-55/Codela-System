@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared/src/locales';
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { ApiError, api } from '@/lib/api';
@@ -29,7 +30,7 @@ export default function DevelopersPage() {
   if (!cat.data || !keys.data || !eps.data) return <Loading />;
   const c = cat.data.data; const fail = (e: unknown) => setMsg({ ok: false, text: (e as ApiError).message });
   const host = (u: string) => { try { return new URL(u).host; } catch { return u; } };
-  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(intlTag(locale, 'date'), { dateStyle: 'medium', timeStyle: 'short' }) : '—');
   const reloadAll = () => { keys.reload(); eps.reload(); log.reload(); };
 
   async function act(fn: () => Promise<unknown>, ok: string) { setMsg(null); try { await fn(); setMsg({ ok: true, text: ok }); reloadAll(); } catch (e) { fail(e); } }

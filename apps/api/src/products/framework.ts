@@ -76,6 +76,8 @@ export async function productSetting(ctx: Pick<HookCtx, 'db' | 'tenantId'>, defs
 }
 
 /** Whether the tenant works in Arabic (texts the system writes itself: reasons, invoice lines, incident notes). */
+/** The business's own currency (settings): every amount a message or printout shows is in it, with its own decimal places. */
+export const tenantCurrency = async (ctx: Pick<HookCtx, 'db' | 'tenantId'>) => (await getOne(ctx.db.select({ c: tenantsTable.currency }).from(tenantsTable).where(eqOp(tenantsTable.id, ctx.tenantId))))?.c ?? 'EGP';
 export const tenantArabic = async (ctx: Pick<HookCtx, 'db' | 'tenantId'>) => (await getOne(ctx.db.select({ l: tenantsTable.locale }).from(tenantsTable).where(eqOp(tenantsTable.id, ctx.tenantId))))?.l !== 'en';
 
 const ARABIC = '٠١٢٣٤٥٦٧٨٩', PERSIAN = '۰۱۲۳۴۵۶۷۸۹';

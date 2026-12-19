@@ -1,4 +1,5 @@
 'use client';
+import { amountStep, parseAmount } from '@codela/shared/src/money';
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
@@ -38,7 +39,7 @@ export default function Work() {
       <div className="row" style={{ gap: 4 }}>{COLS.filter((c) => c !== r.data.status).map((c) => <button key={c} className="btn small" onClick={() => move(r, c)}>{enumLabel(c, locale)}</button>)}</div>
     </div>);
   const spent = Number(proj?.data.spent ?? 0), budget = Number(proj?.data.budget ?? 0), invoiced = Number(proj?.data.invoiced ?? 0), collected = Number(proj?.data.collected ?? 0);
-  async function quickInvoice() { const amount = Math.round(Number(invAmt) * 100); if (!proj || !invDesc.trim() || !(amount > 0)) return; setMsg(null); try { const r = await api<Rec>('/tenant/p/invoice', { method: 'POST', body: { customerId: proj.data.customerId, projectId: proj.id, lines: [{ description: invDesc.trim(), unitPrice: amount, qty: 1 }] } }); await api(`/tenant/p/invoice/${r.data.id}`, { method: 'PATCH', body: { status: 'issued' } }); setInvDesc(''); setInvAmt(''); det.reload(); projects.reload(); } catch (e) { fail(e); } }
+  async function quickInvoice() { const amount = parseAmount(invAmt, app.currency); if (!proj || !invDesc.trim() || !(amount > 0)) return; setMsg(null); try { const r = await api<Rec>('/tenant/p/invoice', { method: 'POST', body: { customerId: proj.data.customerId, projectId: proj.id, lines: [{ description: invDesc.trim(), unitPrice: amount, qty: 1 }] } }); await api(`/tenant/p/invoice/${r.data.id}`, { method: 'PATCH', body: { status: 'issued' } }); setInvDesc(''); setInvAmt(''); det.reload(); projects.reload(); } catch (e) { fail(e); } }
   const printUrl = (kind: 'invoice' | 'receipt', id: string) => `/api/v1/tenant/business/${kind}/${id}?lang=${locale}`;
   return (
     <>
@@ -59,7 +60,7 @@ export default function Work() {
             <span>{t('الربح (المفوتر − المصروف)', 'Profit (invoiced − spent)')}: <b className="mono" style={{ color: invoiced - spent < 0 ? 'var(--danger, #c0392b)' : undefined }}>{app.money(invoiced - spent)}</b></span></div>
           {d && d.invoices.data.length > 0 && <div className="small" style={{ display: 'grid', gap: 2 }}>{d.invoices.data.map((i) => <div key={i.id} className="row" style={{ gap: 10, flexWrap: 'wrap' }}><a href={printUrl('invoice', i.id)} target="_blank" rel="noreferrer">{i.code}</a><span>{enumLabel(String(i.data.status), locale)}</span><span className="mono">{app.money(Number(i.data.total))}</span><span className="muted">{t('مدفوع', 'paid')} {app.money(Number(i.data.paidAmount ?? 0))}</span>
             {d.payments.data.filter((x) => x.data.invoiceId === i.id).map((x) => <a key={x.id} href={printUrl('receipt', x.id)} target="_blank" rel="noreferrer">🧾 {x.code}</a>)}</div>)}</div>}
-          {proj.data.customerId ? <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><input value={invDesc} onChange={(e) => setInvDesc(e.target.value)} placeholder={t('فاتورة سريعة: الوصف (مثلاً دفعة مقدمة)', 'Quick invoice: description')} style={{ flex: '1 1 220px' }} /><input type="number" min="0" step="0.01" value={invAmt} onChange={(e) => setInvAmt(e.target.value)} placeholder={t('المبلغ', 'Amount')} style={{ width: 120 }} /><button className="btn" onClick={quickInvoice} disabled={!invDesc.trim() || !(Number(invAmt) > 0)}>{t('إصدار فاتورة', 'Issue invoice')}</button></div> : <span className="muted small">{t('حدد عميلًا للمشروع لإصدار فواتير له', 'Set a customer on the project to bill it')}</span>}
+          {proj.data.customerId ? <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><input value={invDesc} onChange={(e) => setInvDesc(e.target.value)} placeholder={t('فاتورة سريعة: الوصف (مثلاً دفعة مقدمة)', 'Quick invoice: description')} style={{ flex: '1 1 220px' }} /><input type="number" min="0" step={amountStep(app.currency)} value={invAmt} onChange={(e) => setInvAmt(e.target.value)} placeholder={t('المبلغ', 'Amount')} style={{ width: 120 }} /><button className="btn" onClick={quickInvoice} disabled={!invDesc.trim() || !(Number(invAmt) > 0)}>{t('إصدار فاتورة', 'Issue invoice')}</button></div> : <span className="muted small">{t('حدد عميلًا للمشروع لإصدار فواتير له', 'Set a customer on the project to bill it')}</span>}
           {d && <div className="row muted small" style={{ gap: 16, flexWrap: 'wrap' }}>
             <span>{t('المراحل', 'Stages')}: {d.stages.data.map((s) => `${String(s.data.name)} (${enumLabel(String(s.data.status), locale)})`).join('، ') || '—'}</span>
             <span>{t('الفريق', 'Team')}: {d.team.data.map((m) => app.refTitle('employee', m.data.employeeId)).join('، ') || '—'}</span>

@@ -1,4 +1,5 @@
 'use client';
+import { minorToNumber, parseAmount } from '@codela/shared/src/money';
 import Link from 'next/link';
 import { useState } from 'react';
 import { api, type ApiError } from '@/lib/api';
@@ -56,7 +57,7 @@ function Targets({ data, month, reload }: { data: Targets; month: string; reload
   const [edit, setEdit] = useState<string | null>(null); const [val, setVal] = useState(''); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const canSet = app.can('brokers.update') || app.can('brokers.create');
   const save = async (r: TRow) => {
-    const target = Math.round(Number(val) * 100); if (!Number.isFinite(target) || target < 0) return;
+    const target = parseAmount(val, app.currency); if (!Number.isFinite(target) || target < 0) return;
     setBusy(true); setMsg(null);
     try {
       if (r.targetId) await api(`/tenant/p/salesTarget/${r.targetId}`, { method: 'PATCH', body: { target } });
@@ -74,7 +75,7 @@ function Targets({ data, month, reload }: { data: Targets; month: string; reload
         <tbody>{data.rows.map((r) => <tr key={r.brokerId}>
           <th scope="row" style={{ fontWeight: 600 }}>{r.name}</th>
           <td>{edit === r.brokerId ? <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); void save(r); }}><input type="number" min={1} step="any" value={val} onChange={(e) => setVal(e.target.value)} style={{ width: 130 }} aria-label={t('المستهدف', 'Target')} autoFocus /><button className="btn sm" disabled={busy || val === ''}>{t('حفظ', 'Save')}</button><button type="button" className="btn sm ghost" onClick={() => setEdit(null)}>{t('إلغاء', 'Cancel')}</button></form>
-            : <span className="row" style={{ gap: 6 }}><span className="mono">{r.target ? app.money(r.target) : '—'}</span>{canSet && <button className="btn sm ghost" onClick={() => { setEdit(r.brokerId); setVal(r.target ? String(r.target / 100) : ''); }} aria-label={t(`تعديل مستهدف ${r.name}`, `Edit ${r.name}'s target`)}>✏️</button>}</span>}</td>
+            : <span className="row" style={{ gap: 6 }}><span className="mono">{r.target ? app.money(r.target) : '—'}</span>{canSet && <button className="btn sm ghost" onClick={() => { setEdit(r.brokerId); setVal(r.target ? String(minorToNumber(r.target, app.currency)) : ''); }} aria-label={t(`تعديل مستهدف ${r.name}`, `Edit ${r.name}'s target`)}>✏️</button>}</span>}</td>
           <td className="mono">{app.money(r.achieved)}</td><td>{r.deals}{r.dealsTarget ? ` / ${r.dealsTarget}` : ''}</td>
           <td>{r.pct === null ? <span className="muted small">{t('بلا مستهدف', 'No target')}</span> : <div className="stack" style={{ gap: 4 }}><b className="small">{r.pct}%</b><div className={`bar ${r.pct >= 100 ? '' : r.pct < 50 ? 'hot' : ''}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, r.pct)} aria-label={r.name}><i style={{ width: `${Math.min(100, r.pct)}%` }} /></div></div>}</td>
         </tr>)}</tbody></table></div>}

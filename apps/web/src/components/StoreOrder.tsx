@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared/src/locales';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { enumLabel, fmtMoney, type Locale } from '@/lib/i18n';
@@ -33,7 +34,7 @@ export function StoreOrder({ locale, currency, site, home }: { locale: Locale; c
   const manual = !!o?.paymentMethod && o.paymentMethod.type !== 'cod';
   const ended = o && ['cancelled', 'returned'].includes(o.status);
   const waitsForPay = o && !ended && o.paymentStatus === 'unpaid' && (o.status === 'awaiting_payment' || (manual && o.status === 'pending'));
-  const fmtDate = (iso: string) => new Date(iso).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  const fmtDate = (iso: string) => new Date(iso).toLocaleString(intlTag(locale, 'date'), { dateStyle: 'medium', timeStyle: 'short' });
 
   return (
     <div className="stack" style={{ maxWidth: 760, marginInline: 'auto', width: '100%' }}>

@@ -1,3 +1,4 @@
+import { asLocale, localeDir } from '@codela/shared/src/locales';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
@@ -15,14 +16,14 @@ const SAFE = /^#[0-9a-fA-F]{6}$/; const onColor = (bg: string) => (contrastRatio
 export default async function TableMenu(props: { params: Promise<{ slug: string }>; searchParams: Promise<{ t?: string }> }) {
   const { slug } = await props.params; const { t: token } = await props.searchParams; const h = await siteHost(slug);
   const s = (await serverApi<Site>('/public/site', h)).data; if (!s || s.productSlug !== 'restaurant') notFound();
-  const locale: Locale = s.locale === 'en' ? 'en' : 'ar'; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
+  const locale: Locale = asLocale(s.locale); const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const table = token ? (await serverApi<{ number: string; zone: string | null }>(`/public/actions/table?t=${encodeURIComponent(token)}`, h)).data : null;
   const all = async (entity: string) => { const out: any[] = []; for (let p = 1; p <= 10; p++) { const r = await serverApi<any[]>(`/public/catalog/${entity}?pageSize=50&page=${p}`, h); out.push(...(r.data ?? [])); if (out.length >= ((r as any).meta?.total ?? 0) || !(r.data ?? []).length) break; } return out; };
   const [cats, items, groups] = await Promise.all([all('menuCategory'), all('menuItem'), all('modifierGroup')]);
   const primary = SAFE.test(s.brand.primaryColor ?? '') ? s.brand.primaryColor : '#0f766e'; const accent = SAFE.test(s.brand.secondaryColor ?? '') ? s.brand.secondaryColor : '#b45309';
   const home = slug === '_host' ? '/' : `/sites/${slug}`;
   return (
-    <div className="tsite" data-product="restaurant" dir={locale === 'ar' ? 'rtl' : 'ltr'} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
+    <div className="tsite" data-product="restaurant" dir={localeDir(locale)} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
       <FontLinks slug={'restaurant'} />
       <header className="top"><div className="container row between"><a className="row" href={home} style={{ textDecoration: 'none', color: 'inherit' }}>{s.brand.logoUrl ? <img className="logo-img" src={s.brand.logoUrl} alt={s.brand.name} /> : <span className="brand-mark" aria-hidden="true">{String(s.brand.name ?? '').slice(0, 1)}</span>}<b>{s.brand.name}</b></a>
         {table && <span className="badge" data-testid="table-badge">🍽️ {t('طاولة', 'Table')} {table.number}</span>}</div></header>

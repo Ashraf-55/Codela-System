@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { toMinor } from '@codela/shared';
+import { minorToNumber, toMinor } from '@codela/shared/src/money';
+import { intlTag } from '@codela/shared/src/locales';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney } from '@/lib/i18n';
 import { Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
@@ -73,7 +74,7 @@ export default function Counter() {
       </div>
       {!!queue.length && <div className="card stack" data-testid="offline-queue" style={{ borderInlineStart: '4px solid var(--warn, #d97706)' }}>
         <div className="row between" style={{ flexWrap: 'wrap' }}><b>{t(`فواتير بانتظار المزامنة: ${queue.length}`, `Sales waiting to sync: ${queue.length}`)}</b><button className="btn sm primary" disabled={syncing} onClick={() => void sync()}>{syncing ? '…' : t('⟳ مزامنة الآن', '⟳ Sync now')}</button></div>
-        {queue.map((q) => <div key={q.key} className="row between small" style={{ flexWrap: 'wrap' }}><span>{new Date(q.at).toLocaleTimeString(locale === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' })} · <b className="mono">{money(q.total)}</b>{q.error && <span className="badge danger" style={{ marginInlineStart: 6 }}>{q.error}</span>}</span>
+        {queue.map((q) => <div key={q.key} className="row between small" style={{ flexWrap: 'wrap' }}><span>{new Date(q.at).toLocaleTimeString(intlTag(locale, 'date'), { hour: '2-digit', minute: '2-digit' })} · <b className="mono">{money(q.total)}</b>{q.error && <span className="badge danger" style={{ marginInlineStart: 6 }}>{q.error}</span>}</span>
           {q.error && <button className="btn sm" onClick={() => { if (confirm(t('حذف هذه الفاتورة من قائمة الانتظار؟ لن تُسجَّل.', 'Remove this sale from the queue? It will not be recorded.'))) { dropQueued(slug, q.key); setQueue(queued(slug)); } }}>{t('حذف', 'Remove')}</button>}</div>)}
       </div>}
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
@@ -86,7 +87,7 @@ export default function Counter() {
         <label className="field">{t('خصم', 'Discount')}<input className="ltr" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0" /></label>
         <div className="row between"><b>{t('الإجمالي', 'Total')}</b><b className="mono">{money(total)}</b></div>
         <div className="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}><label className="field">{t('طريقة الدفع', 'Payment method')}<select value={method} onChange={(e) => setMethod(e.target.value as Method)}><option value="cash">{t('نقدي', 'Cash')}</option><option value="card">{t('بطاقة', 'Card')}</option><option value="transfer">{t('تحويل / إنستا باي', 'Transfer')}</option><option value="wallet">{t('محفظة', 'Wallet')}</option></select></label>
-          <label className="field">{t('المدفوع الآن', 'Paid now')}<input className="ltr" inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder={String(total / 100)} /></label></div>
+          <label className="field">{t('المدفوع الآن', 'Paid now')}<input className="ltr" inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder={String(minorToNumber(total, currency))} /></label></div>
         {payNow < total && <div className="stack"><p className="small" style={{ margin: 0 }}>{t('المتبقي', 'Left to pay')}: <b>{money(total - payNow)}</b> — {t('اختر عميلًا للبيع بالآجل.', 'pick a customer to sell on credit.')}</p>
           <label className="field">{t('ابحث عن العميل', 'Find the customer')}<input value={q} onChange={(e) => setQ(e.target.value)} /></label>{(custs.data ?? []).map((c) => <button key={c.id} className={`btn sm${cust === c.id ? ' primary' : ''}`} onClick={() => setCust(c.id)}>{String(c.data.name)} · {String(c.data.phone ?? '')}</button>)}</div>}
         {!online && payNow < total && <p className="small muted" style={{ margin: 0 }}>{t('البيع الآجل يحتاج اتصالًا بالإنترنت لاختيار العميل.', 'A credit sale needs a connection to pick the customer.')}</p>}

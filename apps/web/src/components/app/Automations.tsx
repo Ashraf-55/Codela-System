@@ -1,4 +1,5 @@
 'use client';
+import { amountStep, minorToNumber, parseAmount } from '@codela/shared/src/money';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { dateFmt, enumLabel, fieldLabel } from '@/lib/i18n';
@@ -93,7 +94,7 @@ function ValueInput({ field, value, onChange, label }: { field?: FieldMeta; valu
   if (field.type === 'bool') return <select style={IN} aria-label={label} value={value === true ? '1' : value === false ? '0' : ''} onChange={(e) => onChange(e.target.value === '' ? null : e.target.value === '1')}><option value="">—</option><option value="1">{t('نعم', 'Yes')}</option><option value="0">{t('لا', 'No')}</option></select>;
   if (field.type === 'ref' && field.entity) return <select style={IN} aria-label={label} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)}><option value="">—</option>{app.refOptions(field.entity).map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>;
   if (field.type === 'int') return <input style={IN} aria-label={label} className="ltr" type="number" step={1} value={value === undefined || value === null ? '' : String(value)} onChange={(e) => onChange(e.target.value === '' ? null : Math.round(Number(e.target.value)))} />;
-  if (field.type === 'money') return <input style={IN} aria-label={label} className="ltr" type="number" step="0.01" value={value === undefined || value === null ? '' : String(Number(value) / 100)} onChange={(e) => onChange(e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} />;
+  if (field.type === 'money') return <input style={IN} aria-label={label} className="ltr" type="number" step={amountStep(app.currency)} value={value === undefined || value === null ? '' : String(minorToNumber(Number(value), app.currency))} onChange={(e) => onChange(e.target.value === '' ? null : parseAmount(e.target.value, app.currency))} />;
   const kind = field.type === 'date' ? 'date' : field.type === 'time' ? 'time' : field.type === 'email' ? 'email' : field.type === 'phone' ? 'tel' : 'text';
   return <input style={IN} aria-label={label} type={kind} className={['email', 'tel', 'date', 'time'].includes(kind) ? 'ltr' : undefined} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />;
 }

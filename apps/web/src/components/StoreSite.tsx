@@ -1,4 +1,5 @@
 'use client';
+import { parseAmount } from '@codela/shared/src/money';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
@@ -56,7 +57,7 @@ export function Storefront({ cats, initial, ships, pays, policies = [], locale, 
     firstRun.current = false; let current = true;
     const qs = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
     if (q.trim()) qs.set('q', q.trim()); if (cat) qs.set('categoryId', cat); if (offers) qs.set('onSale', 'true');
-    const cap = maxPrice ? Math.round(Number(maxPrice) * 100) : NaN; if (Number.isFinite(cap) && cap >= 0) qs.set('basePrice_to', String(cap));
+    const cap = maxPrice ? parseAmount(maxPrice, currency) : NaN; if (Number.isFinite(cap) && cap >= 0) qs.set('basePrice_to', String(cap));
     if (sort !== 'new') { qs.set('sort', 'basePrice'); qs.set('dir', sort === 'low' ? 'asc' : 'desc'); }
     setListing(true); setListErr('');
     const timer = setTimeout(() => {
@@ -64,7 +65,7 @@ export function Storefront({ cats, initial, ships, pays, policies = [], locale, 
         .catch((x) => { if (current) setListErr((x as ApiError).message); }).finally(() => { if (current) setListing(false); });
     }, q ? 300 : 0);
     return () => { current = false; clearTimeout(timer); };
-  }, [page, cat, q, maxPrice, sort, offers, site]);
+  }, [page, cat, q, maxPrice, sort, offers, site, currency]);
 
   // the cart survives page reloads (per store, in this browser only); lines of variants that no longer exist are dropped
   useEffect(() => {

@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ApiError, api } from '@/lib/api';
@@ -24,7 +25,7 @@ export default function Timetable() {
     try { await api(`/tenant/p/classSession/${id}`, { method: 'PATCH', body: { date } }); res.reload(); } catch (e) { setMsg(`${t('تعذر نقل الحصة', 'Could not move the class')}: ${e instanceof ApiError ? e.message : (e as Error).message}`); }
   }
   const sel = (key: 'instructorId' | 'roomId' | 'groupId', entity: string, label: string, all: string) => <select value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} aria-label={label} style={{ width: 'auto' }}><option value="">{all}</option>{app.refOptions(entity).map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>;
-  const dayName = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-US', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const dayName = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(intlTag(locale), { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
   return (
     <div className="stack">
       <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('جدول الحصص', 'Timetable')}</h1>

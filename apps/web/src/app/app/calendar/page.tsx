@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -66,7 +67,7 @@ export default function CalendarPage() {
   const rows = res.data.filter((r) => (!staff || r.data[cfg.staff] === staff) && (!room || r.data.roomId === room) && !(hideDone && ['cancelled', 'no_show', 'completed'].includes(r.data.status)));
   const byDate = (d: string) => rows.filter((r) => r.data.date === d).sort((a, b) => String(a.data.startTime).localeCompare(String(b.data.startTime)));
   const step = (n: number) => setCursor(view === 'month' ? new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + n, 1)) : addDays(cursor, n * (view === 'week' ? 7 : 1)));
-  const title = cursor.toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric', ...(view === 'day' ? { day: 'numeric', weekday: 'long' } : {}) });
+  const title = cursor.toLocaleDateString(intlTag(locale, 'date'), { timeZone: 'UTC', month: 'long', year: 'numeric', ...(view === 'day' ? { day: 'numeric', weekday: 'long' } : {}) });
   const canMove = (r: Rec) => app.entity('appointment')?.canUpdate && ['pending', 'confirmed', 'scheduled'].includes(String(r.data.status));
   /** Dragging a booking to another day asks the server to move it; the server re-checks staff, room, schedule and time off, and refuses if the slot is not free. */
   async function drop(id: string, to: Record<string, string>) {
@@ -104,7 +105,7 @@ export default function CalendarPage() {
               {mine.map(chip)}{!mine.length && <p className="muted small" style={{ margin: 0 }}>{t('لا حجوزات.', 'No bookings.')}</p>}</div>; })}
         </div>; })() :
       <div className="grid" style={{ gridTemplateColumns: view === 'day' ? '1fr' : 'repeat(7, minmax(0, 1fr))', gap: 6, overflowX: 'auto' }}>
-        {view !== 'day' && days.slice(0, 7).map((d) => <b key={'h' + d.getTime()} className="small muted" style={{ textAlign: 'center' }}>{d.toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'UTC', weekday: 'short' })}</b>)}
+        {view !== 'day' && days.slice(0, 7).map((d) => <b key={'h' + d.getTime()} className="small muted" style={{ textAlign: 'center' }}>{d.toLocaleDateString(intlTag(locale, 'date'), { timeZone: 'UTC', weekday: 'short' })}</b>)}
         {days.map((d) => { const k = iso(d), list = byDate(k), out = view === 'month' && d.getUTCMonth() !== cursor.getUTCMonth(), isToday = k === iso(new Date());
           return (<div key={k} className="card stack" onDragOver={(e) => { e.preventDefault(); setOver(k); }} onDragLeave={() => setOver((o) => (o === k ? '' : o))} onDrop={(e) => { e.preventDefault(); void drop(e.dataTransfer.getData('text/plain'), { date: k }); }} style={{ padding: 8, gap: 4, background: over === k ? 'var(--color-surface-2, rgba(100,116,139,.18))' : undefined, minHeight: view === 'month' ? 96 : 160, opacity: out ? 0.45 : 1, outline: isToday ? '2px solid var(--color-primary)' : undefined }}>
             <button className="btn sm" style={{ alignSelf: 'start' }} onClick={() => { setCursor(d); setView('day'); }}>{d.getUTCDate()}</button>

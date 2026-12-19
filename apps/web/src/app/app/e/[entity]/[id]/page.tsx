@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -70,7 +71,7 @@ export default function RecordPage() {
         <div className="card"><dl className="dl">
           {rec.code && <><dt>{t('code')}</dt><dd className="mono">{rec.code}</dd></>}
           {Object.entries(def.fields).filter(([k, f]) => !f.hidden || (!!rec.data[k] && !rec.data[`${k}Id`])).filter(([k, f]) => !(f.type === 'string' && typeof rec.data[k] === 'string' && refShown.has(rec.data[k] as string))).filter(([k]) => !(inRoute && ROUTE_SHOWS.includes(k)) && !(entity === 'merchantSettlement' && SETTLEMENT_SHOWS.includes(k)) && !(k === stateKey && def.canUpdate && !def.noUpdate) && !(payPanel && ['total', 'paidAmount'].includes(k)) && !(visitBill && (['items', 'grossPrice', 'discount', 'memberDiscount', 'price', 'paidAmount', 'refundedAmount', 'cancelFee', 'depositDue'].includes(k) || rec.data[k] === undefined || rec.data[k] === null || rec.data[k] === '' || rec.data[k] === false)) && !(entity === 'order' && app.me.tenant.productSlug === 'ecommerce' && (STORE_ORDER_HIDES.includes(k) || (k === 'reservedUntil' && !rec.data[k])))).filter(([k, f]) => !(priced && f.type === 'lines' && k !== priced)).map(([k, f]) => /* an older field still shows while its replacement is empty */ <div key={k} style={{ display: 'contents' }}><dt>{fieldLabel(k, locale, f)}</dt><dd>{entity === 'shipment' && k === 'route' ? <RouteStrip rows={(rec.data.route as RouteRow[] | undefined) ?? []} currentHubId={rec.data.currentHubId as string | undefined} destBranchId={rec.data.destBranchId as string | undefined} moving={rec.data.status === 'in_transit'} /> : <Cell field={f} value={rec.data[k]} name={k} />}</dd></div>)}
-          <dt>{t('createdAt')}</dt><dd className="mono">{new Date(rec.createdAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</dd></dl>
+          <dt>{t('createdAt')}</dt><dd className="mono">{new Date(rec.createdAt).toLocaleString(intlTag(locale, 'date'))}</dd></dl>
           {readOnlyKeys.length > 0 && <p className="muted small">{locale === 'ar' ? 'الحقول المحسوبة تُدار بواسطة النظام.' : 'Computed fields are managed by the system.'}</p>}</div>)}
       {entity === 'patient' && app.me.tenant.productSlug === 'medical' && !editing && <div className="card flat row between"><span>{locale === 'ar' ? 'الزيارات والملاحظات والروشتات والفواتير والمستندات والأسنان في ملف واحد.' : 'Visits, notes, prescriptions, invoices, documents and dental in one file.'}</span><Link className="btn primary" href={`/app/patient/${id}`}>📋 {locale === 'ar' ? 'ملف المريض' : 'Patient file'}</Link></div>}
       {payPanel && !editing && <InvoicePay invoice={rec} onChanged={res.reload} />}

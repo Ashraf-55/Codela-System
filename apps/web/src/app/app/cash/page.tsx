@@ -1,4 +1,5 @@
 'use client';
+import { amountStep, minorToNumber, parseAmount } from '@codela/shared/src/money';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
@@ -19,7 +20,7 @@ export default function Cash() {
   if (rows.error) return <ErrorBox error={rows.error} retry={rows.reload} />; if (!rows.data) return <Loading />;
   // the driver hands over all the cash he holds at once: the counted amount is checked against the system; a difference opens a finance incident
   const handover = async (driverId: string, who: string, expected: number) => {
-    const f = forms[driverId] ?? {}; const counted = Math.round(Number(f.counted ?? expected / 100) * 100);
+    const f = forms[driverId] ?? {}; const counted = f.counted === undefined ? expected : parseAmount(f.counted, app.currency);
     if (!Number.isFinite(counted) || counted < 0) return setMsg({ ok: false, text: t('اكتب المبلغ المستلم.', 'Enter the amount received.') });
     if (counted !== expected && !window.confirm(t(`المبلغ المستلم ${app.money(counted)} لا يساوي المتوقع ${app.money(expected)}. سيتم تسجيل الفرق وفتح حادثة لقسم الحسابات. متابعة؟`, `Received ${app.money(counted)} but ${app.money(expected)} was expected. The difference will be recorded and a finance incident opened. Continue?`))) return;
     setBusy(who); setMsg(null);
@@ -38,7 +39,7 @@ export default function Cash() {
       {!groups.length ? <div className="card" style={{ textAlign: 'center' }}><p className="muted">{status === 'collected' ? t('لا توجد نقدية مع المناديب الآن.', 'No cash is with the drivers now.') : t('لم تُستلم أي نقدية بعد.', 'No cash received yet.')}</p></div> : groups.map(([id, list]) => { const who = name.get(id) ?? id.slice(0, 8); const total = list.reduce((a, r) => a + Number(r.data.amount ?? 0), 0); return (
         <section key={id} className="card stack"><div className="row between"><h3>{who} <span className="badge">{list.length}</span></h3><div className="row"><b className="mono">{app.money(total)}</b></div></div>
           {status === 'collected' && app.can('collections.create') && <div className="row" style={{ alignItems: 'end' }}>
-            <label className="field" style={{ margin: 0 }}><span className="small">{t('المبلغ المستلم فعليًا', 'Amount received')}</span><input type="number" inputMode="decimal" min={0} step="0.01" style={{ maxWidth: 160 }} value={forms[id]?.counted ?? String(total / 100)} onChange={(e) => setForms((m) => ({ ...m, [id]: { ...m[id], counted: e.target.value } }))} /></label>
+            <label className="field" style={{ margin: 0 }}><span className="small">{t('المبلغ المستلم فعليًا', 'Amount received')}</span><input type="number" inputMode="decimal" min={0} step={amountStep(app.currency)} style={{ maxWidth: 160 }} value={forms[id]?.counted ?? String(minorToNumber(total, app.currency))} onChange={(e) => setForms((m) => ({ ...m, [id]: { ...m[id], counted: e.target.value } }))} /></label>
             <label className="field" style={{ margin: 0 }}><span className="small">{t('رقم الإيصال (اختياري)', 'Receipt no. (optional)')}</span><input style={{ maxWidth: 160 }} value={forms[id]?.receipt ?? ''} onChange={(e) => setForms((m) => ({ ...m, [id]: { ...m[id], receipt: e.target.value } }))} /></label>
             <button className="btn primary" disabled={busy === who} onClick={() => handover(id, who, total)}>{busy === who ? '…' : t('💵 استلام العهدة', '💵 Receive the cash')}</button></div>}
           <div className="table-wrap"><table><thead><tr><th scope="col">{t('الكود', 'Code')}</th><th scope="col">{t('المبلغ', 'Amount')}</th><th scope="col">{t('وقت التحصيل', 'Collected')}</th>{status === 'settled' && <><th scope="col">{t('وقت التسوية', 'Settled')}</th><th /></>}</tr></thead>

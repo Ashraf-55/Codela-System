@@ -4,10 +4,11 @@ import { logLine, requestLog, type LogSink } from './request-log';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
+import { limiterStore, rateLimitStoreKind, type RateLimitStoreKind } from './rate-limit-store';
 import { and, desc, eq, sql, inArray } from 'drizzle-orm';
 import { ZodError } from 'zod';
 import { addOns, addonEvents, auditLogs, leads, memberships, notifications, plans, products, rolePermissions, roles, scoped, sessions, subscriptionEvents as subscriptionEventsTable, subscriptions, tenantAddOns, tenants, users, type Db, runQuery, rawGet, withTransaction, getOne } from '@codela/db';
-import { SYSTEM_ROLES, applyEvent, startTrial } from '@codela/shared';
+import { applyEvent, startTrial, SUPPORTED_CURRENCIES, SUPPORTED_LOCALES, SYSTEM_ROLES } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
 import { translateMessage } from './messages-ar';
 import { dbHealth } from './perf';
@@ -31,6 +32,7 @@ import { restaurantRouter } from './restaurant-routes';
 import { etaRouter } from './eta-routes';
 import { parseTrustProxy, type TrustProxySetting } from './trust-proxy';
 import { providersFromEnv } from './providers/notify';
+import { ssoPublicRouter, ssoTenantRouter } from './sso';
 import { filesRouters, storageFromEnv, useStorage, type FileStorage } from './uploads';
 import { manualPaymentTenantRouter } from './manual-payments';
 import { portalRouter } from './portal';
@@ -61,6 +63,7 @@ import { filterSeq } from './async-seq';
 export interface AppOptions { globalRateLimitMax?: number; providers?: Providers; paymentProvider?: ProviderChoice; webhookSecrets?: Record<string, string>; trustProxy?: TrustProxySetting; uploadDir?: string; /** tests: an S3 storage against a fake server */ uploadStorage?: FileStorage; portalEmailVerification?: boolean; publicFormRateLimitMax?: number; rootDomain?: string; resolveTxt?: ResolveTxt; sandboxBilling?: boolean; db: Db; secureCookies?: boolean; csrfSecret?: string; authRateLimitMax?: number; sessionDays?: number ; staffEmailVerification?: boolean; publicUrl?: string;
   /** P1-5: where the JSON request log goes (default stdout; off under unit tests unless given). */ log?: LogSink | false;
   /** Codela AI (TD-4): the language-model provider; default = Claude when ANTHROPIC_API_KEY is set, else none (the assistant says it is not configured). Tests pass a FakeProvider. */ aiProvider?: AiProvider | null;
+  /** Phase 5: where the rate limiters count: 'memory' (one instance, the default) or 'database' (shared by every instance); default RATE_LIMIT_STORE. */ rateLimitStore?: RateLimitStoreKind;
   /** P1-3: platform staff must turn on two-step sign-in (default on; PLATFORM_MFA_REQUIRED=0 turns it off, local development only). */ platformMfaRequired?: boolean }
 
 const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
@@ -93,11 +96,12 @@ export function createApp(opts: AppOptions) {
   const gateways = resolveGateways(opts.paymentProvider, opts.webhookSecrets); const billing = billingRouters(db, gateways);
   app.use('/api/v1/webhooks', deliveryWebhooks(db)); // before the payment-gateway catch-all (`/:gateway`)
   app.use('/api/v1/webhooks', billing.webhook);
-  app.use('/api/v1', rateLimit({ windowMs: 60_000, limit: opts.globalRateLimitMax ?? 600, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, slow down', messageAr: translateMessage('Too many requests, slow down') } } }));
+  const rlKind = opts.rateLimitStore ?? rateLimitStoreKind(); const rlStore = (name: string) => limiterStore(db, name, rlKind); // one counter for all instances when shared
+  app.use('/api/v1', rateLimit({ windowMs: 60_000, limit: opts.globalRateLimitMax ?? 600, store: rlStore('global'), standardHeaders: true, legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, slow down', messageAr: translateMessage('Too many requests, slow down') } } }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
-  const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: opts.authRateLimitMax ?? 30, standardHeaders: true, legacyHeaders: false,
+  const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: opts.authRateLimitMax ?? 30, store: rlStore('auth'), standardHeaders: true, legacyHeaders: false,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many attempts, try again later', messageAr: translateMessage('Too many attempts, try again later') } } });
 
   async function startSession(res: Response, userId: string, tenantId: string) {
@@ -235,7 +239,6 @@ export function createApp(opts: AppOptions) {
   });
   authed.use('/tenant/customers', cust);
 
-  const CURRENCIES = ['EGP', 'SAR', 'AED', 'KWD', 'QAR', 'BHD', 'OMR', 'USD', 'EUR'];
   const zones = new Set(Intl.supportedValuesOf('timeZone'));
   authed.get('/tenant/settings', requirePermission('tenant.settings'), async (req, res) => {
     const t = (await getOne(db.select().from(tenants).where(eq(tenants.id, req.auth!.tenantId))))!;
@@ -246,7 +249,7 @@ export function createApp(opts: AppOptions) {
   });
   authed.patch('/tenant/settings', requirePermission('tenant.settings'), async (req, res, next) => {
     try {
-      const b = z.object({ name: z.string().trim().min(2).max(120), currency: z.enum(CURRENCIES as [string, ...string[]]), locale: z.enum(['ar', 'en']), taxBp: z.number().int().min(0).max(10000),
+      const b = z.object({ name: z.string().trim().min(2).max(120), currency: z.enum(SUPPORTED_CURRENCIES), locale: z.enum(SUPPORTED_LOCALES), taxBp: z.number().int().min(0).max(10000),
         timezone: z.string().refine((z_) => zones.has(z_), 'unknown time zone'),
         notifyPrefs: z.object({ email: z.boolean(), sms: z.boolean(), whatsapp: z.boolean(), reminders: z.boolean(), orders: z.boolean() }).partial().strict(),
         productSettings: z.record(z.string(), z.number().int()),
@@ -305,7 +308,7 @@ export function createApp(opts: AppOptions) {
 
 
   const site = siteRouters(db, { rootDomain: opts.rootDomain ?? process.env.ROOT_DOMAIN ?? 'localhost', resolveTxt: opts.resolveTxt ?? defaultResolveTxt, secret: csrfSecret });
-  const formLimiter = rateLimit({ windowMs: 15 * 60_000, limit: opts.publicFormRateLimitMax ?? 20, standardHeaders: true, legacyHeaders: false,
+  const formLimiter = rateLimit({ windowMs: 15 * 60_000, limit: opts.publicFormRateLimitMax ?? 20, store: rlStore('form'), standardHeaders: true, legacyHeaders: false,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, try again later', messageAr: translateMessage('Too many requests, try again later') } } });
   site.pub.post('/leads', formLimiter, async (req, res, next) => {
     try {
@@ -334,6 +337,7 @@ export function createApp(opts: AppOptions) {
   useStorage(uploadDir, opts.uploadStorage ?? storageFromEnv(uploadDir)); // local disk (default) or UPLOAD_STORAGE=s3: one storage layer for every upload
   const fr = filesRouters(db, { uploadDir });
   api.use(accountRecoveryRouter(db, { secure, csrfSecret, limiter: authLimiter, publicUrl, afterEnqueue }));
+  api.use(ssoPublicRouter(db, { csrfSecret, secure, publicUrl, limiter: authLimiter, startSession })); // company sign-in (OIDC) next to the password login
   api.use('/public', portalRouter(db, { secure, csrfSecret, sessionMs, limiter: authLimiter, resolveTenant: site.resolveTenant,
     requireEmailVerification: opts.portalEmailVerification ?? (process.env.PORTAL_REQUIRE_EMAIL_VERIFICATION ? process.env.PORTAL_REQUIRE_EMAIL_VERIFICATION === '1' : secure),
     afterEnqueue: async (tenantId) => dispatchQueued(db, providers, tenantId), uploadDir }));
@@ -344,6 +348,7 @@ export function createApp(opts: AppOptions) {
   authed.use('/auth/2fa', twoFactorRouter(db, (req) => req.auth!.userId, 'Codela', async (req) => !!(await getOne(db.select({ r: tenants.requireMfa }).from(tenants).where(eq(tenants.id, req.auth!.tenantId))))?.r));
   authed.use(fr.authed);
   authed.use(staffAvatarRouter(db, uploadDir));
+  authed.use(ssoTenantRouter(db));
   authed.use(site.authed);
   authed.use(billing.authed);
   authed.use(manualPaymentTenantRouter(db, { uploadDir }));
@@ -359,7 +364,7 @@ export function createApp(opts: AppOptions) {
   authed.use('/tenant/auto/eta', etaRouter(db));
   // Codela AI: its tools run the routes below as the signed-in user, through the same guard and router stack as a browser request
   const inner = express.Router(); inner.use('/tenant', async (req, res, next) => await writableGuard(req, res, next)); inner.use(authed);
-  authed.use('/tenant/ai', aiRouter(db, { provider: opts.aiProvider === undefined ? providerFromEnv() : opts.aiProvider, dispatch: makeDispatch(inner) }));
+  authed.use('/tenant/ai', aiRouter(db, { provider: opts.aiProvider === undefined ? providerFromEnv() : opts.aiProvider, dispatch: makeDispatch(inner), limiterStore: rlStore('ai') }));
   authed.use('/tenant', productTenantRouter(db));
   authed.use('/tenant/medical', medicalRouter(db));
   authed.use('/tenant/realestate', realestateRouter(db));

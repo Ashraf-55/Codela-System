@@ -1,3 +1,4 @@
+import { asLocale, localeDir } from '@codela/shared/src/locales';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
@@ -29,11 +30,11 @@ export async function generateMetadata(props: { params: Promise<{ slug: string; 
 /** Stand-alone page for one property: its own URL (shareable, indexable), gallery, specs, features, map and a viewing request. */
 export default async function PropertyPage(props: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await props.params; const d = await load(slug, id); if (!d) notFound();
-  const { s, p } = d; const locale: Locale = s.locale === 'en' ? 'en' : 'ar'; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en); const money = (n: number) => fmtMoney(n, s.currency, locale);
+  const { s, p } = d; const locale: Locale = asLocale(s.locale); const t = (ar: string, en: string) => (locale === 'ar' ? ar : en); const money = (n: number) => fmtMoney(n, s.currency, locale);
   const primary = SAFE.test(s.brand.primaryColor ?? '') ? s.brand.primaryColor : '#0f766e'; const accent = SAFE.test(s.brand.secondaryColor ?? '') ? s.brand.secondaryColor : '#b45309';
   const back = slug === '_host' ? '/' : `/sites/${slug}`; const imgs = ((p.images ?? []) as { url: string; caption?: string }[]).filter((x) => safeImg(x.url)); const feats = String(p.features ?? '').split(/[\n,،]+/).map((x) => x.trim()).filter(Boolean).slice(0, 30); const embed = safeEmbed(p.mapEmbedUrl);
   return (
-    <div className="tsite" data-product="realestate" dir={locale === 'ar' ? 'rtl' : 'ltr'} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
+    <div className="tsite" data-product="realestate" dir={localeDir(locale)} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
       <FontLinks slug={'realestate'} />
       <header className="top"><div className="container row between"><a className="row" href={back} style={{ textDecoration: 'none', color: 'inherit' }}><span className="brand-mark" aria-hidden="true">{String(s.brand.name ?? '?').trim().slice(0, 1).toUpperCase()}</span><b style={{ fontSize: '1.25rem' }}>{s.brand.name}</b></a><nav className="row"><a href={`${back}#properties`}>{t('← كل العقارات', '← All properties')}</a></nav></div></header>
       <main id="main" className="block"><div className="container stack">

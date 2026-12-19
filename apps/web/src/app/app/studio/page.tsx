@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
@@ -80,7 +81,7 @@ export default function Studio() {
             <span className="small muted">{app.refTitle('customer', c.data.customerId)} · {enumLabel(String(c.data.objective), locale, app.entity('campaign')?.fields.objective)} · {String(c.data.startDate ?? '')}{c.data.endDate ? ` → ${String(c.data.endDate)}` : ''}</span>
             <div className="row between small"><span>{t('المصروف', 'Spent')} <b className="mono">{app.money(spent)}</b></span><span className="muted">{t('من', 'of')} <span className="mono">{app.money(budget)}</span></span></div>
             <div className={`bar${pct >= 90 ? ' hot' : ''}`}><i style={{ width: `${pct}%` }} /></div>
-            <div className="metrics"><div><span>{t('الظهور', 'Impressions')}</span><b className="mono">{imp.toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-US')}</b></div><div><span>{t('النقرات', 'Clicks')}</span><b className="mono">{clicks.toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-US')}</b></div>
+            <div className="metrics"><div><span>{t('الظهور', 'Impressions')}</span><b className="mono">{imp.toLocaleString(intlTag(locale))}</b></div><div><span>{t('النقرات', 'Clicks')}</span><b className="mono">{clicks.toLocaleString(intlTag(locale))}</b></div>
               <div><span>CTR</span><b className="mono">{imp ? `${((clicks * 100) / imp).toFixed(2)}%` : '—'}</b></div><div><span>{t('عملاء محتملون', 'Leads')}</span><b className="mono">{leads}</b></div><div><span>{t('تكلفة العميل', 'Cost / lead')}</span><b className="mono">{leads ? app.money(Math.round(spent / leads)) : '—'}</b></div></div>
           </article>); })}
           {!campaigns.data.data.length && <div className="empty card"><b>{t('لا توجد حملات', 'No campaigns')}</b>{app.entity('campaign')?.canCreate && <Link className="btn primary sm" href="/app/e/campaign/new">＋ {t('حملة جديدة', 'New campaign')}</Link>}</div>}
@@ -89,7 +90,7 @@ export default function Studio() {
       {tab === 'shoots' && (
         <div className="stack">{shoots.data.data.map((s) => (
           <article key={s.id} className="card row between shoot">
-            <div className="row" style={{ gap: 12 }}><div className="datebox"><b>{s.data.date ? new Date(String(s.data.date)).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-US', { day: 'numeric' }) : '—'}</b><span>{s.data.date ? new Date(String(s.data.date)).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-US', { month: 'short' }) : ''}</span></div>
+            <div className="row" style={{ gap: 12 }}><div className="datebox"><b>{s.data.date ? new Date(String(s.data.date)).toLocaleDateString(intlTag(locale), { day: 'numeric' }) : '—'}</b><span>{s.data.date ? new Date(String(s.data.date)).toLocaleDateString(intlTag(locale), { month: 'short' }) : ''}</span></div>
               <div className="stack" style={{ gap: 2 }}><Link href={`/app/e/shootRequest/${s.id}`}><b>{String(s.data.title)}</b></Link><span className="small muted">{app.refTitle('customer', s.data.customerId)} · {enumLabel(String(s.data.kind), locale, app.entity('shootRequest')?.fields.kind)}{s.data.time ? ` · ${String(s.data.time)}` : ''}{s.data.location ? ` · 📍 ${String(s.data.location)}` : ''}</span><span className="small">📷 {s.data.photographerId ? app.refTitle('employee', s.data.photographerId) : t('لم يُحدد مصور', 'No photographer yet')}</span></div></div>
             <span className={`badge ${s.data.status === 'done' ? 'ok' : s.data.status === 'scheduled' ? 'info' : s.data.status === 'cancelled' ? 'bad' : 'warn'}`}>{enumLabel(String(s.data.status), locale, app.entity('shootRequest')?.fields.status)}</span>
           </article>))}

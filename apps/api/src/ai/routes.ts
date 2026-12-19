@@ -43,7 +43,7 @@ const chatBody = z.object({
   history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) }).strict()).max(12).default([]),
 }).strict();
 
-export interface AiRouterOpts { provider: AiProvider | null; dispatch: Dispatch; perUserPerMinute?: number }
+export interface AiRouterOpts { provider: AiProvider | null; dispatch: Dispatch; perUserPerMinute?: number; /** shared counters with more than one instance (rate-limit-store.ts); undefined = in memory */ limiterStore?: import('express-rate-limit').Store }
 
 export function aiRouter(db: Db, opts: AiRouterOpts) {
   const r = Router();
@@ -70,7 +70,7 @@ export function aiRouter(db: Db, opts: AiRouterOpts) {
     } catch (e) { next(e); }
   });
 
-  const limiter = rateLimit({ windowMs: 60_000, limit: opts.perUserPerMinute ?? 20, keyGenerator: (req) => `ai:${req.auth!.userId}`, standardHeaders: true, legacyHeaders: false,
+  const limiter = rateLimit({ windowMs: 60_000, limit: opts.perUserPerMinute ?? 20, store: opts.limiterStore, keyGenerator: (req) => `ai:${req.auth!.userId}`, standardHeaders: true, legacyHeaders: false,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many assistant requests, wait a minute', messageAr: 'طلبات كثيرة للمساعد، انتظر دقيقة' } } });
 
   r.post('/chat', limiter, async (req, res, next) => {

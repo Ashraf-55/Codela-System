@@ -2,7 +2,7 @@ import express, { Router } from 'express';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { billingInvoices, paymentTransactions, plans, subscriptions, tenants, users, type Db, rawGet, getOne, withTransaction } from '@codela/db';
-import { applyEvent } from '@codela/shared';
+import { applyEvent, fromMinor } from '@codela/shared';
 import { z } from 'zod';
 import { HttpError, notFound } from './errors';
 import { GRACE_DAYS, getEntitlements, saveSub } from './entitlements';
@@ -96,7 +96,7 @@ export async function applyPaymentResult(db: Db, txId: string, result: 'succeede
       await d.update(billingInvoices).set({ status: 'paid', paidAt: now.toISOString() }).where(eq(billingInvoices.id, inv.id));
       await saveSub(d, e.subscriptionId, row.tenantId, applyEvent({ ...e.sub, billingPeriod: inv.billingPeriod as 'monthly' | 'annual' }, { type: 'payment_succeeded' }, now, GRACE_DAYS), 'payment_succeeded', before, { simulated: row.simulated, invoice: inv.number });
       await notifyTenant(d, row.tenantId, 'payment_succeeded', 'Payment received', `Invoice ${inv.number} was paid.`);
-      { const to = await ownerEmail(d, row.tenantId); if (to && !row.simulated) await enqueue(d, row.tenantId, 'email', to, 'payment_confirmation', { invoice: inv.number, amount: (row.amount / 100).toFixed(2), currency: row.currency }); }
+      { const to = await ownerEmail(d, row.tenantId); if (to && !row.simulated) await enqueue(d, row.tenantId, 'email', to, 'payment_confirmation', { invoice: inv.number, amount: fromMinor(row.amount, row.currency), currency: row.currency }); }
     } else {
       if (before === 'active') await saveSub(d, e.subscriptionId, row.tenantId, applyEvent(e.sub, { type: 'payment_failed' }, now, GRACE_DAYS), 'payment_failed', before, { simulated: row.simulated, invoice: inv.number });
       await notifyTenant(d, row.tenantId, 'payment_failed', 'Payment failed', `Invoice ${inv.number} could not be charged.`);

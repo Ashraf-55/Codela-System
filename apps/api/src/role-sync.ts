@@ -20,7 +20,7 @@ export async function syncRolePermissions(db: Db) {
     for (const r of await db.select().from(roles).where(eq(roles.tenantId, t.id))) {
       const want = productRolePermissions(t.productSlug, r.name); if (!want) continue;
       const have = new Set((await db.select().from(rolePermissions).where(eq(rolePermissions.roleId, r.id))).map((x) => x.permission));
-      for (const p of want) if (!have.has(p)) await db.insert(rolePermissions).values({ roleId: r.id, permission: p });
+      for (const p of want) if (!have.has(p)) await db.insert(rolePermissions).values({ roleId: r.id, permission: p }).onConflictDoNothing(); // another API instance starting at the same moment may add it first
     }
   }
 }

@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared/src/locales';
 import { dateFmt, enumLabel, fieldLabel, fmtMoney, numFmt } from '@/lib/i18n';
 import { ICONS } from '@codela/design';
 import { Icon } from '@/components/site2/Icon';
@@ -18,7 +19,7 @@ export function Cell({ field, value, name }: { field?: FieldMeta; value: unknown
   if (type === 'url' && IMG.test(String(value))) return <a href={String(value)} target="_blank" rel="noopener noreferrer" className="thumb-link"><img src={String(value)} alt="" loading="lazy" className="thumb" /></a>; // a picture shows as a picture
   if (type === 'url') return <a href={String(value)} target="_blank" rel="noopener noreferrer">{String(value).replace(/^https:\/\//, '').slice(0, 28)}</a>;
   if (name === 'icon' && typeof value === 'string' && ICONS[value]) return <span className="row" style={{ gap: 6 }}><Icon name={value} size={20} />{locale === 'ar' ? ICONS[value].ar : ICONS[value].en}</span>;
-  if (type === 'datetime' || (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value))) return <span className="mono">{new Date(String(value)).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>;
+  if (type === 'datetime' || (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value))) return <span className="mono">{new Date(String(value)).toLocaleString(intlTag(locale, 'date'), { dateStyle: 'medium', timeStyle: 'short' })}</span>;
   if (type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(String(value))) return <span className="mono">{dateFmt(`${value}T12:00:00`, locale)}</span>;
   if (type === 'int' && typeof value === 'number') return <span className="mono">{numFmt(value, locale)}</span>;
   if (type === 'phone' || type === 'email' || type === 'time') return <span className="mono">{String(value)}</span>;

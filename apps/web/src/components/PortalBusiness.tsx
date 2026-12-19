@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared/src/locales';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
@@ -21,7 +22,7 @@ const tone = (s: string) => (['approved', 'signed', 'paid', 'published', 'accept
 /** The Business client portal (plan 7.7): projects and their stages, things waiting for the client's approval, contracts and quotations, invoices and the conversation with the company. */
 export function PortalBusiness({ site, locale, currency }: { site?: string; locale: Locale; currency: string }) {
   const t = (ar: string, en: string) => (locale === 'ar' ? ar : en); const lb = (s: unknown) => { const x = L[String(s)]; return x ? (locale === 'ar' ? x[0] : x[1]) : String(s ?? ''); };
-  const money = (n: unknown) => fmtMoney(Number(n ?? 0), currency, locale); const date = (d: unknown) => (d ? new Date(String(d)).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+  const money = (n: unknown) => fmtMoney(Number(n ?? 0), currency, locale); const date = (d: unknown) => (d ? new Date(String(d)).toLocaleDateString(intlTag(locale, 'date'), { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
   const call = useCallback(<T,>(path: string, method = 'GET', body?: unknown) => api<T>(`/public/portal${path}`, { method, body, site, scope: 'portal' }), [site]);
   const [o, setO] = useState<Overview | null | undefined>(undefined); const [tab, setTab] = useState<'wait' | 'projects' | 'contracts' | 'invoices' | 'messages'>('wait'); const [msg, setMsg] = useState<Msg>(null); const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({}); const [sign, setSign] = useState<Record<string, { name: string; agree: boolean }>>({}); // per contract, so two waiting contracts never share a signature
@@ -86,7 +87,7 @@ export function PortalBusiness({ site, locale, currency }: { site?: string; loca
         : <div className="card empty"><b>{t('لا توجد فواتير', 'No invoices')}</b></div>)}
 
       {tab === 'messages' && (<div className="card stack">
-        <div className="chat" aria-live="polite">{[...o.messages].reverse().map((m) => <div key={m.id} className={`bubble ${m.direction}`}>{m.body}<small>{new Date(m.createdAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</small></div>)}{!o.messages.length && <p className="muted">{t('ابدأ المحادثة مع فريق العمل.', 'Start the conversation with the team.')}</p>}</div>
+        <div className="chat" aria-live="polite">{[...o.messages].reverse().map((m) => <div key={m.id} className={`bubble ${m.direction}`}>{m.body}<small>{new Date(m.createdAt).toLocaleString(intlTag(locale, 'date'), { dateStyle: 'medium', timeStyle: 'short' })}</small></div>)}{!o.messages.length && <p className="muted">{t('ابدأ المحادثة مع فريق العمل.', 'Start the conversation with the team.')}</p>}</div>
         <div className="row" style={{ gap: 6 }}><textarea rows={2} style={{ flex: 1 }} value={text} maxLength={3000} onChange={(e) => setText(e.target.value)} placeholder={t('اكتب رسالتك…', 'Write your message…')} aria-label={t('رسالتك', 'Your message')} />
           <button className="btn primary" disabled={busy || !text.trim()} onClick={() => act(async () => { await call('/business/messages', 'POST', { body: text.trim() }); setText(''); }, t('تم الإرسال.', 'Sent.'))}>{t('إرسال', 'Send')}</button></div>
       </div>)}

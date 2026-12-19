@@ -1,4 +1,5 @@
 'use client';
+import { amountStep, parseAmount } from '@codela/shared/src/money';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -102,9 +103,9 @@ function InvoiceActions({ inv, patient, run }: { inv: Row; patient: Row; run: (f
   const { app, t } = useMed(); const [pay, setPay] = useState(''); const [method, setMethod] = useState('cash'); const open = ['issued', 'partially_paid'].includes(inv.data.status); const due = Number(inv.data.total) - Number(inv.data.paidAmount ?? 0);
   return <div className="row" style={{ gap: 6 }}>
     {inv.data.status === 'draft' && app.can('invoices.update') && <button className="btn sm primary" onClick={() => run(() => api(`/tenant/p/invoice/${inv.id}`, { method: 'PATCH', body: { status: 'issued' } }), t('تم إصدار الفاتورة.', 'Invoice issued.'))}>{t('إصدار', 'Issue')}</button>}
-    {open && app.can('payments.create') && <><input type="number" min={0} step="0.01" value={pay} onChange={(e) => setPay(e.target.value)} placeholder={app.money(due)} aria-label={t('مبلغ الدفع', 'Payment amount')} style={{ width: 110 }} />
+    {open && app.can('payments.create') && <><input type="number" min={0} step={amountStep(app.currency)} value={pay} onChange={(e) => setPay(e.target.value)} placeholder={app.money(due)} aria-label={t('مبلغ الدفع', 'Payment amount')} style={{ width: 110 }} />
       <select value={method} onChange={(e) => setMethod(e.target.value)} style={{ width: 'auto' }} aria-label={t('طريقة الدفع', 'Method')}>{['cash', 'card', 'transfer'].map((m) => <option key={m} value={m}>{t({ cash: 'نقدًا', card: 'بطاقة', transfer: 'تحويل' }[m]!, m)}</option>)}</select>
-      <button className="btn sm" disabled={!(Number(pay) > 0)} onClick={() => run(() => api('/tenant/p/payment', { method: 'POST', body: { invoiceId: inv.id, amount: Math.round(Number(pay) * 100), method } }), t('تم تسجيل الدفعة.', 'Payment recorded.'))}>{t('دفع', 'Pay')}</button></>}
+      <button className="btn sm" disabled={!(Number(pay) > 0)} onClick={() => run(() => api('/tenant/p/payment', { method: 'POST', body: { invoiceId: inv.id, amount: parseAmount(pay, app.currency), method } }), t('تم تسجيل الدفعة.', 'Payment recorded.'))}>{t('دفع', 'Pay')}</button></>}
     {open && patient.data.insuranceCompanyId && app.can('insuranceClaims.create') && <button className="btn sm" onClick={() => run(() => api('/tenant/p/insuranceClaim', { method: 'POST', body: { invoiceId: inv.id, companyId: patient.data.insuranceCompanyId, ...(patient.data.policyNo ? { policyNo: patient.data.policyNo } : {}) } }), t('تم رفع مطالبة التأمين.', 'Insurance claim filed.'))}>{t('مطالبة تأمين', 'Insurance claim')}</button>}
   </div>;
 }

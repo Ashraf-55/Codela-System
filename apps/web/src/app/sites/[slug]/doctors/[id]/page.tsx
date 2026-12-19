@@ -1,3 +1,4 @@
+import { asLocale, localeDir } from '@codela/shared/src/locales';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
@@ -26,12 +27,12 @@ export async function generateMetadata(props: { params: Promise<{ slug: string; 
 /** Stand-alone doctor profile page: photo, specialty, bio, fee, working hours per branch, location map and a booking hand-off. */
 export default async function DoctorProfile(props: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await props.params; const d = await load(slug, id); if (!d) notFound();
-  const { s, doc, schedules, spec, branches } = d; const locale: Locale = s.locale === 'en' ? 'en' : 'ar'; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en); const names = locale === 'ar' ? DAYS_AR : DAYS_EN;
+  const { s, doc, schedules, spec, branches } = d; const locale: Locale = asLocale(s.locale); const t = (ar: string, en: string) => (locale === 'ar' ? ar : en); const names = locale === 'ar' ? DAYS_AR : DAYS_EN;
   const primary = SAFE.test(s.brand.primaryColor ?? '') ? s.brand.primaryColor : '#0f766e'; const accent = SAFE.test(s.brand.secondaryColor ?? '') ? s.brand.secondaryColor : '#b45309';
   const back = slug === '_host' ? '/' : `/sites/${slug}`; const img = safeImg(doc.image); const branch = branches.find((b: any) => b.id === doc.branchId); const embed = safeEmbed(branch?.mapEmbedUrl);
   const sorted = [...schedules].sort((a: any, b: any) => a.weekday - b.weekday || a.from.localeCompare(b.from));
   return (
-    <div className="tsite" data-product="medical" dir={locale === 'ar' ? 'rtl' : 'ltr'} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
+    <div className="tsite" data-product="medical" dir={localeDir(locale)} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
       <FontLinks slug={'medical'} />
       <header className="top"><div className="container row between"><a className="row" href={back} style={{ textDecoration: 'none', color: 'inherit' }}><span className="brand-mark" aria-hidden="true">{String(s.brand.name ?? '?').trim().slice(0, 1).toUpperCase()}</span><b style={{ fontSize: '1.25rem' }}>{s.brand.name}</b></a>
         <nav className="row"><a href={back}>{t('← كل الأطباء', '← All doctors')}</a><a className="cta" href={`${back}#book`}>{t('احجز الآن', 'Book now')}</a></nav></div></header>
