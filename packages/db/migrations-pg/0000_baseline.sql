@@ -6,8 +6,8 @@ CREATE TABLE "add_ons" (
 	"price_minor" bigint NOT NULL,
 	"currency" text DEFAULT 'EGP' NOT NULL,
 	"billing_type" text NOT NULL,
-	"compatible_products" jsonb NOT NULL,
-	"grants" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"compatible_products" json NOT NULL,
+	"grants" json DEFAULT '{}'::json NOT NULL,
 	"active" boolean DEFAULT true NOT NULL
 );
 --> statement-breakpoint
@@ -16,7 +16,7 @@ CREATE TABLE "addon_events" (
 	"tenant_id" text NOT NULL,
 	"add_on_key" text NOT NULL,
 	"action" text NOT NULL,
-	"meta" jsonb,
+	"meta" json,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL
 );
 --> statement-breakpoint
@@ -40,7 +40,7 @@ CREATE TABLE "ai_proposals" (
 	"kind" text NOT NULL,
 	"entity" text NOT NULL,
 	"record_id" text,
-	"data" jsonb NOT NULL,
+	"data" json NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
 	"result_id" text,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL,
@@ -90,7 +90,7 @@ CREATE TABLE "api_keys" (
 	"name" text NOT NULL,
 	"prefix" text NOT NULL,
 	"key_hash" text NOT NULL,
-	"scopes" jsonb NOT NULL,
+	"scopes" json NOT NULL,
 	"expires_at" text,
 	"revoked_at" text,
 	"last_used_at" text,
@@ -104,7 +104,7 @@ CREATE TABLE "audit_logs" (
 	"action" text NOT NULL,
 	"entity" text,
 	"entity_id" text,
-	"meta" jsonb,
+	"meta" json,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL
 );
 --> statement-breakpoint
@@ -113,9 +113,9 @@ CREATE TABLE "automation_rules" (
 	"tenant_id" text NOT NULL,
 	"name" text NOT NULL,
 	"entity" text NOT NULL,
-	"trigger" jsonb NOT NULL,
-	"conditions" jsonb DEFAULT '[]'::jsonb NOT NULL,
-	"actions" jsonb NOT NULL,
+	"trigger" json NOT NULL,
+	"conditions" json DEFAULT '[]'::json NOT NULL,
+	"actions" json NOT NULL,
 	"enabled" boolean DEFAULT true NOT NULL,
 	"owner_id" text NOT NULL,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL,
@@ -131,7 +131,7 @@ CREATE TABLE "automation_runs" (
 	"event" text NOT NULL,
 	"status" text NOT NULL,
 	"depth" bigint DEFAULT 0 NOT NULL,
-	"detail" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"detail" json DEFAULT '{}'::json NOT NULL,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL
 );
 --> statement-breakpoint
@@ -165,7 +165,7 @@ CREATE TABLE "custom_fields" (
 	"label_ar" text NOT NULL,
 	"label_en" text NOT NULL,
 	"type" text NOT NULL,
-	"options" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"options" json DEFAULT '[]'::json NOT NULL,
 	"in_list" boolean DEFAULT false NOT NULL,
 	"hidden" boolean DEFAULT false NOT NULL,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL,
@@ -176,7 +176,7 @@ CREATE TABLE "custom_reports" (
 	"id" text PRIMARY KEY NOT NULL,
 	"tenant_id" text NOT NULL,
 	"name" text NOT NULL,
-	"def" jsonb NOT NULL,
+	"def" json NOT NULL,
 	"pinned" boolean DEFAULT false NOT NULL,
 	"created_by" text,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL,
@@ -301,7 +301,7 @@ CREATE TABLE "notification_outbox" (
 	"channel" text NOT NULL,
 	"to_addr" text NOT NULL,
 	"template" text NOT NULL,
-	"payload" jsonb NOT NULL,
+	"payload" json NOT NULL,
 	"status" text DEFAULT 'queued' NOT NULL,
 	"attempts" bigint DEFAULT 0 NOT NULL,
 	"last_error" text,
@@ -367,7 +367,7 @@ CREATE TABLE "party_merges" (
 	"tenant_id" text NOT NULL,
 	"from_party_id" text NOT NULL,
 	"into_party_id" text NOT NULL,
-	"snapshot" jsonb NOT NULL,
+	"snapshot" json NOT NULL,
 	"actor_id" text,
 	"undone_at" text,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL
@@ -406,13 +406,13 @@ CREATE TABLE "plans" (
 	"price_annual" bigint NOT NULL,
 	"currency" text DEFAULT 'EGP' NOT NULL,
 	"trial_days" bigint DEFAULT 14 NOT NULL,
-	"limits" jsonb NOT NULL,
+	"limits" json NOT NULL,
 	"active" boolean DEFAULT true NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "platform_settings" (
 	"key" text PRIMARY KEY NOT NULL,
-	"value" jsonb NOT NULL,
+	"value" json NOT NULL,
 	"updated_at" text NOT NULL
 );
 --> statement-breakpoint
@@ -451,7 +451,7 @@ CREATE TABLE "products" (
 	"name_ar" text NOT NULL,
 	"name_en" text NOT NULL,
 	"status" text DEFAULT 'active' NOT NULL,
-	"config" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"config" json DEFAULT '{}'::json NOT NULL,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL
 );
 --> statement-breakpoint
@@ -461,7 +461,7 @@ CREATE TABLE "records" (
 	"entity_type" text NOT NULL,
 	"code" text,
 	"unique_key" text,
-	"data" jsonb NOT NULL,
+	"data" json NOT NULL,
 	"created_by" text,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL,
 	"updated_at" text NOT NULL
@@ -518,7 +518,7 @@ CREATE TABLE "subscription_events" (
 	"type" text NOT NULL,
 	"from_status" text,
 	"to_status" text,
-	"meta" jsonb,
+	"meta" json,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL
 );
 --> statement-breakpoint
@@ -551,8 +551,8 @@ CREATE TABLE "tenant_add_ons" (
 CREATE TABLE "tenant_sites" (
 	"tenant_id" text PRIMARY KEY NOT NULL,
 	"template_key" text DEFAULT 'classic' NOT NULL,
-	"draft" jsonb NOT NULL,
-	"published" jsonb,
+	"draft" json NOT NULL,
+	"published" json,
 	"published_at" text,
 	"updated_at" text NOT NULL
 );
@@ -567,8 +567,8 @@ CREATE TABLE "tenants" (
 	"currency" text DEFAULT 'EGP' NOT NULL,
 	"timezone" text DEFAULT 'Africa/Cairo' NOT NULL,
 	"tax_bp" bigint DEFAULT 0 NOT NULL,
-	"notify_prefs" jsonb DEFAULT '{}'::jsonb NOT NULL,
-	"product_settings" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"notify_prefs" json DEFAULT '{}'::json NOT NULL,
+	"product_settings" json DEFAULT '{}'::json NOT NULL,
 	"require_mfa" boolean DEFAULT false NOT NULL,
 	"idle_minutes" bigint,
 	"created_at" text DEFAULT (to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) NOT NULL
@@ -599,8 +599,8 @@ CREATE TABLE "webhook_endpoints" (
 	"created_by" text NOT NULL,
 	"url" text NOT NULL,
 	"description" text,
-	"events" jsonb NOT NULL,
-	"secret" jsonb NOT NULL,
+	"events" json NOT NULL,
+	"secret" json NOT NULL,
 	"status" text DEFAULT 'active' NOT NULL,
 	"failure_count" bigint DEFAULT 0 NOT NULL,
 	"disabled_reason" text,

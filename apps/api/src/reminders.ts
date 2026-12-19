@@ -1,5 +1,5 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
-import { notificationOutbox, records, subscriptions, tenants, type Db, getOne, jsonKey } from '@codela/db';
+import { and, eq, inArray } from 'drizzle-orm';
+import { notificationOutbox, records, subscriptions, tenants, type Db, getOne, json } from '@codela/db';
 import { enqueue } from './outbox';
 import { ownerEmail } from './owner';
 import { toE164 } from './phone';
@@ -31,7 +31,7 @@ export async function queueAppointmentReminders(db: Db, now = new Date()): Promi
       .filter((a) => cfg.open.includes(String(a.data.status)));
     for (const a of appts) {
       const done = await getOne(db.select({ id: notificationOutbox.id }).from(notificationOutbox)
-        .where(and(eq(notificationOutbox.tenantId, t.id), eq(notificationOutbox.template, 'appointment_reminder'), sql`${jsonKey(notificationOutbox.payload, 'appointmentId')} = ${a.id}`)));
+        .where(and(eq(notificationOutbox.tenantId, t.id), eq(notificationOutbox.template, 'appointment_reminder'), json.eq('appointmentId', a.id, notificationOutbox.payload))));
       if (done) continue;
       const p = await getOne(db.select().from(records).where(and(eq(records.id, String(a.data[cfg.ref])), eq(records.tenantId, t.id), inArray(records.entityType, [cfg.person])))); if (!p) continue;
       const email = typeof p.data.email === 'string' && p.data.email ? p.data.email : undefined; const phone = typeof p.data.phone === 'string' ? toE164(p.data.phone) ?? undefined : undefined;
@@ -50,7 +50,7 @@ export async function queueRenewalNotices(db: Db, now = new Date(), days = 3): P
     const end = s.status === 'trialing' ? s.trialEndsAt : s.currentPeriodEnd;
     if (!end || end <= now.toISOString() || end > limit) continue;
     const kind = `renew:${end}`;
-    if (await getOne(db.select({ id: notificationOutbox.id }).from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, s.tenantId), eq(notificationOutbox.template, 'subscription_notice'), sql`${jsonKey(notificationOutbox.payload, 'kind')} = ${kind}`)))) continue;
+    if (await getOne(db.select({ id: notificationOutbox.id }).from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, s.tenantId), eq(notificationOutbox.template, 'subscription_notice'), json.eq('kind', kind, notificationOutbox.payload))))) continue;
     const to = await ownerEmail(db, s.tenantId); if (!to) continue;
     const day = end.slice(0, 10); const link = process.env.PUBLIC_WEB_URL ? ` ${process.env.PUBLIC_WEB_URL.replace(/\/$/, '')}/app/billing` : '';
     await enqueue(db, s.tenantId, 'email', to, 'subscription_notice', { kind, messageEn: `Your ${s.status === 'trialing' ? 'trial' : 'subscription'} ends on ${day}. Renew from Billing to keep full access.${link}`, messageAr: `${s.status === 'trialing' ? 'تنتهي فترتك التجريبية' : 'ينتهي اشتراكك'} بتاريخ ${day}. جدّد من صفحة الفواتير للحفاظ على كامل الصلاحيات.${link}` });

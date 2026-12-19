@@ -5,8 +5,15 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1797689773309,
+      "when": 1797708586003,
       "tag": "0000_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797708586750,
+      "tag": "0001_sqlite_semantics",
       "breakpoints": true
     }
   ]

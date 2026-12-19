@@ -84,7 +84,7 @@
 - **مصدر واحد للجداول:** `packages/db/src/schema.ts` لسه هو المكان الوحيد اللي الجداول بتتعرّف فيه.
   - `schema.pg.ts` بيتولّد منه آليًا بـ `npm run gen:pg-schema -w @codela/db` (السكربت `packages/db/scripts/gen-pg-schema.mjs`).
   - اختبار `schema-pg.test.ts` بيفشل لو الملف المتولّد قديم.
-  - التحويلات: `json` ← `jsonb`، و`integer boolean` ← `boolean`، و`integer` ← `bigint` (بيرجع رقم JS)، والتواريخ والـ ids فاضلين `text` بنفس القيم ونفس الترتيب.
+  - التحويلات: `json` ← `json` (مش `jsonb`؛ شوف القرار تحت)، و`integer boolean` ← `boolean`، و`integer` ← `bigint` (بيرجع رقم JS)، والتواريخ والـ ids فاضلين `text` بنفس القيم ونفس الترتيب.
   - الـ default الخاص بـ `created_at` بيكتب نفس نص ISO بالملّي ثانية.
 - **migrations منفصلة:** `packages/db/migrations-pg` (اتعملت بـ `drizzle-kit generate --config drizzle.pg.config.ts`). أول ملف هو baseline بالـ 51 جدول، واتجرّب على PostgreSQL 16.
 - **الاتصال:** `createPgDb(url)` في `client.pg.ts`.
@@ -109,4 +109,11 @@
      - ترتيب NULL: في SQLite بيكون الأول، وفي PostgreSQL بيكون الأخير ← `nulls first`.
   4. تشغيل Vitest كله وإثبات التطابق للمنتجات العشرة على PostgreSQL 16.
   5. backup/restore و migration-backup لـ PostgreSQL (`pg_dump`).
-- **قرار محتاج موافقة:** `jsonb` بيرتّب مفاتيح الـ JSON بطريقته، فترتيب المفاتيح جوه `data` في ردود الـ API ممكن يختلف عن SQLite (القيم نفسها مش بتتغير). البديل `json` بيحافظ على الترتيب، لكن من غير فهارس GIN.
+- **قرار المالك (اتّخذ):** أعمدة JSON على PostgreSQL نوعها `json` مش `jsonb`، فالـ JSON بيتخزن زي ما اتكتب بالظبط، وترتيب المفاتيح في ردود الـ API هو نفسه اللي في SQLite.
+  - فهارس H-3 هي فهارس btree تعبيرية على `(data ->> 'key')`. مفيش GIN على الـ JSON.
+  - فهرس pg_trgm GIN على `search_index.keywords` (عمود نصي للبحث) فاضل زي ما هو.
+- **قراءة مفاتيح JSON في مكان واحد:** `packages/db/src/json.ts`.
+  - `val` / `text` / `num` / `eq` / `oneOf` / `cmp` / `sort` / `lineRef`، ومعاهم `order` (ترتيب NULL زي SQLite)، و`likeCi` (ILIKE)، و`greater`، و`searchHits` / `keywordsMatch` (FTS5 ← ILIKE + pg_trgm)، و`noIndex`.
+  - على SQLite بيكتبوا نفس الـ SQL القديم بالظبط.
+  - على PostgreSQL بيستخدموا `->>` والدالتين `codela_val` / `codela_num` (`migrations-pg/0001`). الدالتين دول بيدّوا نفس القيمة اللي `json_extract` بيديها: true = 1، ونص رقمي = رقم.
+  - الـ triggers بتاعة `rollups` اتنقلت هي كمان.

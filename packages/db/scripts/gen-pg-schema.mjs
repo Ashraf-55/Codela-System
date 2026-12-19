@@ -3,7 +3,7 @@
 // when the generated file is out of date.
 //
 //   sqliteTable                       -> pgTable
-//   text(c, { mode: 'json' })         -> jsonb(c)                      (the record JSON: indexable keys, ->> reads)
+//   text(c, { mode: 'json' })         -> json(c)                       (kept as written: key order as on SQLite; keys indexed with ->>)
 //   integer(c, { mode: 'boolean' })   -> boolean(c)
 //   integer(c)                        -> bigint(c, { mode: 'number' })  (SQLite integers are 64-bit; values stay JS numbers)
 //   text                              -> text                          (ids, ISO timestamps and dates stay text: same values, same ordering)
@@ -18,9 +18,9 @@ export function translate(src) {
   const pgNowIso = `(to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`;
   let out = src
     .replace("import { sqliteTable, text, integer, index, uniqueIndex, primaryKey } from 'drizzle-orm/sqlite-core';",
-      "import { pgTable, text, bigint, boolean, jsonb, index, uniqueIndex, primaryKey } from 'drizzle-orm/pg-core';")
+      "import { pgTable, text, bigint, boolean, json, index, uniqueIndex, primaryKey } from 'drizzle-orm/pg-core';")
     .replace(/\bsqliteTable\(/g, 'pgTable(')
-    .replace(/\btext\(('[a-z0-9_]+'), \{ mode: 'json' \}\)/g, 'jsonb($1)')
+    .replace(/\btext\(('[a-z0-9_]+'), \{ mode: 'json' \}\)/g, 'json($1)')
     .replace(/\binteger\(('[a-z0-9_]+'), \{ mode: 'boolean' \}\)/g, 'boolean($1)')
     .replace(/\binteger\(('[a-z0-9_]+')\)/g, "bigint($1, { mode: 'number' })")
     .split(nowIso).join(pgNowIso);

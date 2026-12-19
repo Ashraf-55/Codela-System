@@ -4,7 +4,8 @@ import pg from 'pg';
 import { eq, sql } from 'drizzle-orm';
 import { createPgDb } from '../src/client.pg';
 import { tenants, records } from '../src/schema.pg';
-import { getOne, jsonKey, rawGet, runQuery, withTransaction } from '../src/query';
+import { getOne, rawGet, runQuery, withTransaction } from '../src/query';
+import { json } from '../src/json';
 import type { Db } from '../src/client';
 
 // The same primitives on PostgreSQL 16 (CODELA 2.0 stage 3). Needs TEST_PG_URL (a server URL whose user may create databases), e.g.
@@ -68,9 +69,16 @@ describe.skipIf(!ADMIN)('async data-layer primitives on PostgreSQL', () => {
     expect((await getOne(db.select().from(R).where(eq(R.id, 'ctr'))))!.data).toEqual({ n: 12 });
   });
 
-  it('jsonKey reads a top-level key of a JSON column', async () => {
-    await db.insert(R).values({ id: 'j1', tenantId: 'a', entityType: 'x', data: { kind: 'gold', n: 3 }, code: null });
-    const hit = await getOne(db.select({ id: R.id }).from(R).where(sql`${jsonKey(R.data, 'kind', 'pg')} = ${'gold'}`));
-    expect(hit?.id).toBe('j1');
+  it('json.* reads keys of a JSON column as SQLite does (true is 1, numbers add up, the key order of the stored JSON is kept)', async () => {
+    await db.insert(R).values({ id: 'j1', tenantId: 'a', entityType: 'x', data: { kind: 'gold', n: 3, vip: true, b: 1, a: 2 }, code: null });
+    await db.insert(R).values({ id: 'j2', tenantId: 'a', entityType: 'x', data: { kind: 'silver', n: '4', vip: false }, code: null });
+    const ids = async (cond: ReturnType<typeof sql>) => (await db.select({ id: R.id }).from(R).where(sql`${R.entityType} = 'x' and ${cond}`)).map((r) => r.id).sort();
+    expect(await ids(json.eq('kind', 'gold'))).toEqual(['j1']);
+    expect(await ids(json.eq('vip', true))).toEqual(['j1']); expect(await ids(json.eq('vip', 1))).toEqual(['j1']); expect(await ids(json.eq('vip', 0))).toEqual(['j2']);
+    expect(await ids(json.oneOf('kind', ['gold', 'silver']))).toEqual(['j1', 'j2']); expect(await ids(json.oneOf('kind', []))).toEqual([]);
+    expect(await ids(json.cmp('n', '>=', 3))).toEqual(['j1', 'j2']); expect(await ids(json.cmp('kind', '<', 'h'))).toEqual(['j1']);
+    expect((await rawGet<{ s: number }>(db, sql`select sum(${json.num('n')}) as s from records where entity_type = 'x'`)).s).toBe(7);
+    expect((await getOne(db.select().from(R).where(sql`${R.id} = 'j1'`)))!.data).toEqual({ kind: 'gold', n: 3, vip: true, b: 1, a: 2 });
+    expect(Object.keys((await getOne(db.select().from(R).where(sql`${R.id} = 'j1'`)))!.data)).toEqual(['kind', 'n', 'vip', 'b', 'a']);
   });
 });
