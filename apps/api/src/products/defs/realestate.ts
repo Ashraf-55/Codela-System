@@ -38,8 +38,8 @@ const property: EntityDef = { key: 'property', module: 'properties', labelEn: 'P
     if (!data.locationId && proj?.data.locationId) data = { ...data, locationId: proj.data.locationId };
     if (data.buildingId) { const b = await ctx.get(String(data.buildingId)); if (!proj || b?.data.projectId !== proj.id) ctx.fail(400, 'VALIDATION_ERROR', 'This building belongs to another project'); if (!data.phaseId && b?.data.phaseId) data = { ...data, phaseId: b.data.phaseId }; }
     if (data.phaseId && (await ctx.get(String(data.phaseId)))?.data.projectId !== proj?.id) ctx.fail(400, 'VALIDATION_ERROR', 'This phase belongs to another project');
-    if (!data.locationId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the area (or a project that has one)');
-    if (!data.typeId && !proj) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the property type');
+    if (!data.locationId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the area (or a project that has one)', 'locationId');
+    if (!data.typeId && !proj) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the property type', 'typeId');
     // coordinates are optional decimal degrees ("30.0444"); both or neither, inside the valid range
     const pt = checkCoords(ctx, data); const lat = pt?.lat, lng = pt?.lng;
     // the advert title is built from type + area + place when left empty (the owner can still type their own); the map links come from the one map point

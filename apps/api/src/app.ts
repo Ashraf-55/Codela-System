@@ -500,7 +500,7 @@ export function createApp(opts: AppOptions) {
       for (const i of err.issues) (fields[i.path.join('.') || '_'] ??= []).push(i.message);
       return void res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input', messageAr: translateMessage('Invalid input'), fields } });
     }
-    if (err instanceof HttpError) return void res.status(err.status).json({ error: { code: err.code, message: err.message, messageAr: translateMessage(err.message), fields: err.fields, ...(err.fieldCodes ? { fieldCodes: err.fieldCodes, fieldMessages: err.fieldMessages } : {}) } });
+    if (err instanceof HttpError) return void res.status(err.status).json({ error: { code: err.code, message: err.message, messageAr: translateMessage(err.message), fields: err.fields, ...(err.fieldCodes ? { fieldCodes: err.fieldCodes, fieldMessages: err.fieldMessages && Object.fromEntries(Object.entries(err.fieldMessages).map(([k, m]) => [k, { ...m, ar: m.ar || (translateMessage(m.en) ?? m.en) }])) } : {}) } });
     if ((err as { type?: string })?.type === 'entity.too.large') return void res.status(413).json({ error: { code: 'FILE_TOO_LARGE', message: 'Request body is too large' } });
     if ((err as { type?: string })?.type === 'entity.parse.failed') return void res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Malformed JSON' } });
     logLine({ level: 'error', msg: 'unhandled error', requestId: req.requestId, method: req.method, path: req.path, error: String((err as Error)?.message ?? err).slice(0, 300) });

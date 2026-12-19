@@ -68,7 +68,9 @@ export function EntityForm({ def, record, prefill, onSaved }: { def: EntityMeta;
       if (!record) for (const [k, v] of Object.entries(prefill ?? {})) if (def.fields[k]?.hidden && v !== undefined && v !== '' && !(k in body)) body[k] = v;
       if (record && !Object.keys(body).length) { setMsg(t('saved')); setBusy(false); return; }
       const r = await api<Rec>(record ? `/tenant/p/${def.key}/${record.id}` : `/tenant/p/${def.key}?dupCheck=1${confirmDup ? '&force=1' : ''}`, { method: record ? 'PATCH' : 'POST', body }); onSaved(r.data);
-    } catch (x) { const a = x as ApiError & { fieldMessages?: Record<string, { ar: string; en: string }> }; const fm = a.fieldMessages; if (a.code === 'DUPLICATE_CONTACT') { setConfirmDup(true); setMsg(a.message); setBusy(false); void checkDup(); return; } setErrs(fm ? Object.fromEntries(Object.entries(fm).map(([k, m]) => [k, [m[locale]]])) : a.fields ?? {}); setMsg(a.code === 'VALIDATION_ERROR' ? (locale === 'ar' ? 'تأكد من الحقول المميّزة ثم أعد المحاولة' : 'Please fix the highlighted fields') : a.message); setBusy(false); }
+    } catch (x) { const a = x as ApiError & { fieldMessages?: Record<string, { ar: string; en: string }> }; const fm = a.fieldMessages; if (a.code === 'DUPLICATE_CONTACT') { setConfirmDup(true); setMsg(a.message); setBusy(false); void checkDup(); return; } const fe: Record<string, string[]> = fm ? Object.fromEntries(Object.entries(fm).map(([k, m]) => [k, [m[locale]]])) : a.fields ?? {}; setErrs(fe);
+      // "fix the highlighted fields" only when one of the form's own fields is marked; otherwise the rule's own message says what is wrong
+      const marked = Object.keys(fe).some((e) => fields.some(([k]) => e === k || e.startsWith(`${k}.`))); setMsg(a.code === 'VALIDATION_ERROR' && marked ? (locale === 'ar' ? 'تأكد من الحقول المميّزة ثم أعد المحاولة' : 'Please fix the highlighted fields') : a.message); setBusy(false); }
   }
   const control = (k: string, f: FieldMeta, v: Raw, on: (v: Raw) => void, id: string) => {
     if (f.type === 'bool') return <input id={id} type="checkbox" checked={!!v} onChange={(e) => on(e.target.checked)} />;
