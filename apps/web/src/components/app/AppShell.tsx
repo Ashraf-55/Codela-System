@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { themeToCssVars, type ProductSlug } from '@codela/design';
@@ -12,6 +13,8 @@ import { LocaleSwitch, ThemeToggle, useI18n } from '../Providers';
 import { QuickAdd } from './QuickAdd';
 import { Tour } from './Tour';
 import { TwoFactor } from '../TwoFactor';
+// Codela AI: loaded on its own, after the dashboard, so it adds nothing to the first load (and never to the public sites)
+const AssistantButton = dynamic(() => import('./Assistant').then((m) => m.AssistantButton), { ssr: false });
 
 export interface FieldMeta { type: string; required: boolean; readonly: boolean; hidden?: boolean; auto?: boolean; essential?: boolean; values?: string[]; entity?: string; default?: unknown; fields?: Record<string, FieldMeta>; labelAr?: string; labelEn?: string; valueLabels?: Record<string, [string, string]> }
 export interface GroupMeta { order: number; icon: string; ar: string; en: string }
@@ -174,7 +177,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div style={{ minWidth: 0 }}>
           <div className="topbar">
             <button className="btn sm menu-btn" onClick={() => setOpen((o) => !o)} aria-label="Menu">☰</button>
-            <GlobalSearch /><QuickAdd /><span className="grow" />
+            <GlobalSearch /><QuickAdd /><AssistantButton /><span className="grow" />
             <Link className="btn sm" href="/app/notifications" aria-label={unread > 0 ? `${t('notifications')} ${unread}` : t('notifications')}>🔔{unread > 0 && <span className="badge info">{unread}</span>}</Link>
             <span data-tour="lang" style={{ display: 'contents' }}><LocaleSwitch /></span><ThemeToggle /><button className="btn sm" onClick={logout}>{t('logout')}</button>
           </div>

@@ -37,7 +37,7 @@ run('npm', ['run', 'seed:demo'], { env: dbEnv, stdio: ['ignore', 'ignore', 'inhe
 run('npm', ['run', 'create-admin'], { env: { ...dbEnv, ADMIN_EMAIL: admin.email, ADMIN_PASSWORD: admin.password, ADMIN_TOTP_SECRET: admin.totp } });
 
 step(`3/4 API on :${API_PORT}, web on :${WEB_PORT}`);
-start('API', 'npm', ['run', 'start:api'], ROOT, { ...dbEnv, PORT: String(API_PORT), E2E_RELAX_RATE_LIMITS: '1', SECRETS_KEY: process.env.SECRETS_KEY ?? 'verify-only-secrets-key-not-for-production' }); // SECRETS_KEY: webhooks and ETA secrets are sealed with it
+start('API', 'npm', ['run', 'start:api'], ROOT, { ...dbEnv, PORT: String(API_PORT), E2E_RELAX_RATE_LIMITS: '1', SECRETS_KEY: process.env.SECRETS_KEY ?? 'verify-only-secrets-key-not-for-production', AI_PROVIDER: 'demo' }); // AI_PROVIDER demo: the offline AI model on CI (no key). SECRETS_KEY: webhooks and ETA secrets are sealed with it
 start('web', 'npx', ['next', 'start', '-p', String(WEB_PORT)], join(ROOT, 'apps/web'), { API_URL: `http://127.0.0.1:${API_PORT}` });
 await waitFor(`http://127.0.0.1:${API_PORT}/api/v1/health`, 'the API'); await waitFor(`http://127.0.0.1:${WEB_PORT}/login`, 'the web app');
 

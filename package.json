@@ -28,7 +28,8 @@
     "clean:test-data": "npm run clean:test-data -w @codela/api --",
     "parties:backfill": "npm run parties:backfill -w @codela/api --",
     "loadtest": "npm run loadtest -w @codela/api --",
-    "connect:live-check": "tsx apps/api/src/connect/live-check.ts"
+    "connect:live-check": "tsx apps/api/src/connect/live-check.ts",
+    "ai:live-check": "npm run ai:live-check -w @codela/api"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

@@ -47,9 +47,13 @@ import { deliveryWebhooks } from './delivery-webhooks';
 import { gateUserLogin, twoFactorRouter } from './login-gate';
 import { REPO_ROOT } from './env';
 import path from 'node:path';
+import { aiRouter } from './ai/routes';
+import { makeDispatch } from './ai/dispatch';
+import { providerFromEnv, type AiProvider } from './ai/provider';
 
 export interface AppOptions { globalRateLimitMax?: number; providers?: Providers; paymentProvider?: ProviderChoice; webhookSecrets?: Record<string, string>; trustProxy?: TrustProxySetting; uploadDir?: string; /** tests: an S3 storage against a fake server */ uploadStorage?: FileStorage; portalEmailVerification?: boolean; publicFormRateLimitMax?: number; rootDomain?: string; resolveTxt?: ResolveTxt; sandboxBilling?: boolean; db: Db; secureCookies?: boolean; csrfSecret?: string; authRateLimitMax?: number; sessionDays?: number ; staffEmailVerification?: boolean; publicUrl?: string;
   /** P1-5: where the JSON request log goes (default stdout; off under unit tests unless given). */ log?: LogSink | false;
+  /** Codela AI (TD-4): the language-model provider; default = Claude when ANTHROPIC_API_KEY is set, else none (the assistant says it is not configured). Tests pass a FakeProvider. */ aiProvider?: AiProvider | null;
   /** P1-3: platform staff must turn on two-step sign-in (default on; PLATFORM_MFA_REQUIRED=0 turns it off, local development only). */ platformMfaRequired?: boolean }
 
 const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
@@ -337,6 +341,9 @@ export function createApp(opts: AppOptions) {
   authed.use(outboxRouter(db, providers));
   authed.use('/tenant/developers', developersRouter(db, providers)); // Codela Connect: API keys and webhooks (Settings → Developers)
   authed.use('/tenant/auto/eta', etaRouter(db));
+  // Codela AI: its tools run the routes below as the signed-in user, through the same guard and router stack as a browser request
+  const inner = express.Router(); inner.use('/tenant', (req, res, next) => writableGuard(req, res, next)); inner.use(authed);
+  authed.use('/tenant/ai', aiRouter(db, { provider: opts.aiProvider === undefined ? providerFromEnv() : opts.aiProvider, dispatch: makeDispatch(inner) }));
   authed.use('/tenant', productTenantRouter(db));
   authed.use('/tenant/medical', medicalRouter(db));
   authed.use('/tenant/realestate', realestateRouter(db));
@@ -458,12 +465,13 @@ export function createApp(opts: AppOptions) {
   api.use('/platform', platformRouter(db, { secure, csrfSecret, sessionMs, authLimiter, uploadDir, mfaRequired: opts.platformMfaRequired ?? process.env.PLATFORM_MFA_REQUIRED !== '0' }));
   api.use(['/auth/me', '/auth/logout', '/auth/2fa', '/tenant', '/search'], authenticate(db, csrfSecret));
   // Lapsed subscriptions are read-only: writes blocked (402) except billing + notification routes. Data is never deleted.
-  api.use('/tenant', (req, _res, next) => {
+  const writableGuard = (req: Request, _res: Response, next: NextFunction) => {
     try {
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !/^\/(subscription|notifications)(\/|$)/.test(req.path)) assertWritable(db, req.auth!.tenantId);
       next();
     } catch (e) { next(e); }
-  });
+  };
+  api.use('/tenant', writableGuard);
   api.use(authed);
   api.use((_req, _res, next) => next(notFound('Route not found')));
   app.use('/api/v1', api);

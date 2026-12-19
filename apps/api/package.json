@@ -13,9 +13,11 @@
     "clean:test-data": "tsx src/clean-test-data.ts",
     "parties:backfill": "tsx src/parties-backfill.ts",
     "loadtest": "tsx src/bench/loadtest.ts",
-    "backup:live-check": "tsx src/backup.ts live-check"
+    "backup:live-check": "tsx src/backup.ts live-check",
+    "ai:live-check": "tsx src/ai/live-check.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@codela/db": "*",
     "@codela/design": "*",
     "@codela/shared": "*",

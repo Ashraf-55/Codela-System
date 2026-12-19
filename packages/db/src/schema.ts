@@ -526,6 +526,42 @@ export const jobRuns = sqliteTable('job_runs', {
   error: text('error'),
 }, (t) => [uniqueIndex('job_runs_running_uq').on(t.name).where(sql`${t.status} = 'running'`), index('job_runs_name_ix').on(t.name, t.startedAt)]);
 
+// ---------- Codela AI (CODELA 2.0 phase 2, migration 0033) ----------
+/** Per business: the assistant is off until the owner turns it on; an optional lower monthly cap; the separate consent for medical data. */
+export const aiSettings = sqliteTable('ai_settings', {
+  tenantId: text('tenant_id').primaryKey().references(() => tenants.id, { onDelete: 'cascade' }),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+  monthlyBudgetMicros: integer('monthly_budget_micros'),
+  medicalConsentAt: text('medical_consent_at'),
+  medicalConsentBy: text('medical_consent_by'),
+  updatedAt: updatedAt(),
+});
+/** Tokens and cost in integer micro-dollars per business per month (the cost cap). */
+export const aiUsage = sqliteTable('ai_usage', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  month: text('month').notNull(),
+  requests: integer('requests').notNull().default(0),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  costMicros: integer('cost_micros').notNull().default(0),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('ai_usage_tenant_month_uq').on(t.tenantId, t.month)]);
+/** A change the assistant suggested: applied only when the same user confirms it, through the normal route. */
+export const aiProposals = sqliteTable('ai_proposals', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(), // create | update
+  entity: text('entity').notNull(),
+  recordId: text('record_id'),
+  data: text('data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+  status: text('status').notNull().default('pending'), // pending | confirmed | dismissed | failed
+  resultId: text('result_id'),
+  createdAt: createdAt(),
+  decidedAt: text('decided_at'),
+}, (t) => [index('ai_proposals_tenant_ix').on(t.tenantId, t.userId, t.status), index('ai_proposals_user_ix').on(t.userId)]);
+
 // ---------- Codela Connect (CODELA 2.0 Phase 3) ----------
 /** Tenant API keys. Only the SHA-256 of the key is kept (the key is shown once); `prefix` is the short visible start. `scopes` are existing permission keys. */
 export const apiKeys = sqliteTable('api_keys', {
