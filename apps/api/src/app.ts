@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { defaultResolveTxt, siteRouters, type ResolveTxt } from './site';
 import { platformRouter } from './platform-admin';
 import { dispatchQueued, outboxRouter, type Providers } from './outbox';
+import { developersRouter } from './connect/routes';
 import { applyPaymentResult, billingRouters, resolveGateways, startCheckout, type ProviderChoice } from './billing';
 import { getProduct } from './products/registry';
 import { productPublicRouter, productTenantRouter } from './products/routes';
@@ -333,6 +334,7 @@ export function createApp(opts: AppOptions) {
   fleetDriverRoutes(authed, db, { uploadDir, hashPassword, assertWithinLimit, audit, isUnique });
   buildRoutes(authed, db);
   authed.use(outboxRouter(db, providers));
+  authed.use('/tenant/developers', developersRouter(db, providers)); // Codela Connect: API keys and webhooks (Settings → Developers)
   authed.use('/tenant/auto/eta', etaRouter(db));
   authed.use('/tenant', productTenantRouter(db));
   authed.use('/tenant/medical', medicalRouter(db));

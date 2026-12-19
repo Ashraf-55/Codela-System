@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api } from '@/lib/api';
-import { ErrorBox, Loading, useAsync } from '@/components/app/AppShell';
+import Link from 'next/link';
+import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
 import { TwoFactor } from '@/components/TwoFactor';
 import { StaffAvatar } from '@/components/StaffAvatar';
@@ -13,7 +14,7 @@ const PREF_LABELS: [keyof Prefs, string, string][] = [['email', 'رسائل ال
 const CURRENCIES = ['EGP', 'SAR', 'AED', 'KWD', 'QAR', 'BHD', 'OMR', 'USD', 'EUR'];
 const ZONES = ['Africa/Cairo', 'Asia/Riyadh', 'Asia/Dubai', 'Asia/Kuwait', 'Asia/Qatar', 'Asia/Bahrain', 'Asia/Muscat', 'Europe/London', 'UTC'];
 export default function Settings() {
-  const { t, locale } = useI18n(); const res = useAsync(() => api<S>('/tenant/settings'), []); const [v, setV] = useState<S | null>(null); const [tax, setTax] = useState('0'); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const { t, locale } = useI18n(); const app = useApp(); const res = useAsync(() => api<S>('/tenant/settings'), []); const [v, setV] = useState<S | null>(null); const [tax, setTax] = useState('0'); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => { if (res.data) { setV(res.data.data); setTax(String(res.data.data.taxBp / 100)); } }, [res.data]);
   if (res.error) return <ErrorBox error={res.error} retry={res.reload} />; if (!v) return <Loading />;
   async function save(e: FormEvent) { e.preventDefault(); setMsg(null); const taxBp = Math.round(Number(tax) * 100); if (!Number.isFinite(taxBp)) return setMsg({ ok: false, text: 'tax' });
@@ -35,6 +36,9 @@ export default function Settings() {
               <input className="ltr" type="number" min={d.min} max={d.max} step={1} value={v.productSettings?.[k] ?? d.default} onChange={(e) => setV({ ...v, productSettings: { ...(v.productSettings ?? {}), [k]: Math.round(Number(e.target.value)) } })} />
               <span className="hint">{(locale === 'ar' ? d.hintAr : d.hintEn) ?? ''} ({d.min}–{d.max})</span></label>)}</div></fieldset>))}
         <div><button className="btn primary">{t('save')}</button></div></form>
+      {app.can('developers.manage') && <Link href="/app/settings/developers" className="card row between" style={{ textDecoration: 'none', color: 'inherit' }} data-testid="developers-link">
+        <span className="stack" style={{ gap: 2 }}><b>{locale === 'ar' ? 'المطورين' : 'Developers'}</b><span className="small muted">{locale === 'ar' ? 'مفاتيح API وروابط Webhook لربط نظامك ببرامج أخرى' : 'API keys and webhooks to connect your system to other software'}</span></span>
+        <span aria-hidden="true">{locale === 'ar' ? '←' : '→'}</span></Link>}
       <StaffAvatar locale={locale} />
       <TeamSecurity locale={locale} value={{ requireMfa: !!v.requireMfa, idleMinutes: v.idleMinutes ?? 720 }} onSaved={res.reload} />
       <TwoFactor scope="tenant" locale={locale} required={!!v.requireMfa} /></>

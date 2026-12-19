@@ -232,6 +232,13 @@
       "when": 1799200000000,
       "tag": "0032_pause_advanced_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1799300000000,
+      "tag": "0034_connect",
+      "breakpoints": true
     }
   ]
 }

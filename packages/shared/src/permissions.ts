@@ -2,6 +2,7 @@ export const PERMISSIONS = [
   'customers.read', 'customers.create', 'customers.update', 'customers.delete',
   'employees.read', 'employees.manage', 'roles.manage',
   'tenant.settings', 'subscription.manage', 'reports.read', 'search.use', 'audit.read', 'domains.manage',
+  'developers.manage', // Codela Connect: API keys and webhooks (the owner has it through '*'; a custom role can be given it)
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 

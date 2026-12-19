@@ -9,7 +9,9 @@ import { ensureProductRole } from './role-sync';
 import type { ProductDef } from './products/framework';
 
 /** Core permissions an owner may hand to a custom role. Owner-only powers (roles, employees.manage, billing, settings, domains) are never grantable, so a custom role cannot escalate. */
-const CORE_GRANTABLE = ['reports.read', 'search.use', 'audit.read', 'employees.read'];
+const CORE_GRANTABLE = ['reports.read', 'search.use', 'audit.read', 'employees.read', 'developers.manage'];
+/** What an API key may carry: the product's module actions and the core read permissions; never the power to manage keys and webhooks itself. */
+export const keyGrantable = (p: ProductDef) => new Set([...grantable(p)].filter((x) => x !== 'developers.manage'));
 const RESERVED = new Set(['owner', 'manager', 'employee', 'driver', 'admin', 'super_admin', 'support', 'finance', 'sales']);
 const ROLE_NAME = /^[a-z][a-z_]{2,29}$/; // same alphabet employee creation accepts
 

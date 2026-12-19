@@ -3,11 +3,9 @@ import { useEffect, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
+import { PermissionMatrix, type PermissionCatalog as Catalog } from '@/components/app/PermissionMatrix';
 
 interface Role { name: string; labelEn: string; labelAr: string; custom: boolean; permissions?: string[] }
-interface Catalog { modules: { module: string; labelEn: string; labelAr: string; actions: string[] }[]; core: string[] }
-const ACTION_AR: Record<string, string> = { read: 'عرض', create: 'إضافة', update: 'تعديل', delete: 'حذف', approve: 'اعتماد', export: 'تصدير' };
-const CORE_AR: Record<string, string> = { 'reports.read': 'التقارير', 'search.use': 'البحث', 'audit.read': 'سجل العمليات', 'employees.read': 'عرض الموظفين' };
 
 /** Custom roles: the owner picks, per module, which actions a job role may perform. The API enforces them on every request. */
 export default function RolesPage() {
@@ -42,9 +40,7 @@ export default function RolesPage() {
       {editing && <section className="card stack" aria-label={t('محرر الدور', 'Role editor')}>
         <h3>{editing === '__new' ? t('دور جديد', 'New role') : `${t('تعديل', 'Edit')} ${editing}`}</h3>
         {editing === '__new' && <label className="field">{t('اسم الدور (حروف إنجليزية صغيرة و _)', 'Role name (lowercase letters and _)')}<input className="ltr" value={name} maxLength={30} pattern="[a-z][a-z_]{2,29}" onChange={(e) => setName(e.target.value.toLowerCase())} required /></label>}
-        <div className="table-wrap"><table><thead><tr><th scope="col">{t('القسم', 'Module')}</th>{['read', 'create', 'update', 'delete', 'approve', 'export'].map((a) => <th key={a} scope="col">{locale === 'ar' ? ACTION_AR[a] : a}</th>)}</tr></thead>
-          <tbody>{catalog.modules.map((m) => <tr key={m.module}><th scope="row">{locale === 'ar' ? m.labelAr : m.labelEn}</th>{['read', 'create', 'update', 'delete', 'approve', 'export'].map((a) => <td key={a}>{m.actions.includes(a) ? <input type="checkbox" aria-label={`${m.module} ${a}`} checked={perms.has(`${m.module}.${a}`)} onChange={() => toggle(`${m.module}.${a}`)} /> : <span aria-hidden="true" className="muted">—</span>}</td>)}</tr>)}</tbody></table></div>
-        <div className="row" style={{ flexWrap: 'wrap' }}>{catalog.core.map((p) => <label key={p} className="row"><input type="checkbox" checked={perms.has(p)} onChange={() => toggle(p)} />{locale === 'ar' ? CORE_AR[p] ?? p : p}</label>)}</div>
+        <PermissionMatrix catalog={catalog} perms={perms} toggle={toggle} locale={locale} />
         <div className="row"><button className="btn primary" disabled={busy || perms.size === 0 || (editing === '__new' && name.length < 3)} onClick={save}>{busy ? '…' : t('حفظ', 'Save')}</button><button className="btn" onClick={() => setEditing(null)}>{t('إلغاء', 'Cancel')}</button></div></section>}
     </>
   );

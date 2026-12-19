@@ -1,5 +1,4 @@
 import { Router, type Request } from 'express';
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { hasPermission } from '@codela/shared';
@@ -9,6 +8,7 @@ import { productOf } from './products/routes';
 import { makeHookCtx } from './products/store';
 import type { HookCtx, RecordRow } from './products/framework';
 import { buildEtaDocument } from './products/shared/eta';
+import { seal, secretsKeyReady, unseal } from './secrets';
 
 /* Egyptian e-invoicing (ETA) for Auto: build and check the document, then send it with the company's own credentials.
  * - The client secret is typed once by the owner and kept encrypted (AES-256-GCM) with SECRETS_KEY from the server's environment;
@@ -18,11 +18,9 @@ import { buildEtaDocument } from './products/shared/eta';
  * - Every send is one etaSubmission row and one audit row. Nothing here is faked: without credentials the answer is 501, not "sent". */
 const HOSTS = { preprod: { id: 'https://id.preprod.eta.gov.eg', api: 'https://api.preprod.invoicing.eta.gov.eg' }, prod: { id: 'https://id.eta.gov.eg', api: 'https://api.invoicing.eta.gov.eg' } } as const;
 const refBody = z.object({ entity: z.enum(['sale', 'saleReturn', 'invoice']), id: z.string().min(1).max(64) });
-const secretKey = () => { const k = process.env.SECRETS_KEY; return k && k.length >= 16 ? createHash('sha256').update(k).digest() : null; };
+const secretKey = secretsKeyReady; // shared with every other stored secret (secrets.ts)
 const settingKey = (tenantId: string) => `eta-secret:${tenantId}`; // never listed by the platform settings API (it only serves its own fixed keys)
 
-function seal(plain: string) { const key = secretKey()!; const iv = randomBytes(12); const c = createCipheriv('aes-256-gcm', key, iv); const data = Buffer.concat([c.update(plain, 'utf8'), c.final()]); return { iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: data.toString('base64') }; }
-function open(v: { iv: string; tag: string; data: string }) { const key = secretKey(); if (!key) return null; try { const d = createDecipheriv('aes-256-gcm', key, Buffer.from(v.iv, 'base64')); d.setAuthTag(Buffer.from(v.tag, 'base64')); return Buffer.concat([d.update(Buffer.from(v.data, 'base64')), d.final()]).toString('utf8'); } catch { return null; } }
 
 export function etaRouter(db: Db) {
   const r = Router();
@@ -30,7 +28,7 @@ export function etaRouter(db: Db) {
   const shop = (req: Request) => { const p = productOf(db, req.auth!.tenantId); if (!p.entities.some((e) => e.key === 'etaProfile')) throw notFound('Route not found'); return p; };
   const ctxOf = (req: Request, d: Db): HookCtx => makeHookCtx({ db: d, tenantId: req.auth!.tenantId, userId: req.auth!.userId, product: shop(req) }, d);
   const profileOf = (ctx: HookCtx) => ctx.find('etaProfile', {})[0] as RecordRow | undefined;
-  const secretOf = (tenantId: string) => { const v = db.select().from(platformSettings).where(eq(platformSettings.key, settingKey(tenantId))).get()?.value as { iv: string; tag: string; data: string } | undefined; return v ? open(v) : null; };
+  const secretOf = (tenantId: string) => { const v = db.select().from(platformSettings).where(eq(platformSettings.key, settingKey(tenantId))).get()?.value as { iv: string; tag: string; data: string } | undefined; return v ? unseal(v) : null; };
   const sourceOf = (ctx: HookCtx, entity: string, id: string) => { const s = ctx.get(id); if (!s || s.entityType !== entity) throw notFound('Document not found'); return s; };
   const versionOf = (profile: RecordRow | undefined) => (profile?.data.environment === 'prod' || process.env.ETA_SIGNER_URL ? '1.0' : '0.9') as '1.0' | '0.9';
 

@@ -6,6 +6,21 @@ import { ENUM_LABELS, FIELD_LABELS } from './products/labels';
 import { PRODUCTS } from './products/registry';
 
 export const MESSAGE_AR: Record<string, string> = {
+  // Codela Connect (Settings → Developers)
+  'API keys cannot be used for this request': 'لا يمكن استخدام مفاتيح API في هذا الطلب',
+  'This API key was revoked or has expired': 'مفتاح API هذا أُلغي أو انتهت صلاحيته',
+  'API key not found or already revoked': 'مفتاح API غير موجود أو أُلغي بالفعل',
+  'Webhook endpoint not found': 'رابط الـWebhook غير موجود',
+  'Webhooks are not available yet: the server has no SECRETS_KEY to protect signing secrets': 'الـWebhooks غير متاحة بعد: الخادم لا يحتوي على مفتاح التشفير SECRETS_KEY لحماية مفاتيح التوقيع',
+  'Switch the endpoint on first': 'شغّل الرابط أولًا',
+  'Delivery not found': 'عملية الإرسال غير موجودة',
+  'Invalid URL': 'رابط غير صالح',
+  'The URL must start with https://': 'يجب أن يبدأ الرابط بـ https://',
+  'The URL must start with https:// or http://': 'يجب أن يبدأ الرابط بـ https:// أو http://',
+  'The URL must not contain a user name or password': 'يجب ألا يحتوي الرابط على اسم مستخدم أو كلمة مرور',
+  'The URL is too long': 'الرابط طويل جدًا',
+  'This port is not allowed': 'هذا المنفذ غير مسموح به',
+  'Private and local addresses are not allowed': 'العناوين الخاصة والمحلية غير مسموح بها',
   'This phase belongs to another project': 'هذه المرحلة تابعة لمشروع آخر',
   'Unknown property': 'العقار غير موجود',
   'This property is not for sale': 'هذا العقار ليس للبيع',
@@ -681,6 +696,10 @@ const enumAr = (v: string) => ENUM_LABELS[v]?.[0] ?? v.replace(/_/g, ' ');
 
 type Rule = [RegExp, (m: RegExpExecArray) => string];
 const RULES: Rule[] = [
+  [/^These permissions cannot be given to this key: (.+)$/, (m) => `لا يمكن إعطاء هذه الصلاحيات لهذا المفتاح: ${m[1]}`],
+  [/^Unknown or not allowed events: (.+)$/, (m) => `أحداث غير معروفة أو غير مسموح بها: ${m[1]}`],
+  [/^At most (\d+) active API keys; revoke one first$/, (m) => `الحد الأقصى ${m[1]} مفاتيح API فعّالة؛ ألغِ مفتاحًا أولًا`],
+  [/^At most (\d+) webhook endpoints$/, (m) => `الحد الأقصى ${m[1]} روابط Webhook`],
   [/^Cannot change (.+) from (.+) to (.+)$/, (m) => `لا يمكن تغيير حالة ${entityLabel(m[1])} من «${enumAr(m[2])}» إلى «${enumAr(m[3])}»`],
   [/^Cannot delete: referenced by (\d+) (.+) record\(s\)$/, (m) => `لا يمكن الحذف: مرتبط بـ ${m[1]} من سجلات «${entityLabel(m[2])}»`],
   [/^find\((.+)\) matched more than (\d+) records; this operation needs a bounded query$/, (m) => `بحث «${entityLabel(m[1])}» رجع أكثر من ${m[2]} سجل؛ هذه العملية تحتاج استعلامًا محدودًا`],

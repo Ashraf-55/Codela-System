@@ -1,12 +1,15 @@
 import type { NextFunction, Request, Response } from 'express';
-import { and, eq } from 'drizzle-orm';
-import { memberships, rolePermissions, roles, sessions, tenants, users, type Db } from '@codela/db';
+import { eq } from 'drizzle-orm';
+import { sessions, tenants, users, type Db } from '@codela/db';
 import { hasPermission } from '@codela/shared';
 import { csrfFor, safeEqual, sha256 } from './security';
 import { HttpError, forbidden, unauthorized } from './errors';
+import { authenticateApiKey, bearerKey } from './connect/api-keys';
+import { activeRole } from './access';
 
 export interface AuthContext {
   userId: string; tenantId: string; sessionToken: string; roleName: string; permissions: string[]; mfaSetupRequired?: boolean;
+  /** set when the request came with an API key (Codela Connect) instead of a session; userId is then the key's creator */ apiKeyId?: string;
 }
 declare module 'express-serve-static-core' { interface Request { auth?: AuthContext } }
 
@@ -31,7 +34,12 @@ export function authenticate(db: Db, csrfSecret: string) {
   return (req: Request, _res: Response, next: NextFunction) => {
     try {
       const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
-      if (!token) throw unauthorized();
+      if (!token) {
+        // Codela Connect: a tenant API key instead of a session (no cookie, so no CSRF to check); see connect/api-keys.ts
+        const key = bearerKey(req.get('authorization'));
+        if (key) return void authenticateApiKey(db, key, req.originalUrl).then((a) => { req.auth = a; next(); }, next);
+        throw unauthorized();
+      }
       const row = db.select({
         id: sessions.id, userId: sessions.userId, tenantId: sessions.tenantId, expiresAt: sessions.expiresAt, lastSeenAt: sessions.lastSeenAt, createdAt: sessions.createdAt,
         userStatus: users.status, tenantStatus: tenants.status, totp: users.totpEnabled, requireMfa: tenants.requireMfa, idleMinutes: tenants.idleMinutes,
@@ -45,9 +53,7 @@ export function authenticate(db: Db, csrfSecret: string) {
       const mfaSetupRequired = row.requireMfa && !row.totp;
       if (mfaSetupRequired && !MFA_SETUP_PATHS.test(req.originalUrl)) throw new HttpError(403, 'MFA_SETUP_REQUIRED', 'Your business requires two-step sign-in. Turn it on to continue.');
 
-      const m = db.select({ roleId: memberships.roleId, roleName: roles.name }).from(memberships)
-        .innerJoin(roles, eq(roles.id, memberships.roleId))
-        .where(and(eq(memberships.userId, row.userId), eq(memberships.tenantId, row.tenantId), eq(memberships.status, 'active'))).get();
+      const m = activeRole(db, row.userId, row.tenantId);
       if (!m) throw unauthorized();
 
       if (MUTATING.has(req.method)) {
@@ -56,8 +62,7 @@ export function authenticate(db: Db, csrfSecret: string) {
         const expected = csrfFor(token, csrfSecret);
         if (!header || !safeEqual(header, expected) || !safeEqual(cookie, expected)) throw forbidden('Invalid CSRF token');
       }
-      const permissions = db.select({ p: rolePermissions.permission }).from(rolePermissions)
-        .where(eq(rolePermissions.roleId, m.roleId)).all().map((r) => r.p);
+      const permissions = m.permissions;
       req.auth = { userId: row.userId, tenantId: row.tenantId, sessionToken: token, roleName: m.roleName, permissions, mfaSetupRequired };
       next();
     } catch (e) { next(e); }

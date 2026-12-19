@@ -407,6 +407,7 @@ export const notificationOutbox = sqliteTable('notification_outbox', {
   lastError: text('last_error'),
   sentAt: text('sent_at'),
   providerId: text('provider_id'), // message id returned by the provider; delivery receipts are matched on it
+  responseStatus: integer('response_status'), // webhook deliveries (channel 'webhook'): the HTTP status of the last attempt
   createdAt: createdAt(),
 }, (t) => [index('outbox_tenant_ix').on(t.tenantId, t.createdAt), index('outbox_provider_ix').on(t.providerId), index('outbox_status_ix').on(t.status, t.createdAt)]);
 
@@ -524,3 +525,36 @@ export const jobRuns = sqliteTable('job_runs', {
   count: integer('count').notNull().default(0),
   error: text('error'),
 }, (t) => [uniqueIndex('job_runs_running_uq').on(t.name).where(sql`${t.status} = 'running'`), index('job_runs_name_ix').on(t.name, t.startedAt)]);
+
+// ---------- Codela Connect (CODELA 2.0 Phase 3) ----------
+/** Tenant API keys. Only the SHA-256 of the key is kept (the key is shown once); `prefix` is the short visible start. `scopes` are existing permission keys. */
+export const apiKeys = sqliteTable('api_keys', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  createdBy: text('created_by').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  prefix: text('prefix').notNull(),
+  keyHash: text('key_hash').notNull(),
+  scopes: text('scopes', { mode: 'json' }).$type<string[]>().notNull(),
+  expiresAt: text('expires_at'),
+  revokedAt: text('revoked_at'),
+  lastUsedAt: text('last_used_at'),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('api_keys_hash_uq').on(t.keyHash), index('api_keys_tenant_ix').on(t.tenantId, t.createdAt), index('api_keys_creator_ix').on(t.createdBy)]);
+
+/** Outbound webhook endpoints. Their deliveries are notification_outbox rows (channel 'webhook', to_addr = endpoint id). `secret` is sealed with SECRETS_KEY. */
+export const webhookEndpoints = sqliteTable('webhook_endpoints', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  createdBy: text('created_by').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  url: text('url').notNull(),
+  description: text('description'),
+  events: text('events', { mode: 'json' }).$type<string[]>().notNull(),
+  secret: text('secret', { mode: 'json' }).$type<{ iv: string; tag: string; data: string }>().notNull(),
+  status: text('status').notNull().default('active'), // active | disabled
+  failureCount: integer('failure_count').notNull().default(0), // deliveries in a row that used up every attempt
+  disabledReason: text('disabled_reason'),
+  lastDeliveryAt: text('last_delivery_at'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('webhook_endpoints_tenant_ix').on(t.tenantId, t.status), index('webhook_endpoints_creator_ix').on(t.createdBy)]);
