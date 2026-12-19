@@ -31,6 +31,7 @@ import { restaurantRouter } from './restaurant-routes';
 import { etaRouter } from './eta-routes';
 import { parseTrustProxy, type TrustProxySetting } from './trust-proxy';
 import { providersFromEnv } from './providers/notify';
+import { ssoPublicRouter, ssoTenantRouter } from './sso';
 import { filesRouters, storageFromEnv, useStorage, type FileStorage } from './uploads';
 import { manualPaymentTenantRouter } from './manual-payments';
 import { portalRouter } from './portal';
@@ -333,6 +334,7 @@ export function createApp(opts: AppOptions) {
   useStorage(uploadDir, opts.uploadStorage ?? storageFromEnv(uploadDir)); // local disk (default) or UPLOAD_STORAGE=s3: one storage layer for every upload
   const fr = filesRouters(db, { uploadDir });
   api.use(accountRecoveryRouter(db, { secure, csrfSecret, limiter: authLimiter, publicUrl, afterEnqueue }));
+  api.use(ssoPublicRouter(db, { csrfSecret, secure, publicUrl, limiter: authLimiter, startSession })); // company sign-in (OIDC) next to the password login
   api.use('/public', portalRouter(db, { secure, csrfSecret, sessionMs, limiter: authLimiter, resolveTenant: site.resolveTenant,
     requireEmailVerification: opts.portalEmailVerification ?? (process.env.PORTAL_REQUIRE_EMAIL_VERIFICATION ? process.env.PORTAL_REQUIRE_EMAIL_VERIFICATION === '1' : secure),
     afterEnqueue: async (tenantId) => dispatchQueued(db, providers, tenantId), uploadDir }));
@@ -343,6 +345,7 @@ export function createApp(opts: AppOptions) {
   authed.use('/auth/2fa', twoFactorRouter(db, (req) => req.auth!.userId, 'Codela', async (req) => !!(await getOne(db.select({ r: tenants.requireMfa }).from(tenants).where(eq(tenants.id, req.auth!.tenantId))))?.r));
   authed.use(fr.authed);
   authed.use(staffAvatarRouter(db, uploadDir));
+  authed.use(ssoTenantRouter(db));
   authed.use(site.authed);
   authed.use(billing.authed);
   authed.use(manualPaymentTenantRouter(db, { uploadDir }));

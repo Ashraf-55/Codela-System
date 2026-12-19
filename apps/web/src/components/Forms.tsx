@@ -48,6 +48,51 @@ export function LoginForm({ platform = false }: { platform?: boolean }) {
   );
 }
 
+/** Company sign-in (SSO): the business address, then the company's own sign-in page; it comes back to /login/sso. Shown under the password form. */
+export function SsoStart() {
+  const { locale } = useI18n(); const t = (ar: string, en: string) => (locale === 'ar' ? ar : en); const [open, setOpen] = useState(false); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  async function go(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const slug = String(new FormData(e.currentTarget).get('tenant') ?? '').trim().toLowerCase(); setBusy(true); setErr('');
+    try { const r = await api<{ url: string }>('/auth/sso/start', { method: 'POST', body: { tenant: slug } }); window.location.assign(r.data.url); }
+    catch (x) { setErr((x as ApiError).message); setBusy(false); }
+  }
+  if (!open) return <button type="button" className="btn" onClick={() => setOpen(true)}>{t('الدخول بحساب الشركة (SSO)', 'Sign in with your company account (SSO)')}</button>;
+  return (
+    <form className="stack" onSubmit={go} aria-label={t('الدخول بحساب الشركة', 'Company sign-in')}>
+      {err && <div className="alert error" role="alert">{err}</div>}
+      <label className="field">{t('عنوان النشاط', 'Business address')}<input name="tenant" required autoComplete="organization" className="ltr" placeholder="my-business" autoFocus /><span className="hint">{t('الجزء الأول من رابط نشاطك، مثل my-business.codela.tech', 'The first part of your business link, e.g. my-business.codela.tech')}</span></label>
+      <button className="btn primary" disabled={busy}>{t('متابعة لصفحة دخول الشركة', 'Continue to your company sign-in')}</button>
+    </form>
+  );
+}
+
+/** Back from the company's sign-in page: finish the sign-in, asking for the authenticator code when the account uses one. */
+export function SsoReturn() {
+  const { locale } = useI18n(); const t = (ar: string, en: string) => (locale === 'ar' ? ar : en); const router = useRouter();
+  const [step, setStep] = useState<'busy' | 'otp' | 'error'>('busy'); const [err, setErr] = useState(''); const [sending, setSending] = useState(false);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search); const state = q.get('state') ?? ''; const code = q.get('code') ?? undefined; const error = q.get('error') ?? undefined;
+    window.history.replaceState(null, '', '/login/sso'); // the one-time code never stays in the address bar or history
+    api<{ status: 'ok' | 'otp' }>('/auth/sso/callback', { method: 'POST', body: { state, code, error } })
+      .then((r) => { if (r.data.status === 'otp') setStep('otp'); else { router.push('/app'); router.refresh(); } })
+      .catch((x) => { setErr((x as ApiError).message); setStep('error'); });
+  }, [router]);
+  async function otp(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setSending(true); setErr('');
+    try { await api('/auth/sso/complete', { method: 'POST', body: { otp: String(new FormData(e.currentTarget).get('otp') ?? '') } }); router.push('/app'); router.refresh(); }
+    catch (x) { const a = x as ApiError; setErr(a.message); setSending(false); if (a.code === 'ACCOUNT_LOCKED' || a.code === 'SSO_FAILED') setStep('error'); }
+  }
+  if (step === 'busy') return <p role="status" aria-live="polite">{t('جارٍ إكمال الدخول…', 'Finishing sign-in…')}</p>;
+  if (step === 'error') return <div className="stack"><div className="alert error" role="alert">{err}</div><a className="btn" href="/login">{t('العودة لتسجيل الدخول', 'Back to sign-in')}</a></div>;
+  return (
+    <form className="stack" onSubmit={otp}>
+      {err && <div className="alert error" role="alert">{err}</div>}
+      <label className="field">{t('رمز التحقق (6 أرقام)', 'Verification code (6 digits)')}<input name="otp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoComplete="one-time-code" autoFocus className="ltr" /></label>
+      <button className="btn primary" disabled={sending}>{t('دخول', 'Sign in')}</button>
+    </form>
+  );
+}
+
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 38);
 export function RegisterForm({ products, initialProduct }: { products: { slug: string; name: string }[]; initialProduct: string }) {
   const { t, locale } = useI18n(); const router = useRouter(); const [errs, setErrs] = useState<Record<string, string[]>>({}); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false); const [slug, setSlug] = useState('');

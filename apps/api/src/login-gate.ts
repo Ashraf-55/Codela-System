@@ -20,6 +20,14 @@ export async function gateUserLogin(db: Db, user: typeof users.$inferSelect | un
   if (isLocked(user.lockedUntil)) throw locked();
   const fail = async () => { const st = nextFailureState(user.failedLogins); await db.update(users).set(st).where(eq(users.id, user.id)); return st.lockedUntil ? locked() : null; };
   if (!ok) throw await fail() ?? invalid();
+  await checkSecondFactor(db, user, otp);
+}
+
+/** The second step after a first factor already passed (a password here, the company's identity provider for SSO): the authenticator
+ *  code when the user turned it on, with the same lock-out; on success the failure counter is reset. One implementation for both. */
+export async function checkSecondFactor(db: Db, user: typeof users.$inferSelect, otp?: string): Promise<void> {
+  if (isLocked(user.lockedUntil)) throw locked();
+  const fail = async () => { const st = nextFailureState(user.failedLogins); await db.update(users).set(st).where(eq(users.id, user.id)); return st.lockedUntil ? locked() : null; };
   let step: number | null = user.totpLastStep;
   if (user.totpEnabled && user.totpSecret) {
     if (!otp) throw new HttpError(401, 'OTP_REQUIRED', 'Enter the 6-digit code from your authenticator app');

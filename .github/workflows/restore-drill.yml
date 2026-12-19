@@ -16,6 +16,8 @@ on:
       - 'packages/db/migrations/**'
       - 'scripts/restore-drill.mts'
       - '.github/workflows/restore-drill.yml'
+      - 'apps/api/src/sso.ts'
+      - 'apps/api/test/keycloak/**'
 concurrency:
   group: restore-drill-${{ github.ref }}
   cancel-in-progress: true
@@ -56,3 +58,27 @@ jobs:
           BACKUP_S3_ACCESS_KEY_ID: ${{ env.S3_TEST_ACCESS_KEY_ID }}
           BACKUP_S3_SECRET_ACCESS_KEY: ${{ env.S3_TEST_SECRET_ACCESS_KEY }}
           BACKUP_S3_PREFIX: drill/
+
+  # Company sign-in (OIDC) against a real Keycloak started here, with the test realm in apps/api/test/keycloak. Proves the OIDC code
+  # against a real provider; the owner's own Microsoft / Google tenant is checked with `npm run sso:live-check -- <address>`.
+  sso-keycloak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Keycloak
+        run: |
+          docker run -d --name kc -p 127.0.0.1:8106:8080 -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+            -v "$PWD/apps/api/test/keycloak:/opt/keycloak/data/import:ro" keycloak/keycloak:26.0 start-dev --import-realm
+          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8106/realms/codela-test/.well-known/openid-configuration >/dev/null && break; sleep 2; done
+      - name: SSO tests (fake provider + real Keycloak) and the live-check command
+        run: |
+          npx vitest run apps/api/test/sso.test.ts apps/api/test/sso-keycloak.test.ts
+          npm run sso:live-check -- --issuer http://127.0.0.1:8106/realms/codela-test
+        env:
+          KEYCLOAK_ISSUER: http://127.0.0.1:8106/realms/codela-test
