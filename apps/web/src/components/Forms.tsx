@@ -50,13 +50,12 @@ export function LoginForm({ platform = false }: { platform?: boolean }) {
 
 /** Company sign-in (SSO): the business address, then the company's own sign-in page; it comes back to /login/sso. Shown under the password form. */
 export function SsoStart() {
-  const { locale } = useI18n(); const t = (ar: string, en: string) => (locale === 'ar' ? ar : en); const [open, setOpen] = useState(false); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const { locale } = useI18n(); const t = (ar: string, en: string) => (locale === 'ar' ? ar : en); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   async function go(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const slug = String(new FormData(e.currentTarget).get('tenant') ?? '').trim().toLowerCase(); setBusy(true); setErr('');
     try { const r = await api<{ url: string }>('/auth/sso/start', { method: 'POST', body: { tenant: slug } }); window.location.assign(r.data.url); }
     catch (x) { setErr((x as ApiError).message); setBusy(false); }
   }
-  if (!open) return <button type="button" className="btn" onClick={() => setOpen(true)}>{t('الدخول بحساب الشركة (SSO)', 'Sign in with your company account (SSO)')}</button>;
   return (
     <form className="stack" onSubmit={go} aria-label={t('الدخول بحساب الشركة', 'Company sign-in')}>
       {err && <div className="alert error" role="alert">{err}</div>}
