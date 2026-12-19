@@ -11,3 +11,17 @@ for (const product of PRODUCTS) {
     await b.ctx.close();
   });
 }
+
+/** De-duplication is by destination, not by name: in English the «Attendance» day sheet and the attendance records share a name,
+ * and the quotations page and the quotations board share one in both languages. Every destination stays in the menu, each under its own name. */
+for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
+  test(`business: two destinations with one name both stay in the menu [${locale} ${w}px]`, async ({ browser, baseURL }) => {
+    const b = await business(browser, 'business'); await b.ctx.addCookies([{ name: 'locale', value: locale, url: baseURL ?? 'http://localhost:3000' }]);
+    const page = await b.ctx.newPage(); await page.setViewportSize({ width: w, height: 900 }); await page.goto('/app');
+    const links = await menuLinks(page); const hrefs = links.map((l) => l.href);
+    for (const h of ['/app/attendance', '/app/e/attendance', '/app/quotations', '/app/board?b=quotations']) expect(hrefs, h).toContain(h);
+    const dup = (k: 'href' | 'name') => links.filter((l, i) => links.findIndex((m) => m[k] === l[k]) !== i).map((l) => `${l.name} → ${l.href}`);
+    expect(dup('href')).toEqual([]); expect(dup('name')).toEqual([]);
+    await b.ctx.close();
+  });
+}
