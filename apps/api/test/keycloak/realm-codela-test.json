@@ -1,0 +1,38 @@
+{
+  "realm": "codela-test",
+  "enabled": true,
+  "sslRequired": "none",
+  "clients": [
+    {
+      "clientId": "codela-test",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "keycloak-test-secret-not-real",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:3106/login/sso"],
+      "attributes": { "pkce.code.challenge.method": "S256" }
+    }
+  ],
+  "users": [
+    {
+      "username": "owner",
+      "enabled": true,
+      "email": "o@ssokc.test",
+      "emailVerified": true,
+      "firstName": "Test",
+      "lastName": "Owner",
+      "credentials": [{ "type": "password", "value": "Kc-Test-Pass-1!", "temporary": false }]
+    },
+    {
+      "username": "unverified",
+      "enabled": true,
+      "email": "unverified@ssokc.test",
+      "emailVerified": false,
+      "firstName": "Not",
+      "lastName": "Verified",
+      "credentials": [{ "type": "password", "value": "Kc-Test-Pass-1!", "temporary": false }]
+    }
+  ]
+}

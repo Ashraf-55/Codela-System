@@ -72,6 +72,18 @@ Rehearse once a month on a staging machine: `npx tsx scripts/restore-drill.mts` 
 ## 5b. Uploaded files on S3-compatible storage (several API servers)
 `UPLOAD_STORAGE=s3` with `UPLOAD_S3_ENDPOINT`, `UPLOAD_S3_BUCKET`, `UPLOAD_S3_REGION`, `UPLOAD_S3_ACCESS_KEY_ID`, `UPLOAD_S3_SECRET_ACCESS_KEY` (optional `UPLOAD_S3_PREFIX`) keeps every uploaded file (documents, X-rays, receipts, proofs, avatars, lesson videos) in a **private** bucket (read/write/delete key, separate from the backup key) instead of `UPLOAD_DIR`; the API still streams them with the same access checks, so the bucket is never public. Default is the local disk. A half-configured S3 setting stops the API at start rather than silently writing to disk. Moving existing files: copy `UPLOAD_DIR/<tenant>/<key>` to `<prefix><tenant>/<key>` with any S3 tool, or restore a backup with `uploadsStorage` (`apps/api/src/backup.ts`). Tested against the in-process fake and RustFS; **not yet against your real bucket**.
 
+## 5c. Company sign-in (SSO, OpenID Connect)
+The owner connects the company's identity provider in **Settings > Company sign-in (SSO)**: issuer URL, client ID, client secret (stored encrypted with `SECRETS_KEY`, never shown again), optional allowed e-mail domains. Register the app at the provider as a *web* application with the redirect URI shown there (`https://<your web domain>/login/sso`, from `PUBLIC_WEB_URL` when set) and the scopes `openid email profile`. Staff then use **Sign in with your company account (SSO)** on the login page.
+- It works next to the password login (nothing is switched off) and only for people who already have an active login in that business (no automatic accounts). The provider must confirm the e-mail (`email_verified`).
+- A user who turned on two-step sign-in still enters the authenticator code after the provider, with the same five-attempt lock-out as the password login; "require two-step sign-in" for the team applies as before.
+- Security: authorization code + PKCE (S256), state and nonce in a signed, single-use, 10-minute cookie; ID tokens are accepted only with an asymmetric signature from the provider's published keys (RS/PS/ES), the right issuer, audience, nonce and expiry. Every refusal is written to the audit log (`auth.sso.failed`), every SSO sign-in as `auth.login` with `method: sso`.
+
+| | Status |
+|---|---|
+| Sign-in, second step, lock-out, forged/expired/wrong-audience/wrong-nonce/`alg: none` tokens, wrong state, replay, unverified/unknown e-mail, other business, domain rule | Passed in Vitest on every push (in-process provider that checks the secret, redirect URI and PKCE) |
+| The same code against a real Keycloak (its own login page, real tokens and keys) | Passed locally and in the `sso-keycloak` job of the `restore-drill` workflow |
+| **Your company's Microsoft Entra / Google Workspace / Okta tenant** | **Never run** — no IdP account exists yet. After saving the settings run **`npm run sso:live-check -- <business address>`** on the server (discovery + signing keys; exit 2 = not configured), use **Check connection** in Settings, then sign in once with a test account. |
+
 ## 6. Logging & monitoring
 The API logs unhandled errors to stdout (`[api] unhandled error METHOD path message`, no bodies/secrets); collect with journald/pm2 logs. No error-tracking service (Sentry etc.) is integrated; add one if needed.
 
