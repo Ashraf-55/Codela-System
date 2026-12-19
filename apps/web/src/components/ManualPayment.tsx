@@ -4,6 +4,7 @@ import { ApiError, api, toApiError } from '@/lib/api';
 import { fmtMoney } from '@/lib/i18n';
 import { useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
+import { t as tr } from '@/lib/i18n';
 
 interface Instr { method: 'instapay' | 'vodafone_cash'; accountName: string; handle: string; notes: string }
 interface PlanO { tier: string; nameAr: string; nameEn: string; priceMonthly: number; priceAnnual: number; currency: string }
@@ -42,9 +43,9 @@ export function ManualPayment({ canManage, onChanged, preselect }: { canManage: 
   }
 
   return (
-    <section className="card stack"><h3>{t('الدفع عبر InstaPay / فودافون كاش', 'Pay with InstaPay / Vodafone Cash')}</h3>
+    <section className="card stack"><h3>{`${tr('subscriptionPayment', locale)} · ${t('InstaPay / فودافون كاش', 'InstaPay / Vodafone Cash')}`}</h3>
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role="alert">{msg.text}</div>}
-      {!methods.length ? <p className="muted">{t('لم يتم تفعيل طرق دفع يدوية بعد. تواصل مع الدعم.', 'No manual payment method is enabled yet. Contact support.')}</p> : (<>
+      {!methods.length ? <p className="muted">{t('لم يتم تفعيل طرق دفع الاشتراك بعد. تواصل مع الدعم.', 'No subscription payment method is enabled yet. Contact support.')}</p> : (<>
         <ol className="small stack" style={{ paddingInlineStart: '1.2rem' }}>
           <li>{t('اختر الطريقة والفترة ثم حوّل المبلغ من خارج المنصة.', 'Choose a method and period, then transfer the amount outside the platform.')}</li>
           <li>{t('ارفع صورة الإيصال وأدخل رقم العملية.', 'Upload the receipt and enter the transfer reference.')}</li>

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
+import { t as tr } from '@/lib/i18n';
 
 const PAGE = 25;
 /** Review of customers' InstaPay / Vodafone Cash payment requests. Approving creates the product's real payment (server-side rules apply); rejecting needs a reason. */
@@ -13,7 +14,7 @@ export default function Payments() {
   const [rejecting, setRejecting] = useState<string | null>(null); const [reason, setReason] = useState(''); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const [busy, setBusy] = useState<string | null>(null);
   const qs = new URLSearchParams({ page: String(page), pageSize: String(PAGE), sort: 'createdAt', dir: 'desc' }); if (status) qs.set('status', status); if (method) qs.set('method', method); if (q.trim()) qs.set('q', q.trim());
   const res = useAsync<{ data: Rec[]; meta?: { total: number } }>(() => (def ? api<Rec[]>(`/tenant/p/paymentRequest?${qs}`) : Promise.resolve({ data: [] as Rec[] })), [def?.key, status, method, q, page]);
-  if (!def) return <div className="card stack"><p className="muted">{t('هذا المنتج لا يدعم مدفوعات العملاء اليدوية.', 'This product does not support manual customer payments.')}</p><Link className="btn" href="/app">{t('الرئيسية', 'Dashboard')}</Link></div>;
+  if (!def) return <div className="card stack"><p className="muted">{t('هذا المنتج لا يدعم استلام مدفوعات عملائك هنا.', "This product does not take your customers' payments here.")}</p><Link className="btn" href="/app">{t('الرئيسية', 'Dashboard')}</Link></div>;
   if (res.error) return <ErrorBox error={res.error} retry={res.reload} />; if (!res.data) return <Loading />;
   const rows = res.data.data.filter((r) => (!from || r.createdAt.slice(0, 10) >= from) && (!to || r.createdAt.slice(0, 10) <= to)); const total = res.data.meta?.total ?? rows.length;
 
@@ -32,7 +33,7 @@ export default function Payments() {
 
   return (
     <div className="stack">
-      <h1>{t('مدفوعات العملاء', 'Customer payments')}</h1>
+      <h1>{tr('customerPayments', locale)}</h1>
       <p className="muted small">{t('لا يُحتسب أي دفع إلا بعد موافقتك. القبول يسجّل دفعة حقيقية على العملية.', 'Nothing counts as paid until you approve it. Approval records a real payment on the item.')}</p>
       <div className="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
         <label className="field">{t('الحالة', 'Status')}<select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">{t('الكل', 'All')}</option>{['pending', 'approved', 'rejected', 'refunded'].map((s) => <option key={s} value={s}>{enumLabel(s, locale)}</option>)}</select></label>
