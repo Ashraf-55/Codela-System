@@ -108,7 +108,7 @@ describe('API keys: using a key', () => {
     const { app } = setup(); const o = await tenantClient(app, 'key-h', 'business');
     const key = (await mkKey(o, { name: 'reader', scopes: ['businessCustomers.read', 'reports.read', 'audit.read'] })).body.data.key as string; const k = withKey(app, key);
     for (const u of ['/api/v1/platform/tenants', '/api/v1/platform/auth/me', '/api/v1/platform/stats']) expect((await k.get(u)).status, u).toBe(401);
-    for (const u of ['/api/v1/auth/me', '/api/v1/tenant/developers/keys', '/api/v1/tenant/developers/catalog', '/api/v1/tenant/notifications']) {
+    for (const u of ['/api/v1/auth/me', '/api/v1/tenant/developers/keys', '/api/v1/tenant/developers/catalog', '/api/v1/tenant/notifications', '/api/v1/tenant/Notifications', '/api/v1/Tenant/Developers/keys', '/api/v1/Auth/me']) {
       const r = await k.get(u); expect(r.status, u).toBe(403); expect(r.body.error.code).toBe('API_KEY_NOT_ALLOWED');
     }
     expect((await k.post('/api/v1/tenant/developers/keys', { name: 'escalate', scopes: ['businessCustomers.read'] })).status).toBe(403);
@@ -134,7 +134,9 @@ describe('API key helpers', () => {
   it('reads only a Bearer cdl_ key, allows only business paths', () => {
     expect(bearerKey('Bearer cdl_abc')).toBe('cdl_abc'); expect(bearerKey('bearer cdl_abc')).toBe('cdl_abc'); expect(bearerKey('Basic cdl_abc')).toBeNull(); expect(bearerKey('Bearer xyz')).toBeNull(); expect(bearerKey(undefined)).toBeNull();
     expect(keyMayCall('/api/v1/tenant/p/customer?q=1')).toBe(true); expect(keyMayCall('/api/v1/search?q=a')).toBe(true);
-    for (const u of ['/api/v1/platform/tenants', '/api/v1/auth/me', '/api/v1/tenant/developers/keys', '/api/v1/tenant/notifications', '/api/v1/tenantx/y', '/api/v1/searchy']) expect(keyMayCall(u), u).toBe(false);
+    for (const u of ['/api/v1/platform/tenants', '/api/v1/auth/me', '/api/v1/tenant/developers/keys', '/api/v1/tenant/notifications', '/api/v1/tenantx/y', '/api/v1/searchy',
+      '/api/v1/tenant/Notifications', '/api/v1/tenant/DEVELOPERS/keys', '/api/v1/tenant//notifications', '/api/v1//tenant//developers']) expect(keyMayCall(u), u).toBe(false);
+    expect(keyMayCall('/api/v1/TENANT/p/customer')).toBe(true);
   });
   it('effective scopes are the key scopes the creator still holds', () => {
     expect(effectiveScopes(['a.read', 'b.read', 'c.create'], ['a.read', 'c.*'])).toEqual(['a.read', 'c.create']);

@@ -23,9 +23,9 @@ export function bearerKey(header: string | undefined): string | null {
 }
 /** Paths a key may call: the business API, minus the places where a person must act themselves. */
 export function keyMayCall(originalUrl: string): boolean {
-  const p = originalUrl.split('?')[0]!;
-  if (!/^\/api\/v1\/(tenant\/|search(\/|$))/.test(p)) return false;
-  return !/^\/api\/v1\/tenant\/(developers|notifications)(\/|$)/.test(p);
+  const p = originalUrl.split('?')[0]!.replace(/\/{2,}/g, '/'); // Express matches routes case-insensitively and tolerates repeated slashes: so does this check
+  if (!/^\/api\/v1\/(tenant\/|search(\/|$))/i.test(p)) return false;
+  return !/^\/api\/v1\/tenant\/(developers|notifications)(\/|$)/i.test(p);
 }
 export const effectiveScopes = (scopes: readonly string[], creatorPermissions: readonly string[]) => scopes.filter((s) => hasPermission(creatorPermissions, s));
 
