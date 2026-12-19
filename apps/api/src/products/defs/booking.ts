@@ -5,12 +5,12 @@ import { latinDigits, minutesUntilLocal, tenantLocalNow, validateData, type Enti
 import { ACTIVE, BOOKING_EXT_ENTITIES, accrueCommission, planBenefits, releaseBenefits, settleVisit, useBenefits, consumeProducts, createSeries, checkRules, depositFor, fmt, hm, holdIsLive, latestRule, newHoldCode, notifyWaitlist, releaseHold, syncClaims, syncHoldClaims } from './booking-ext';
 import { BOOKING_MORE_ENTITIES } from './booking-more';
 import { mapSeq, findSeq } from '../../async-seq';
+import { branchEntity, customerEntity, field } from '../shared/entities';
 
 const normPhone = (p: unknown) => latinDigits(String(p ?? '')).replace(/[\s\-().]/g, '');
 
-const branch: EntityDef = { key: 'branch', module: 'branches', labelEn: 'Branch', labelAr: 'فرع', titleField: 'name', searchFields: ['name', 'address'], filterable: ['active'],
-  fields: { name: { type: 'string', required: true }, address: { type: 'string' }, phone: { type: 'phone' }, hours: { type: 'string' }, active: { type: 'bool', default: true } },
-  public: { fields: ['name', 'address', 'phone', 'hours'], filter: { active: true } } };
+const branch = branchEntity({ name: field.name(), address: field.address(), phone: field.phone(), hours: field.hours(), active: field.active() },
+  { filterable: ['active'], public: { fields: ['name', 'address', 'phone', 'hours'], filter: { active: true } } });
 const serviceCategory: EntityDef = { key: 'serviceCategory', module: 'serviceCategories', labelEn: 'Service category', labelAr: 'تصنيف خدمة', titleField: 'name', searchFields: ['name'],
   fields: { name: { type: 'string', required: true, unique: true } }, public: { fields: ['name'] } };
 const service: EntityDef = { key: 'service', module: 'services', labelEn: 'Service', labelAr: 'خدمة', titleField: 'name', searchFields: ['name', 'description'], filterable: ['categoryId', 'active'],
@@ -30,9 +30,8 @@ const schedule: EntityDef = { key: 'schedule', module: 'schedules', labelEn: 'Wo
 const timeOff: EntityDef = { key: 'timeOff', module: 'timeOff', labelEn: 'Time off', labelAr: 'إجازة', titleField: 'reason', filterable: ['staffId'], ownRows: OWN_STAFF,
   fields: { staffId: { type: 'ref', entity: 'staff', required: true }, fromDate: { type: 'date', required: true }, toDate: { type: 'date', required: true }, reason: { type: 'string' } },
   beforeSave: (ctx, { data }) => { if (String(data.toDate) < String(data.fromDate)) ctx.fail(400, 'VALIDATION_ERROR', 'toDate cannot be before fromDate'); } };
-const customer: EntityDef = { key: 'customer', module: 'bookingCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email'],
-  fields: { name: { type: 'string', required: true }, phone: { type: 'phone', required: true, unique: true }, email: { type: 'email' }, notes: { type: 'text' }, points: { type: 'int', readonly: true },
-    acceptsMarketing: { type: 'bool', default: true } } }; // offers and campaigns only go to customers who accept them
+const customer = customerEntity('bookingCustomers', { name: field.name(), phone: field.phone({ required: true, unique: true }), email: field.email(), notes: field.notes(), points: { type: 'int', readonly: true },
+  acceptsMarketing: { type: 'bool', default: true } }); // offers and campaigns only go to customers who accept them
 const policy: EntityDef = { key: 'policy', module: 'policies', labelEn: 'Cancellation policy', labelAr: 'سياسة الإلغاء', titleField: 'name',
   fields: { name: { type: 'string', required: true }, freeCancelHours: { type: 'int', min: 0, max: 720, default: 24 }, lateFeeBp: { type: 'int', min: 0, max: 10000, default: 0 }, noShowFeeBp: { type: 'int', min: 0, max: 10000, default: 0 }, active: { type: 'bool', default: true } } };
 

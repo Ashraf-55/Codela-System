@@ -1,10 +1,10 @@
 import type { EntityDef, HookCtx, RecordRow } from '../framework';
+import { branchEntity, field } from '../shared/entities';
 
 /* Phase 6 (plan 7.4), batch 2: teacher pay (rules + an approval cycle), fee structures / discount rules / refunds / centre expenses,
    a question bank with an exam builder, a log of grade changes, and branches. Additions only; online courses are untouched. */
 
-export const branch: EntityDef = { key: 'branch', module: 'branches', labelEn: 'Branch', labelAr: 'فرع', titleField: 'name', searchFields: ['name', 'address'], filterable: ['active'],
-  fields: { name: { type: 'string', required: true, unique: true }, address: { type: 'string' }, phone: { type: 'phone' }, active: { type: 'bool', default: true } } };
+export const branch = branchEntity({ name: field.name({ unique: true }), address: field.address(), phone: field.phone(), active: field.active() }, { filterable: ['active'] });
 
 /* ------------------------------------------------------------------ teacher pay */
 /** How a teacher is paid: per class held, per student who came, a fixed salary per payout, or any mix of the three. */

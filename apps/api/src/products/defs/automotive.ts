@@ -5,9 +5,9 @@ import { AUTOMOTIVE_EXT2_ENTITIES } from './automotive-ext2';
 import { ETA_ENTITIES } from '../shared/eta';
 import { AUTOMOTIVE_EXT_ENTITIES, branchBalance, ledgerRow, partsByCar, reservedAt, stillExpected, unassignedQty, weightedPartCost } from './automotive-ext';
 import { mapSeq, reduceSeq } from '../../async-seq';
+import { branchEntity, customerEntity, field, supplierEntity } from '../shared/entities';
 
-const customer: EntityDef = { key: 'customer', module: 'carCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email'],
-  fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' }, taxId: { type: 'string', max: 30 }, notes: { type: 'text' } } };
+const customer = customerEntity('carCustomers', { name: field.name(), phone: field.phone(), email: field.email(), address: field.address(), taxId: field.taxId(), notes: field.notes() });
 const plateKey = (p: string) => p.replace(/\s+/g, '').toLowerCase();
 const vehicle: EntityDef = { key: 'vehicle', module: 'vehicles', labelEn: 'Vehicle', labelAr: 'مركبة', titleField: 'plate', subtitleField: '$code', autoCode: 'VH-', searchFields: ['plate', 'plateSearch', 'vin', 'make', 'model'], filterable: ['customerId', 'make'],
   fields: { customerId: { type: 'ref', entity: 'customer', required: true }, plate: { type: 'string', required: true, unique: true, max: 20 }, plateSearch: { type: 'string', readonly: true }, make: { type: 'string', required: true }, model: { type: 'string', required: true },
@@ -18,8 +18,7 @@ const service: EntityDef = { key: 'service', module: 'services', labelEn: 'Servi
   public: { fields: ['name', 'price', 'durationMin', 'description'], filter: { active: true } } };
 const technician: EntityDef = { key: 'technician', module: 'technicians', labelEn: 'Technician', labelAr: 'فني', titleField: 'name', searchFields: ['name', 'specialty'], filterable: ['active'],
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, specialty: { type: 'string' }, active: { type: 'bool', default: true } } };
-const supplier: EntityDef = { key: 'supplier', module: 'suppliers', labelEn: 'Supplier', labelAr: 'مورد', titleField: 'name', searchFields: ['name', 'phone'],
-  fields: { name: { type: 'string', required: true, unique: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' } } };
+const supplier = supplierEntity('suppliers', { name: field.name({ unique: true }), phone: field.phone(), email: field.email(), address: field.address() });
 const sparePart: EntityDef = { key: 'sparePart', module: 'parts', labelEn: 'Spare part', labelAr: 'قطعة غيار', titleField: 'name', subtitleField: 'sku', searchFields: ['sku', 'name', 'brand', 'compatibility', 'oemNumber'], filterable: ['brand', 'active', 'supplierId', 'category'],
   fields: { category: { type: 'enum', values: ['part', 'battery', 'oil', 'tire', 'accessory'], default: 'part' }, sku: { type: 'string', required: true, unique: true, max: 60 }, name: { type: 'string', required: true }, brand: { type: 'string' }, compatibility: { type: 'text' }, price: { type: 'money', required: true }, wholesalePrice: { type: 'money' }, cost: { type: 'money' }, oemNumber: { type: 'string', max: 60 }, unit: { type: 'enum', values: ['piece', 'set', 'carton'], default: 'piece' }, shelf: { type: 'string', max: 40 }, imageUrl: { type: 'url' }, etaCode: { type: 'string', max: 100 },
     alternatives: { type: 'lines', max: 20, fields: { partId: { type: 'ref', entity: 'sparePart', required: true } } },
@@ -83,9 +82,8 @@ const bookingRequest: EntityDef = { key: 'bookingRequest', module: 'bookingReque
   } };
 
 /** Branches of the workshop / store: shown on the public site and used in the dashboard. */
-const branch: EntityDef = { key: 'branch', module: 'branches', labelEn: 'Branch', labelAr: 'فرع', titleField: 'name', searchFields: ['name', 'address'], filterable: ['active'],
-  fields: { name: { type: 'string', required: true, unique: true }, address: { type: 'string' }, phone: { type: 'phone' }, hours: { type: 'string' }, mapUrl: { type: 'url' }, active: { type: 'bool', default: true } },
-  public: { fields: ['name', 'address', 'phone', 'hours', 'mapUrl'], filter: { active: true } } };
+const branch = branchEntity({ name: field.name({ unique: true }), address: field.address(), phone: field.phone(), hours: field.hours(), mapUrl: field.url(), active: field.active() },
+  { filterable: ['active'], public: { fields: ['name', 'address', 'phone', 'hours', 'mapUrl'], filter: { active: true } } });
 /** Supported makes and models, shown on the public site. */
 const supportedMake: EntityDef = { key: 'supportedMake', module: 'supportedMakes', labelEn: 'Supported make', labelAr: 'ماركة مدعومة', titleField: 'make', searchFields: ['make', 'models'], filterable: ['active'],
   fields: { make: { type: 'string', required: true, unique: true }, models: { type: 'text' }, active: { type: 'bool', default: true } },

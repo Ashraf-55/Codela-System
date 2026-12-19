@@ -8,13 +8,14 @@ import { startEngagement } from './business-flow';
 import type { EntityDef, HookCtx, ProductDef } from '../framework';
 import { notifyTenant } from '../../notify';
 import { mapSeq, reduceSeq } from '../../async-seq';
+import { customerEntity, field, supplierEntity } from '../shared/entities';
 
 const today = (ctx: HookCtx) => ctx.now.toISOString().slice(0, 10);
-const customer: EntityDef = { key: 'customer', module: 'businessCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'company', 'phone', 'email', 'taxId'],
-  fields: { name: { type: 'string', required: true }, company: { type: 'string' }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' }, taxId: { type: 'string', max: 30 } } };
+const customer = customerEntity('businessCustomers', { name: field.name(), company: field.company(), phone: field.phone(), email: field.email(), address: field.address(), taxId: field.taxId() },
+  { searchFields: ['name', 'company', 'phone', 'email', 'taxId'] });
 const warehouse: EntityDef = { key: 'warehouse', module: 'warehouses', labelEn: 'Warehouse', labelAr: 'مخزن', titleField: 'name', searchFields: ['name', 'location'], fields: { name: { type: 'string', required: true, unique: true }, location: { type: 'string' } } };
-const supplier: EntityDef = { key: 'supplier', module: 'suppliers', labelEn: 'Supplier', labelAr: 'مورد', titleField: 'name', searchFields: ['name', 'phone', 'email', 'taxId'],
-  fields: { name: { type: 'string', required: true, unique: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' }, taxId: { type: 'string', max: 30 } } };
+const supplier = supplierEntity('suppliers', { name: field.name({ unique: true }), phone: field.phone(), email: field.email(), address: field.address(), taxId: field.taxId() },
+  { searchFields: ['name', 'phone', 'email', 'taxId'] });
 const product: EntityDef = { key: 'product', module: 'products', labelEn: 'Product', labelAr: 'منتج', titleField: 'name', subtitleField: 'sku', searchFields: ['sku', 'name'], filterable: ['supplierId', 'active'],
   fields: { sku: { type: 'string', required: true, unique: true, max: 60 }, name: { type: 'string', required: true }, unit: { type: 'string', max: 20 }, price: { type: 'money', required: true }, cost: { type: 'money' },
     stock: { type: 'int', readonly: true }, reorderLevel: { type: 'int', min: 0 }, supplierId: { type: 'ref', entity: 'supplier' }, active: { type: 'bool', default: true } },
