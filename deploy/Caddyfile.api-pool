@@ -1,0 +1,29 @@
+# More than one API instance (CODELA 2.0 phase 5). Caddy spreads API requests over the instances, skips one that fails its
+# health check, and retries a request on another instance if the first cannot be reached. Listens on this machine only.
+#
+#   caddy run --config deploy/Caddyfile.api-pool --adapter caddyfile
+#   web app:        API_URL=http://127.0.0.1:4000          (instead of one API's own address)
+#   API instances:  PORT=4001 and PORT=4002 (deploy/systemd/codela-api@.service), RATE_LIMIT_STORE=database on every one,
+#                   MIGRATE_ON_START=1 on exactly one and 0 on the others, UPLOAD_STORAGE=s3 when they run on different machines.
+#
+# Client addresses: the web app (on this machine) sends X-Forwarded-For with the visitor's address. Caddy keeps it only from the
+# addresses listed in trusted_proxies and adds its own; the API (TRUST_PROXY, default loopback) then sees the visitor, so the rate
+# limits count per visitor and not per proxy. On separate machines list the web servers' private addresses here and the
+# Caddy address in TRUST_PROXY.
+{
+	servers {
+		trusted_proxies static {$API_POOL_TRUSTED:127.0.0.1/32 ::1/128}
+	}
+}
+
+http://{$API_POOL_BIND:127.0.0.1}:{$API_POOL_PORT:4000} {
+	reverse_proxy {$API_UPSTREAMS:127.0.0.1:4001 127.0.0.1:4002} {
+		lb_policy round_robin
+		lb_try_duration 5s
+		lb_try_interval 250ms
+		health_uri /api/v1/health
+		health_interval 5s
+		health_timeout 2s
+		fail_duration 30s
+	}
+}

@@ -526,6 +526,13 @@ export const jobRuns = sqliteTable('job_runs', {
   error: text('error'),
 }, (t) => [uniqueIndex('job_runs_running_uq').on(t.name).where(sql`${t.status} = 'running'`), index('job_runs_name_ix').on(t.name, t.startedAt)]);
 
+/** Rate-limiter counters shared by every API instance (RATE_LIMIT_STORE=database): one row per limiter and client, reset when reset_at (ms) passes. */
+export const rateLimitHits = sqliteTable('rate_limit_hits', {
+  key: text('key').primaryKey(),
+  count: integer('count').notNull(),
+  resetAt: integer('reset_at').notNull(),
+}, (t) => [index('rate_limit_hits_reset_ix').on(t.resetAt)]);
+
 // ---------- Codela AI (CODELA 2.0 phase 2, migration 0033) ----------
 /** Per business: the assistant is off until the owner turns it on; an optional lower monthly cap; the separate consent for medical data. */
 export const aiSettings = sqliteTable('ai_settings', {

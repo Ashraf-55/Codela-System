@@ -18,6 +18,9 @@ on:
       - '.github/workflows/restore-drill.yml'
       - 'apps/api/src/sso.ts'
       - 'apps/api/test/keycloak/**'
+      - 'apps/api/src/rate-limit-store.ts'
+      - 'apps/api/test/multi-instance.test.ts'
+      - 'deploy/Caddyfile.api-pool'
 concurrency:
   group: restore-drill-${{ github.ref }}
   cancel-in-progress: true
@@ -82,3 +85,23 @@ jobs:
           npm run sso:live-check -- --issuer http://127.0.0.1:8106/realms/codela-test
         env:
           KEYCLOAK_ISSUER: http://127.0.0.1:8106/realms/codela-test
+  multi-instance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Caddy 2.10.2 (checksum verified)
+        run: |
+          V=2.10.2; cd "$RUNNER_TEMP"
+          curl -sSfL -o caddy.tgz "https://github.com/caddyserver/caddy/releases/download/v$V/caddy_${V}_linux_amd64.tar.gz"
+          curl -sSfL -o sums.txt "https://github.com/caddyserver/caddy/releases/download/v$V/caddy_${V}_checksums.txt"
+          grep "caddy_${V}_linux_amd64.tar.gz" sums.txt | awk '{print $1"  caddy.tgz"}' | sha512sum -c -
+          tar -xzf caddy.tgz caddy && ./caddy version && ./caddy validate --config "$GITHUB_WORKSPACE/deploy/Caddyfile.api-pool" --adapter caddyfile
+          echo "CADDY_BIN=$RUNNER_TEMP/caddy" >> "$GITHUB_ENV"
+      - name: Two API processes behind Caddy, and the shared rate-limit store
+        run: npx vitest run apps/api/test/multi-instance.test.ts apps/api/test/rate-limit-store.test.ts

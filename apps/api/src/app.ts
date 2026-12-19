@@ -4,6 +4,7 @@ import { logLine, requestLog, type LogSink } from './request-log';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
+import { limiterStore, rateLimitStoreKind, type RateLimitStoreKind } from './rate-limit-store';
 import { and, desc, eq, sql, inArray } from 'drizzle-orm';
 import { ZodError } from 'zod';
 import { addOns, addonEvents, auditLogs, leads, memberships, notifications, plans, products, rolePermissions, roles, scoped, sessions, subscriptionEvents as subscriptionEventsTable, subscriptions, tenantAddOns, tenants, users, type Db, runQuery, rawGet, withTransaction, getOne } from '@codela/db';
@@ -61,6 +62,7 @@ import { filterSeq } from './async-seq';
 export interface AppOptions { globalRateLimitMax?: number; providers?: Providers; paymentProvider?: ProviderChoice; webhookSecrets?: Record<string, string>; trustProxy?: TrustProxySetting; uploadDir?: string; /** tests: an S3 storage against a fake server */ uploadStorage?: FileStorage; portalEmailVerification?: boolean; publicFormRateLimitMax?: number; rootDomain?: string; resolveTxt?: ResolveTxt; sandboxBilling?: boolean; db: Db; secureCookies?: boolean; csrfSecret?: string; authRateLimitMax?: number; sessionDays?: number ; staffEmailVerification?: boolean; publicUrl?: string;
   /** P1-5: where the JSON request log goes (default stdout; off under unit tests unless given). */ log?: LogSink | false;
   /** Codela AI (TD-4): the language-model provider; default = Claude when ANTHROPIC_API_KEY is set, else none (the assistant says it is not configured). Tests pass a FakeProvider. */ aiProvider?: AiProvider | null;
+  /** Phase 5: where the rate limiters count: 'memory' (one instance, the default) or 'database' (shared by every instance); default RATE_LIMIT_STORE. */ rateLimitStore?: RateLimitStoreKind;
   /** P1-3: platform staff must turn on two-step sign-in (default on; PLATFORM_MFA_REQUIRED=0 turns it off, local development only). */ platformMfaRequired?: boolean }
 
 const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
@@ -93,11 +95,12 @@ export function createApp(opts: AppOptions) {
   const gateways = resolveGateways(opts.paymentProvider, opts.webhookSecrets); const billing = billingRouters(db, gateways);
   app.use('/api/v1/webhooks', deliveryWebhooks(db)); // before the payment-gateway catch-all (`/:gateway`)
   app.use('/api/v1/webhooks', billing.webhook);
-  app.use('/api/v1', rateLimit({ windowMs: 60_000, limit: opts.globalRateLimitMax ?? 600, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, slow down', messageAr: translateMessage('Too many requests, slow down') } } }));
+  const rlKind = opts.rateLimitStore ?? rateLimitStoreKind(); const rlStore = (name: string) => limiterStore(db, name, rlKind); // one counter for all instances when shared
+  app.use('/api/v1', rateLimit({ windowMs: 60_000, limit: opts.globalRateLimitMax ?? 600, store: rlStore('global'), standardHeaders: true, legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, slow down', messageAr: translateMessage('Too many requests, slow down') } } }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
-  const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: opts.authRateLimitMax ?? 30, standardHeaders: true, legacyHeaders: false,
+  const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: opts.authRateLimitMax ?? 30, store: rlStore('auth'), standardHeaders: true, legacyHeaders: false,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many attempts, try again later', messageAr: translateMessage('Too many attempts, try again later') } } });
 
   async function startSession(res: Response, userId: string, tenantId: string) {
@@ -304,7 +307,7 @@ export function createApp(opts: AppOptions) {
 
 
   const site = siteRouters(db, { rootDomain: opts.rootDomain ?? process.env.ROOT_DOMAIN ?? 'localhost', resolveTxt: opts.resolveTxt ?? defaultResolveTxt, secret: csrfSecret });
-  const formLimiter = rateLimit({ windowMs: 15 * 60_000, limit: opts.publicFormRateLimitMax ?? 20, standardHeaders: true, legacyHeaders: false,
+  const formLimiter = rateLimit({ windowMs: 15 * 60_000, limit: opts.publicFormRateLimitMax ?? 20, store: rlStore('form'), standardHeaders: true, legacyHeaders: false,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, try again later', messageAr: translateMessage('Too many requests, try again later') } } });
   site.pub.post('/leads', formLimiter, async (req, res, next) => {
     try {
@@ -359,7 +362,7 @@ export function createApp(opts: AppOptions) {
   authed.use('/tenant/auto/eta', etaRouter(db));
   // Codela AI: its tools run the routes below as the signed-in user, through the same guard and router stack as a browser request
   const inner = express.Router(); inner.use('/tenant', async (req, res, next) => await writableGuard(req, res, next)); inner.use(authed);
-  authed.use('/tenant/ai', aiRouter(db, { provider: opts.aiProvider === undefined ? providerFromEnv() : opts.aiProvider, dispatch: makeDispatch(inner) }));
+  authed.use('/tenant/ai', aiRouter(db, { provider: opts.aiProvider === undefined ? providerFromEnv() : opts.aiProvider, dispatch: makeDispatch(inner), limiterStore: rlStore('ai') }));
   authed.use('/tenant', productTenantRouter(db));
   authed.use('/tenant/medical', medicalRouter(db));
   authed.use('/tenant/realestate', realestateRouter(db));

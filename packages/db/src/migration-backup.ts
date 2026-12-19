@@ -41,6 +41,8 @@ export function snapshotSqlite(src: Database.Database, dest: string): void {
 }
 
 export class PreMigrationBackupError extends Error {}
+/** An instance started with MIGRATE_ON_START=0 found migrations nobody has applied yet (more than one API instance: only one migrates). */
+export class MigrationsPendingError extends Error {}
 
 const stampOf = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
 const PREMIGRATE = /^codela-premigrate-\d{8}-\d{6}-at-[\w-]+\.db$/;
