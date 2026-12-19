@@ -1,5 +1,6 @@
 import { applyBasisPoints } from '@codela/shared';
 import type { EntityDef, HookCtx, ProductDef } from '../framework';
+import { ledgerSum, ledgerSumBy, postLedgerTransfer, stockSign } from '../shared/stock';
 
 const CATS = ['labor', 'material', 'subcontract', 'equipment', 'other'] as const;
 const simple = (key: string, module: string, en: string, ar: string, fields: EntityDef['fields'], extra: Partial<EntityDef> = {}): EntityDef =>
@@ -37,10 +38,10 @@ const day = (ctx: HookCtx) => ctx.now.toISOString().slice(0, 10);
 
 const warehouse: EntityDef = { key: 'warehouse', module: 'warehouses', labelEn: 'Warehouse', labelAr: 'مخزن', titleField: 'name', subtitleField: 'location', searchFields: ['name', 'location'], filterable: ['active'],
   fields: { name: { type: 'string', required: true, unique: true }, location: { type: 'string' }, keeper: { type: 'string' }, active: { type: 'bool', default: true } } };
-const warehouseBalance = async (ctx: HookCtx, materialId: string, warehouseId: string) => (await ctx.find('warehouseStockLedger', { materialId, warehouseId })).reduce((a, r) => a + Number(r.data.delta ?? 0), 0);
+const warehouseBalance = async (ctx: HookCtx, materialId: string, warehouseId: string) => await ledgerSum(ctx, 'warehouseStockLedger', { materialId, warehouseId });
 /** Writes the material's balance per warehouse (shown on the material page) from the ledger. */
 async function refreshBalances(ctx: HookCtx, materialId: string) {
-  const by = new Map<string, number>(); for (const r of await ctx.find('warehouseStockLedger', { materialId })) by.set(String(r.data.warehouseId), (by.get(String(r.data.warehouseId)) ?? 0) + Number(r.data.delta ?? 0));
+  const by = await ledgerSumBy(ctx, 'warehouseStockLedger', { materialId }, 'warehouseId');
   await ctx.patch(materialId, { balances: [...by].filter(([, q]) => q !== 0).map(([warehouseId, qty]) => ({ warehouseId, qty })) });
 }
 /** Per-warehouse material ledger: system-written (movements and transfers); a warehouse balance is the sum of its rows. */
@@ -56,8 +57,7 @@ const materialTransfer: EntityDef = { key: 'materialTransfer', module: 'material
   },
   afterSave: async (ctx, { record }) => {
     const d = record.data, at = ctx.now.toISOString();
-    await ctx.create('warehouseStockLedger', { materialId: d.materialId, warehouseId: d.fromWarehouseId, delta: -Number(d.qty), kind: 'transfer_out', transferId: record.id, at });
-    await ctx.create('warehouseStockLedger', { materialId: d.materialId, warehouseId: d.toWarehouseId, delta: Number(d.qty), kind: 'transfer_in', transferId: record.id, at });
+    await postLedgerTransfer(ctx, 'warehouseStockLedger', { item: { materialId: d.materialId }, place: 'warehouseId', from: d.fromWarehouseId, to: d.toWarehouseId, qty: Number(d.qty), source: { transferId: record.id }, at });
     await refreshBalances(ctx, String(d.materialId));
   } };
 /** Bill of quantities / estimate: material and labour cost lines with a markup. Finalising it creates the draft quotation for the client (selling price = cost + markup). */
@@ -102,12 +102,11 @@ const materialMovement: EntityDef = { key: 'materialMovement', module: 'material
   afterSave: async (ctx, { record }) => {
     const m = (await ctx.get(String(record.data.materialId)))!; const t = String(record.data.type); const qty = Number(record.data.qty); const at = ctx.now.toISOString();
     if (t === 'transfer') { // both rows together; the company's total stock does not change
-      await ctx.create('warehouseStockLedger', { materialId: m.id, warehouseId: record.data.warehouseId, delta: -qty, kind: 'transfer_out', movementId: record.id, at });
-      await ctx.create('warehouseStockLedger', { materialId: m.id, warehouseId: record.data.toWarehouseId, delta: qty, kind: 'transfer_in', movementId: record.id, at });
+      await postLedgerTransfer(ctx, 'warehouseStockLedger', { item: { materialId: m.id }, place: 'warehouseId', from: record.data.warehouseId, to: record.data.toWarehouseId, qty, source: { movementId: record.id }, at });
       return await refreshBalances(ctx, m.id);
     }
     await ctx.patch(m.id, { stock: Number(m.data.stock ?? 0) + (PLUS.includes(t) ? qty : -qty) });
-    if (record.data.warehouseId) { await ctx.create('warehouseStockLedger', { materialId: m.id, warehouseId: record.data.warehouseId, delta: (PLUS.includes(t) ? 1 : -1) * qty, kind: 'movement', movementId: record.id, at }); await refreshBalances(ctx, m.id); }
+    if (record.data.warehouseId) { await ctx.create('warehouseStockLedger', { materialId: m.id, warehouseId: record.data.warehouseId, delta: stockSign(t, PLUS) * qty, kind: 'movement', movementId: record.id, at }); await refreshBalances(ctx, m.id); }
     const pid = record.data.projectId as string | undefined;
     if (pid && (t === 'out' || t === 'return')) await bookExpense(ctx, { projectId: pid, category: 'material', amount: (t === 'out' ? 1 : -1) * qty * Number(m.data.cost), date: day(ctx), description: `${t === 'out' ? 'Issued' : 'Returned'} ${qty} x ${m.data.name}`, source: 'material' });
   } };

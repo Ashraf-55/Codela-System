@@ -2,6 +2,7 @@ import { applyBasisPoints } from '@codela/shared';
 import type { EntityDef, HookCtx } from '../framework';
 import { cashCode, post } from '../shared/books';
 import { mapSeq, reduceSeq, everySeq } from '../../async-seq';
+import { ledgerSum } from '../shared/stock';
 
 /* Phase 5 (plan 7.3), batch 1: parts catalog (barcodes, OEM, wholesale), car models and fitment, point of sale with
    returns and credit sales, weighted-average part cost. Additions only; the workshop, work orders and warranty are untouched. */
@@ -15,7 +16,7 @@ export async function weightedPartCost(ctx: HookCtx, partId: string, qty: number
 
 /* ------------------------------------------------------------------ branch warehouses, transfers, counts, partial receipts */
 /** Stock a branch holds. Parts moved with no branch stay "unassigned" (the whole shop), so shops that never use branches keep working exactly as before. */
-export const branchBalance = async (ctx: HookCtx, partId: string, branchId: string) => (await ctx.find('partBranchLedger', { partId, branchId })).reduce((a, r) => a + Number(r.data.delta ?? 0), 0);
+export const branchBalance = async (ctx: HookCtx, partId: string, branchId: string) => await ledgerSum(ctx, 'partBranchLedger', { partId, branchId });
 type TLine = { partId: string; qty: number };
 const transfersOf = async (ctx: HookCtx, status: string) => await ctx.find('partTransfer', { status });
 /** Promised to a transfer that has been approved but not shipped yet: still on the shelf, but not for sale. */
@@ -26,7 +27,7 @@ export const inTransitQty = async (ctx: HookCtx, partId: string) => await reduce
 /** What a branch can actually sell or send now. */
 export const availableAt = async (ctx: HookCtx, partId: string, branchId: string) => await branchBalance(ctx, partId, branchId) - await reservedAt(ctx, partId, branchId);
 /** Stock not assigned to any branch (and not in transit). */
-export const unassignedQty = async (ctx: HookCtx, partId: string) => Number((await ctx.get(partId))?.data.stock ?? 0) - (await ctx.find('partBranchLedger', { partId })).reduce((a, r) => a + Number(r.data.delta ?? 0), 0) - await inTransitQty(ctx, partId);
+export const unassignedQty = async (ctx: HookCtx, partId: string) => Number((await ctx.get(partId))?.data.stock ?? 0) - await ledgerSum(ctx, 'partBranchLedger', { partId }) - await inTransitQty(ctx, partId);
 /** How much of a part a sale or movement may take: from one branch, or from the unassigned stock. */
 export const sellableQty = async (ctx: HookCtx, partId: string, branchId?: string) => (branchId ? await availableAt(ctx, partId, branchId) : await unassignedQty(ctx, partId));
 export async function ledgerRow(ctx: HookCtx, partId: string, branchId: string, delta: number, kind: string, refId: string) { await ctx.create('partBranchLedger', { partId, branchId, delta, kind, refId, at: ctx.now.toISOString() }); }

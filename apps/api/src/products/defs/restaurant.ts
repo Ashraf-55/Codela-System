@@ -9,6 +9,7 @@ import { RESTAURANT_MORE_ENTITIES, branchBase, dinerFor, newQrToken, normPhone, 
 import { RESTAURANT_EXT_ENTITIES, branchBalance, cancelTickets, createTickets, lowStockAlert, priceMenuLine, weightedCost, wireMoveOrder, type LineExtra, type OPart } from './restaurant-ext';
 import { mapSeq } from '../../async-seq';
 import { branchEntity, field, supplierEntity } from '../shared/entities';
+import { postLedgerTransfer, stockSign } from '../shared/stock';
 
 const menuCategory: EntityDef = { key: 'menuCategory', module: 'menuCategories', labelEn: 'Menu category', labelAr: 'قسم المنيو', titleField: 'name', searchFields: ['name'], filterable: ['active'],
   fields: { name: { type: 'string', required: true, unique: true }, sortOrder: { type: 'int', min: 0, default: 0 }, active: { type: 'bool', default: true } },
@@ -48,7 +49,7 @@ const ingredientMovement: EntityDef = { key: 'ingredientMovement', module: 'stoc
     return { ...data, cost: Number(data.qty) * unit, source, at: ctx.now.toISOString() };
   },
   afterSave: async (ctx, { record }) => {
-    const i = (await ctx.get(String(record.data.ingredientId)))!; const sign = PLUS.includes(String(record.data.type)) ? 1 : -1;
+    const i = (await ctx.get(String(record.data.ingredientId)))!; const sign = stockSign(record.data.type, PLUS);
     const before = Number(i.data.stock ?? 0), after = before + sign * Number(record.data.qty); await ctx.patch(i.id, { stock: after }); await lowStockAlert(ctx, i, before, after);
     if (record.data.branchId) await ctx.create('branchStockLedger', { ingredientId: i.id, branchId: record.data.branchId, delta: sign * Number(record.data.qty), kind: 'movement', movementId: record.id, at: ctx.now.toISOString() });
     await postMovement(ctx, record);
@@ -66,8 +67,7 @@ const ingredientTransfer: EntityDef = { key: 'ingredientTransfer', module: 'stoc
   },
   afterSave: async (ctx, { record }) => {
     const d = record.data, at = ctx.now.toISOString();
-    await ctx.create('branchStockLedger', { ingredientId: d.ingredientId, branchId: d.fromBranchId, delta: -Number(d.qty), kind: 'transfer_out', transferId: record.id, at });
-    await ctx.create('branchStockLedger', { ingredientId: d.ingredientId, branchId: d.toBranchId, delta: Number(d.qty), kind: 'transfer_in', transferId: record.id, at });
+    await postLedgerTransfer(ctx, 'branchStockLedger', { item: { ingredientId: d.ingredientId }, place: 'branchId', from: d.fromBranchId, to: d.toBranchId, qty: Number(d.qty), source: { transferId: record.id }, at });
   } };
 const recipe: EntityDef = { key: 'recipe', module: 'recipes', labelEn: 'Recipe', labelAr: 'وصفة', titleField: '$code', autoCode: 'RCP-',
   fields: { itemId: { type: 'ref', entity: 'menuItem', required: true, unique: true }, lines: { type: 'lines', required: true, max: 50, fields: { ingredientId: { type: 'ref', entity: 'ingredient', required: true }, qty: { type: 'int', min: 1, required: true } } } } };

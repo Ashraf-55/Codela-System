@@ -9,6 +9,7 @@ import type { EntityDef, HookCtx, ProductDef } from '../framework';
 import { notifyTenant } from '../../notify';
 import { mapSeq, reduceSeq } from '../../async-seq';
 import { customerEntity, field, supplierEntity } from '../shared/entities';
+import { stockSign } from '../shared/stock';
 
 const today = (ctx: HookCtx) => ctx.now.toISOString().slice(0, 10);
 const customer = customerEntity('businessCustomers', { name: field.name(), company: field.company(), phone: field.phone(), email: field.email(), address: field.address(), taxId: field.taxId() },
@@ -23,7 +24,7 @@ const product: EntityDef = { key: 'product', module: 'products', labelEn: 'Produ
   public: { fields: ['name', 'sku', 'unit', 'price'], filter: { active: true } } };
 
 const PLUS = ['in', 'adjust_up', 'transfer_in', 'return'];
-const signed = (t: unknown) => (PLUS.includes(String(t)) ? 1 : -1);
+const signed = (t: unknown) => stockSign(t, PLUS);
 const balance = async (ctx: HookCtx, productId: string, warehouseId: string) => (await ctx.find('stockMovement', { productId, warehouseId })).reduce((a, m) => a + signed(m.data.type) * Number(m.data.qty), 0);
 const stockMovement: EntityDef = { key: 'stockMovement', module: 'stock', labelEn: 'Stock movement', labelAr: 'حركة مخزون', titleField: '$code', subtitleField: 'type', autoCode: 'SM-', noUpdate: true, noDelete: true, filterable: ['productId', 'warehouseId', 'type'],
   fields: { productId: { type: 'ref', entity: 'product', required: true }, warehouseId: { type: 'ref', entity: 'warehouse', required: true }, type: { type: 'enum', values: ['in', 'out', 'adjust_up', 'adjust_down', 'return'], required: true },
