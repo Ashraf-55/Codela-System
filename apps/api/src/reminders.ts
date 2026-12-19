@@ -50,7 +50,7 @@ export async function queueRenewalNotices(db: Db, now = new Date(), days = 3): P
     const end = s.status === 'trialing' ? s.trialEndsAt : s.currentPeriodEnd;
     if (!end || end <= now.toISOString() || end > limit) continue;
     const kind = `renew:${end}`;
-    if (await getOne(db.select({ id: notificationOutbox.id }).from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, s.tenantId), eq(notificationOutbox.template, 'subscription_notice'), sql`json_extract(${notificationOutbox.payload}, '$.kind') = ${kind}`)))) continue;
+    if (await getOne(db.select({ id: notificationOutbox.id }).from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, s.tenantId), eq(notificationOutbox.template, 'subscription_notice'), sql`${jsonKey(notificationOutbox.payload, 'kind')} = ${kind}`)))) continue;
     const to = await ownerEmail(db, s.tenantId); if (!to) continue;
     const day = end.slice(0, 10); const link = process.env.PUBLIC_WEB_URL ? ` ${process.env.PUBLIC_WEB_URL.replace(/\/$/, '')}/app/billing` : '';
     await enqueue(db, s.tenantId, 'email', to, 'subscription_notice', { kind, messageEn: `Your ${s.status === 'trialing' ? 'trial' : 'subscription'} ends on ${day}. Renew from Billing to keep full access.${link}`, messageAr: `${s.status === 'trialing' ? 'تنتهي فترتك التجريبية' : 'ينتهي اشتراكك'} بتاريخ ${day}. جدّد من صفحة الفواتير للحفاظ على كامل الصلاحيات.${link}` });

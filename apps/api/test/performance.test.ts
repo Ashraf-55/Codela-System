@@ -135,8 +135,8 @@ describe('data-access isolation (ratchet)', () => {
   const walk = (d: string): string[] => readdirSync(d).flatMap((n) => { const p = path.join(d, n); return statSync(p).isDirectory() ? walk(p) : p.endsWith('.ts') ? [p] : []; });
   it('raw JSON-column SQL (json_extract / json_each) stays in a short list of files', () => {
     const src = path.join(__dirname, '../src'); const hits = walk(src).filter((f) => /json_extract|json_each/.test(readFileSync(f, 'utf8'))).map((f) => path.relative(src, f).replace(/\\/g, '/')).sort();
-    // store.ts / perf.ts are the data layer; reminders and platform-admin predate it and are the remaining callers to migrate behind RecordsRepo
-    expect(hits).toEqual(['perf.ts', 'platform-admin.ts', 'products/store.ts', 'reminders.ts']);
+    // store.ts / perf.ts are the data layer; everything else reads JSON keys through jsonKey() in @codela/db (one place to translate for PostgreSQL)
+    expect(hits).toEqual(['perf.ts', 'products/store.ts']);
   });
   it('the repository exposes list, walk, KPI, report and stock balance for a business', async () => {
     const { repoFor } = await import('../src/products/repo'); const c = await clinic('repo-biz'); bulk(c.tenantId, 'patient', 3, (i) => ({ name: `R${i}` }));
