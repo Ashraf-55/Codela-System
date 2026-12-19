@@ -602,7 +602,8 @@ export type AutomationAction =
   | { type: 'notify_team'; title: string; body?: string }
   | { type: 'notify_customer'; via?: string }
   | { type: 'set_field'; field: string; value: unknown }
-  | { type: 'create_record'; entity: string; data: Record<string, AutomationValue> };
+  | { type: 'create_record'; entity: string; data: Record<string, AutomationValue> }
+  | { type: 'send_webhook'; endpointId: string }; // to one of the business's webhook endpoints (Codela Connect)
 export const automationRules = sqliteTable('automation_rules', {
   id: id(),
   tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),

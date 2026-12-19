@@ -1,4 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { getOne, webhookEndpoints } from '@codela/db';
 import type { AutomationAction, AutomationCondition, AutomationTrigger, AutomationValue, Db } from '@codela/db';
 import { hasPermission } from '@codela/shared';
 import { HttpError } from '../errors';
@@ -8,6 +11,8 @@ import { assertWithinLimit } from '../entitlements';
 import { validateData, type EntityDef, type FieldDef, type HookCtx, type ProductDef, type RecordRow } from '../products/framework';
 import { messageAboutRecord } from '../products/status-notify';
 import { withCustomFields } from '../products/custom-fields';
+import { enqueueWebhook } from '../outbox';
+import { eventData } from '../connect/events';
 import { enabledRulesNow, recordRunNow, workRunsSinceNow, type RuleInput, type RuleRow } from './store';
 import { withTransaction } from '@codela/db';
 import { mapSeq } from '../async-seq';
@@ -85,11 +90,12 @@ async function contactOf(ctx: HookCtx, def: EntityDef, r: RecordRow, via?: strin
 function permissionFor(p: ProductDef, def: EntityDef, a: AutomationAction): string | null {
   if (a.type === 'notify_team') return null;
   if (a.type === 'notify_customer') return `${def.module}.read`;
+  if (a.type === 'send_webhook') return 'developers.manage'; // the record leaves the system: only someone who may manage the business's webhooks
   if (a.type === 'set_field') return def.approvals?.field === a.field && def.approvals.values.includes(String(a.value)) ? `${def.module}.approve` : `${def.module}.update`;
   const target = entityOf(p, a.entity); return target ? `${target.module}.create` : '-';
 }
 
-async function runAction(ctx: HookCtx, w: Writes, p: ProductDef, def: EntityDef, rec: RecordRow, ownerId: string, a: AutomationAction): Promise<Record<string, unknown>> {
+async function runAction(ctx: HookCtx, w: Writes, p: ProductDef, def: EntityDef, rec: RecordRow, ownerId: string, a: AutomationAction, ruleId: string): Promise<Record<string, unknown>> {
   const c: Ctx = { db: ctx.db, tenantId: ctx.tenantId, userId: ownerId, product: p };
   switch (a.type) {
     case 'notify_team': await notifyTenant(ctx.db, ctx.tenantId, 'automation', fill(a.title, def, rec).slice(0, 200), fill(a.body ?? '', def, rec).slice(0, 1000)); return { type: a.type };
@@ -99,6 +105,14 @@ async function runAction(ctx: HookCtx, w: Writes, p: ProductDef, def: EntityDef,
       return { type: a.type, channel };
     }
     case 'set_field': { await w.update(c, def, rec.id, { [a.field]: a.value }); return { type: a.type, field: a.field }; }
+    case 'send_webhook': {
+      const ep = await getOne(ctx.db.select({ id: webhookEndpoints.id, status: webhookEndpoints.status }).from(webhookEndpoints).where(and(eq(webhookEndpoints.id, a.endpointId), eq(webhookEndpoints.tenantId, ctx.tenantId))));
+      if (!ep) throw new HttpError(404, 'NOT_FOUND', 'Webhook endpoint not found');
+      if (ep.status !== 'active') throw new HttpError(409, 'CONFLICT', 'Switch the endpoint on first');
+      const type = 'automation.triggered'; // a delivery like any other: signed, retried and logged by the webhook outbox; the same record shape as the record events
+      const deliveryId = await enqueueWebhook(ctx.db, ctx.tenantId, ep.id, type, { id: randomUUID(), type, createdAt: new Date().toISOString(), rule: { id: ruleId }, data: eventData(def, rec) });
+      return { type: a.type, endpointId: ep.id, deliveryId };
+    }
     case 'create_record': {
       const target = entityOf(p, a.entity)!; await assertWithinLimit(ctx.db, ctx.tenantId, 'maxRecords');
       const made = await w.create(c, target, Object.fromEntries(Object.entries(a.data).map(([k, v]) => [k, valueOf(v, rec)])));
@@ -133,7 +147,7 @@ export async function runAutomations(ctx: HookCtx, w: Writes, shared: ProductDef
     try {
       const done = await chain.run({ depth: cur.depth + 1, fired: cur.fired }, async () => await withTransaction(ctx.db, async (tx) => {
         const inner: HookCtx = { ...ctx, db: tx as unknown as Db };
-        return await mapSeq(rule.actions, async (a) => await runAction(inner, w, p, def, rec, rule.ownerId, a));
+        return await mapSeq(rule.actions, async (a) => await runAction(inner, w, p, def, rec, rule.ownerId, a, rule.id));
       }));
       await log('ok', { actions: done });
     } catch (e) { await log('failed', { error: errorOf(e) }); }
@@ -151,7 +165,8 @@ function checkValue(def: EntityDef, field: string, value: unknown, path: string)
   return r.data[field];
 }
 /** Checks a rule written in the builder against the product's entities and fields, and returns it normalised. */
-export function validateRule(p: ProductDef, input: RuleInput): RuleInput {
+/** `webhooks`: the business's active webhook endpoints (a rule may only send to one of them). */
+export function validateRule(p: ProductDef, input: RuleInput, opts: { webhooks?: ReadonlySet<string> } = {}): RuleInput {
   const def = entityOf(p, input.entity) ?? refuse('entity', 'Unknown entity');
   const t = input.trigger; const trigger: AutomationTrigger = { on: t.on };
   if (t.on === 'status_changed') {
@@ -197,6 +212,10 @@ export function validateRule(p: ProductDef, input: RuleInput): RuleInput {
         const missing = Object.entries(target.fields).find(([k, f]) => f.required && f.default === undefined && !f.readonly && (!(k in data) || ('value' in data[k] && isEmpty((data[k] as { value: unknown }).value))));
         if (missing) refuse(`${at}.data.${missing[0]}`, 'Fill in every required field of the new record');
         return { type: a.type, entity: target.key, data };
+      }
+      case 'send_webhook': {
+        if (!opts.webhooks?.has(String(a.endpointId))) refuse(at, 'Choose an active webhook endpoint');
+        return { type: a.type, endpointId: String(a.endpointId) };
       }
       default: return refuse(at, 'Unknown action');
     }

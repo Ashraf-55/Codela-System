@@ -141,6 +141,29 @@ describe('automation: permissions', () => {
       expect(db.select().from(records).where(eq(records.id, k.body.data.id)).get()).toBeTruthy();
     } finally { delete process.env.SECRETS_KEY; }
   });
+  it('send the record to a webhook endpoint: only an active endpoint of this business; signed delivery on the webhook outbox; needs developers.manage at run time', async () => {
+    process.env.SECRETS_KEY = 'test-secrets-key-0123456789';
+    try {
+      const { db, app, t } = await biz('aw2'); await employeeAgent(app, t, 'aw2');
+      const other = await tenantClient(app, 'aw2-other', 'business');
+      const ep = (await t.post('/api/v1/tenant/developers/webhooks', { url: 'https://hooks.example.com/crm', events: ['task.created'], description: 'CRM' })).body.data;
+      const foreign = (await other.post('/api/v1/tenant/developers/webhooks', { url: 'https://hooks.example.com/o', events: ['task.created'] })).body.data;
+      const send = (endpointId: string) => t.post(A, { name: 'w', entity: 'customer', trigger: { on: 'created' }, actions: [{ type: 'send_webhook', endpointId }] });
+      expect((await send(foreign.id)).status).toBe(400); expect((await send('nope')).status).toBe(400); // another business's endpoint, or none
+      expect((await t.agent.get(A)).body.meta.webhooks).toEqual([{ id: ep.id, label: 'CRM' }]);
+      const r = (await send(ep.id)).body.data as { id: string };
+      const c = (await t.create('customer', { name: 'Mona', email: 'mona@x.test' })).body.data;
+      const rows = () => db.select().from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, t.tenantId), eq(notificationOutbox.template, 'automation.triggered'))).all();
+      expect(rows().map((x) => [x.toAddr, x.status, (x.payload as { rule: { id: string } }).rule.id, (x.payload as { data: { id: string; entity: string } }).data.id])).toEqual([[ep.id, 'queued', r.id, c.id]]);
+      db.update(webhookEndpoints).set({ status: 'disabled' }).where(eq(webhookEndpoints.id, ep.id)).run();
+      expect((await t.create('customer', { name: 'Off' })).status).toBe(201); // the save stands; the run fails and says why
+      const emp = db.select().from(users).where(eq(users.email, 'emp@aw2.test')).get()!;
+      db.update(webhookEndpoints).set({ status: 'active' }).where(eq(webhookEndpoints.id, ep.id)).run(); db.update(automationRules).set({ ownerId: emp.id }).where(eq(automationRules.id, r.id)).run();
+      await t.create('customer', { name: 'Emp' });
+      expect(runs(db, t).map((x) => [x.status, (x.detail as { error?: { code: string }; missing?: string }).error?.code ?? (x.detail as { missing?: string }).missing ?? null])).toEqual([['ok', null], ['failed', 'CONFLICT'], ['no_permission', 'developers.manage']]);
+      expect(rows()).toHaveLength(1);
+    } finally { delete process.env.SECRETS_KEY; }
+  });
   it('an owner whose account is suspended or disabled no longer runs rules (the one member check: activeRole)', async () => {
     const { db, t } = await biz('ap3');
     const r = await rule(t, { entity: 'task', trigger: { on: 'created' }, actions: [{ type: 'notify_team', title: 'x' }] });

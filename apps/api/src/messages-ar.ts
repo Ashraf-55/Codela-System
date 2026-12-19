@@ -31,6 +31,7 @@ export const MESSAGE_AR: Record<string, string> = {
   'This suggestion was already confirmed or dismissed': 'تم تأكيد هذا الاقتراح أو تجاهله من قبل',
   'Too many assistant requests, wait a minute': 'طلبات كثيرة للمساعد، انتظر دقيقة',
   // automation rules (CODELA 2.0 phase 4)
+  'Choose an active webhook endpoint': 'اختر رابط Webhook مفعّلًا',
   'This record has no status to watch': 'هذا السجل ليس له حالة يمكن متابعتها',
   'Unknown status': 'حالة غير معروفة',
   'Too many conditions': 'عدد الشروط أكثر من المسموح',

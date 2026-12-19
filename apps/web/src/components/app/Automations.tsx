@@ -9,14 +9,15 @@ import { useApp, useAsync, type EntityMeta, type FieldMeta } from './AppShell';
 type Op = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'empty' | 'not_empty';
 type Cond = { field: string; op: Op; value?: unknown };
 type Val = { value: unknown } | { from: string };
-type Action = { type: 'notify_team'; title: string; body?: string } | { type: 'notify_customer'; via?: string } | { type: 'set_field'; field: string; value: unknown } | { type: 'create_record'; entity: string; data: Record<string, Val> };
+type Action = { type: 'notify_team'; title: string; body?: string } | { type: 'notify_customer'; via?: string } | { type: 'set_field'; field: string; value: unknown } | { type: 'create_record'; entity: string; data: Record<string, Val> } | { type: 'send_webhook'; endpointId: string };
+type Hook = { id: string; label: string };
 type Trigger = { on: 'created' | 'status_changed' | 'field_matches'; field?: string; from?: string; to?: string };
 interface Rule { id: string; name: string; entity: string; trigger: Trigger; conditions: Cond[]; actions: Action[]; enabled: boolean; updatedAt: string }
 interface Run { id: string; ruleId: string; entity: string; recordId: string; status: string; depth: number; detail: { error?: { message: string }; missing?: string; actions?: { type: string; code?: string }[] }; createdAt: string }
 type Draft = Omit<Rule, 'id' | 'updatedAt'> & { id?: string };
 
 const RUN_STATUS: Record<string, [string, string, string]> = { ok: ['تم', 'Done', 'ok'], failed: ['فشل', 'Failed', 'bad'], skipped_loop: ['تُخطّي (تكرار)', 'Skipped (loop)', 'warn'], skipped_depth: ['تُخطّي (سلسلة طويلة)', 'Skipped (chain too long)', 'warn'], rate_limited: ['تُخطّي (الحد بالساعة)', 'Skipped (hourly limit)', 'warn'], no_permission: ['بلا صلاحية', 'No permission', 'bad'] };
-const ACTION_DONE: Record<string, [string, string]> = { notify_team: ['إشعار للفريق', 'Team notified'], notify_customer: ['رسالة للعميل', 'Customer messaged'], set_field: ['تغيير حقل', 'Field set'], create_record: ['سجل جديد', 'Record created'] };
+const ACTION_DONE: Record<string, [string, string]> = { notify_team: ['إشعار للفريق', 'Team notified'], notify_customer: ['رسالة للعميل', 'Customer messaged'], set_field: ['تغيير حقل', 'Field set'], create_record: ['سجل جديد', 'Record created'], send_webhook: ['Webhook اتبعت', 'Webhook sent'] };
 const OPS: [Op, string, string][] = [['eq', 'يساوي', 'is'], ['neq', 'لا يساوي', 'is not'], ['gt', 'أكبر من', 'is more than'], ['gte', 'أكبر من أو يساوي', 'is at least'], ['lt', 'أصغر من', 'is less than'], ['lte', 'أصغر من أو يساوي', 'is at most'], ['contains', 'يحتوي على', 'contains'], ['empty', 'فاضي', 'is empty'], ['not_empty', 'مش فاضي', 'is not empty']];
 const usable = (f: FieldMeta) => f.type !== 'lines' && !f.hidden;
 /** Controls inside a sentence row take their own width and wrap on a phone, instead of one full-width box per line. */
@@ -26,7 +27,7 @@ const mainStatus = (e?: EntityMeta) => { const s = statusFields(e); return (s.fi
 
 export function Automations() {
   const app = useApp(); const { locale } = app; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
-  const rules = useAsync(() => api<Rule[]>('/tenant/automations'), []); const [draft, setDraft] = useState<Draft | null>(null);
+  const rules = useAsync(() => api<Rule[]>('/tenant/automations'), []); const hooks = ((rules.data?.meta as { webhooks?: Hook[] } | undefined)?.webhooks) ?? []; const [draft, setDraft] = useState<Draft | null>(null);
   const [history, setHistory] = useState<string | null>(null); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const entities = app.entities.filter((e) => Object.values(e.fields).some(usable));
   const ent = (k: string) => app.entity(k); const eName = (k: string) => { const e = ent(k); return e ? app.label(e) : k; };
@@ -41,7 +42,7 @@ export function Automations() {
       : t(`لما ${eName(r.entity)} يبقى`, `When a ${eName(r.entity)} becomes`);
     const conds = r.conditions.map((c) => `${fName(e, c.field)} ${OPS.find((o) => o[0] === c.op)?.[locale === 'ar' ? 1 : 2] ?? c.op}${c.op === 'empty' || c.op === 'not_empty' ? '' : ` ${vName(e, c.field, c.value)}`}`).join(t(' و', ' and '));
     const acts = r.actions.map((a) => a.type === 'notify_team' ? t(`ابعت إشعار للفريق «${a.title}»`, `notify the team "${a.title}"`) : a.type === 'notify_customer' ? t('ابعت رسالة للعميل', 'message the customer')
-      : a.type === 'set_field' ? t(`خلّي ${fName(e, a.field)} = ${vName(e, a.field, a.value)}`, `set ${fName(e, a.field)} to ${vName(e, a.field, a.value)}`) : t(`أنشئ ${eName(a.entity)}`, `create a ${eName(a.entity)}`)).join(t('، و', ', and '));
+      : a.type === 'set_field' ? t(`خلّي ${fName(e, a.field)} = ${vName(e, a.field, a.value)}`, `set ${fName(e, a.field)} to ${vName(e, a.field, a.value)}`) : a.type === 'send_webhook' ? t(`ابعت السجل لـ «${hooks.find((h) => h.id === a.endpointId)?.label ?? 'Webhook'}»`, `send the record to "${hooks.find((h) => h.id === a.endpointId)?.label ?? 'webhook'}"`) : t(`أنشئ ${eName(a.entity)}`, `create a ${eName(a.entity)}`)).join(t('، و', ', and '));
     return `${when}${conds ? (tr.on === 'field_matches' ? ` ${conds}` : t(` ولو ${conds}`, ` and ${conds}`)) : ''} ${t('←', '→')} ${acts}`;
   };
   const fail = (x: unknown) => setMsg({ ok: false, text: x instanceof ApiError ? x.message : t('حدث خطأ', 'Something went wrong') });
@@ -55,7 +56,7 @@ export function Automations() {
         {!draft && <button type="button" className="btn primary" onClick={() => { setMsg(null); setDraft(blank()); }}>{t('+ قاعدة جديدة', '+ New rule')}</button>}</div>
       <span className="hint">{t('القاعدة بتشتغل لوحدها عند تسجيل سجل أو تغيير حالته، وبصلاحيات الشخص اللي حفظها. أي فشل بيتسجّل في السجل ومش بيلغي الحفظ الأصلي.', 'A rule runs by itself when a record is added or its status changes, with the permissions of the person who saved it. A failure is logged and never undoes the original save.')}</span>
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
-      {draft && <Builder draft={draft} entities={entities} sentence={sentence} onCancel={() => setDraft(null)} onSaved={() => { setDraft(null); setMsg({ ok: true, text: t('تم حفظ القاعدة', 'Rule saved') }); rules.reload(); }} />}
+      {draft && <Builder draft={draft} entities={entities} hooks={hooks} sentence={sentence} onCancel={() => setDraft(null)} onSaved={() => { setDraft(null); setMsg({ ok: true, text: t('تم حفظ القاعدة', 'Rule saved') }); rules.reload(); }} />}
       {rules.error ? <div className="alert error" role="alert">{rules.error.message}</div> : !rules.data ? <div className="skeleton" style={{ height: 60 }} />
         : !rules.data.data.length ? <p className="muted">{t('لا توجد قواعد بعد. مثال: لما حالة الطلب تبقى «جاهز» ← ابعت رسالة للعميل.', 'No rules yet. Example: when an order becomes "ready" → message the customer.')}</p>
           : <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0 }}>{rules.data.data.map((r) => (
@@ -97,7 +98,7 @@ function ValueInput({ field, value, onChange, label }: { field?: FieldMeta; valu
   return <input style={IN} aria-label={label} type={kind} className={['email', 'tel', 'date', 'time'].includes(kind) ? 'ltr' : undefined} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />;
 }
 
-function Builder({ draft, entities, sentence, onCancel, onSaved }: { draft: Draft; entities: EntityMeta[]; sentence: (d: Draft) => string; onCancel: () => void; onSaved: () => void }) {
+function Builder({ draft, entities, hooks, sentence, onCancel, onSaved }: { draft: Draft; entities: EntityMeta[]; hooks: Hook[]; sentence: (d: Draft) => string; onCancel: () => void; onSaved: () => void }) {
   const app = useApp(); const { locale } = app; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const [d, setD] = useState<Draft>(draft); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const e = app.entity(d.entity); const fields = Object.entries(e?.fields ?? {}).filter(([, f]) => usable(f));
@@ -139,9 +140,10 @@ function Builder({ draft, entities, sentence, onCancel, onSaved }: { draft: Draf
         {d.actions.map((a, i) => (
           <div key={i} className="row" data-testid="automation-action" style={{ alignItems: 'flex-start' }}>
             <select style={IN} aria-label={t('الإجراء', 'Action')} value={a.type} onChange={(x) => { const type = x.target.value as Action['type']; const target = entities.find((y) => !y.noCreate && y.canCreate) ?? entities[0];
-              setAction(i, type === 'notify_team' ? { type, title: '' } : type === 'notify_customer' ? { type } : type === 'set_field' ? { type, field: fields.find(([, f]) => !f.readonly)?.[0] ?? '', value: null } : { type, entity: target.key, data: Object.fromEntries(required(target).map((k) => [k, { value: null }])) }); }}>
+              setAction(i, type === 'notify_team' ? { type, title: '' } : type === 'notify_customer' ? { type } : type === 'set_field' ? { type, field: fields.find(([, f]) => !f.readonly)?.[0] ?? '', value: null } : type === 'send_webhook' ? { type, endpointId: hooks[0]?.id ?? '' } : { type, entity: target.key, data: Object.fromEntries(required(target).map((k) => [k, { value: null }])) }); }}>
               <option value="notify_team">{t('ابعت إشعار للفريق', 'Notify the team')}</option><option value="notify_customer">{t('ابعت رسالة للعميل', 'Message the customer')}</option>
-              {!e?.noUpdate && <option value="set_field">{t('غيّر حقل في السجل', 'Set a field on the record')}</option>}<option value="create_record">{t('أنشئ سجل جديد', 'Create a record')}</option></select>
+              {!e?.noUpdate && <option value="set_field">{t('غيّر حقل في السجل', 'Set a field on the record')}</option>}<option value="create_record">{t('أنشئ سجل جديد', 'Create a record')}</option>
+              {(hooks.length > 0 || a.type === 'send_webhook') && <option value="send_webhook">{t('ابعت السجل لنظام تاني (Webhook)', 'Send the record to another system (webhook)')}</option>}</select>
             {a.type === 'notify_team' && <div className="stack grow" style={{ gap: 6, flex: "1 1 240px", minWidth: 0 }}><input aria-label={t('عنوان الإشعار', 'Notification title')} placeholder={t('مثال: طلب جديد {code}', 'e.g. New order {code}')} value={a.title} onChange={(x) => setAction(i, { ...a, title: x.target.value })} required maxLength={200} />
               <input aria-label={t('نص الإشعار', 'Notification text')} placeholder={t('نص اختياري', 'Optional text')} value={a.body ?? ''} onChange={(x) => setAction(i, { ...a, body: x.target.value })} maxLength={1000} />
               <span className="hint">{t('تقدر تكتب {code} و{title} و{status} وهتتبدل بقيم السجل.', 'You can write {code}, {title} and {status}; they are replaced with the record\'s values.')}</span></div>}
@@ -149,6 +151,9 @@ function Builder({ draft, entities, sentence, onCancel, onSaved }: { draft: Draf
               {fields.filter(([, f]) => f.type === 'ref').map(([k, f]) => <option key={k} value={k}>{fl(k, f)}</option>)}</select><span className="hint">{t('رسالة «تحديث الحالة» بالقالب اللي تقدر تعدّله من القوالب، وبتحترم إعدادات الإشعارات فوق.', 'The "status update" message, using the template you can edit, and respecting the notification settings above.')}</span></div>}
             {a.type === 'set_field' && <><select style={IN} aria-label={t('الحقل', 'Field')} value={a.field} onChange={(x) => setAction(i, { ...a, field: x.target.value, value: null })}>{fields.filter(([, f]) => !f.readonly).map(([k, f]) => <option key={k} value={k}>{fl(k, f)}</option>)}</select><span>=</span>
               <ValueInput label={t('القيمة الجديدة', 'New value')} field={e?.fields[a.field]} value={a.value} onChange={(v) => setAction(i, { ...a, value: v })} /></>}
+            {a.type === 'send_webhook' && <div className="stack grow" style={{ gap: 6, flex: "1 1 240px", minWidth: 0 }}><select style={IN} aria-label={t('رابط الـWebhook', 'Webhook endpoint')} value={a.endpointId} onChange={(x) => setAction(i, { type: 'send_webhook', endpointId: x.target.value })}>
+              {!hooks.some((h) => h.id === a.endpointId) && <option value={a.endpointId}>{t('رابط متوقف أو محذوف', 'A switched-off or deleted endpoint')}</option>}{hooks.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}</select>
+              <span className="hint">{t('بيتبعت حدث «automation.triggered» موقّع، بنفس شكل أحداث السجلات، لرابط من الإعدادات ← المطورين. محتاج صلاحية إدارة المطورين.', 'Sends a signed "automation.triggered" event, shaped like the record events, to an endpoint from Settings → Developers. Needs the developers permission.')}</span></div>}
             {a.type === 'create_record' && <CreateRecord action={a} source={e} entities={entities.filter((x) => !x.noCreate && x.canCreate)} onChange={(na) => setAction(i, na)} required={required} />}
             {d.actions.length > 1 && <button type="button" className="btn sm" aria-label={t('إزالة الإجراء', 'Remove action')} onClick={() => set({ actions: d.actions.filter((_, j) => j !== i) })}>✕</button>}
           </div>))}

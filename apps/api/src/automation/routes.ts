@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import type { Db } from '@codela/db';
+import { and, eq } from 'drizzle-orm';
+import { webhookEndpoints, type Db } from '@codela/db';
 import { requirePermission } from '../auth';
 import { conflict, notFound } from '../errors';
 import { productOf } from '../products/routes';
@@ -17,6 +18,7 @@ const body = z.object({
     z.object({ type: z.literal('notify_team'), title: z.string().max(400), body: z.string().max(2000).optional() }),
     z.object({ type: z.literal('notify_customer'), via: z.string().max(60).optional() }),
     z.object({ type: z.literal('set_field'), field: z.string().max(60), value }),
+    z.object({ type: z.literal('send_webhook'), endpointId: z.string().max(60) }),
     z.object({ type: z.literal('create_record'), entity: z.string().max(60), data: z.record(z.string().max(60), z.union([z.object({ value }), z.object({ from: z.string().max(60) })])) }),
   ])).max(20),
   enabled: z.boolean().default(true),
@@ -26,15 +28,19 @@ const body = z.object({
 export function automationRouter(db: Db) {
   const r = Router();
   const guard = requirePermission('tenant.settings');
+  /** The business's active webhook endpoints (Settings -> Developers), the only places a rule may send a record to. */
+  const endpoints = (tenantId: string) => db.select({ id: webhookEndpoints.id, url: webhookEndpoints.url, description: webhookEndpoints.description }).from(webhookEndpoints)
+    .where(and(eq(webhookEndpoints.tenantId, tenantId), eq(webhookEndpoints.status, 'active')));
+  const check = async (tenantId: string, input: RuleInput) => validateRule(await productOf(db, tenantId), input, { webhooks: new Set((await endpoints(tenantId)).map((e) => e.id)) });
   r.get('/automations', guard, async (req, res, next) => {
-    try { res.json({ data: await listRules(db, req.auth!.tenantId), meta: { maxRules: MAX_RULES } }); } catch (e) { next(e); }
+    try { res.json({ data: await listRules(db, req.auth!.tenantId), meta: { maxRules: MAX_RULES, webhooks: (await endpoints(req.auth!.tenantId)).map((e) => ({ id: e.id, label: e.description || new URL(e.url).host })) } }); } catch (e) { next(e); }
   });
   r.get('/automations/runs', guard, async (req, res, next) => {
     try { res.json({ data: await listRuns(db, req.auth!.tenantId, typeof req.query.ruleId === 'string' ? req.query.ruleId : undefined) }); } catch (e) { next(e); }
   });
   r.post('/automations', guard, async (req, res, next) => {
     try {
-      const t = req.auth!.tenantId; const input = validateRule(await productOf(db, t), body.parse(req.body) as RuleInput);
+      const t = req.auth!.tenantId; const input = await check(t, body.parse(req.body) as RuleInput);
       if ((await countRules(db, t)) >= MAX_RULES) throw conflict('This business has reached the maximum number of rules');
       res.status(201).json({ data: await insertRule(db, t, req.auth!.userId, input) });
     } catch (e) { next(e); }
@@ -44,7 +50,7 @@ export function automationRouter(db: Db) {
       const t = req.auth!.tenantId; const cur = await getRule(db, t, String(req.params.id)); if (!cur) throw notFound('Rule not found');
       // switching a rule on or off alone keeps everything else; any other change is checked again as a whole rule
       const onlyToggle = req.body && typeof req.body === 'object' && Object.keys(req.body).length === 1 && typeof req.body.enabled === 'boolean';
-      const patch: Partial<RuleInput> = onlyToggle ? { enabled: req.body.enabled as boolean } : validateRule(await productOf(db, t), body.parse({ ...cur, ...req.body }) as RuleInput);
+      const patch: Partial<RuleInput> = onlyToggle ? { enabled: req.body.enabled as boolean } : await check(t, body.parse({ ...cur, ...req.body }) as RuleInput);
       res.json({ data: await updateRule(db, t, req.auth!.userId, cur.id, patch) });
     } catch (e) { next(e); }
   });
