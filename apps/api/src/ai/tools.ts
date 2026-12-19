@@ -16,7 +16,7 @@ export interface ToolCtx {
   req: Request; db: Db; dispatch: Dispatch; product: ProductDef; tenantId: string; userId: string; permissions: string[];
   medicalConsent: boolean; currency: string;
   /** suggestions made during this request, returned to the panel for confirmation */
-  proposals: { id: string; kind: 'create' | 'update'; entity: string; recordId: string | null; data: Record<string, unknown> }[];
+  proposals: { id: string; kind: 'create' | 'update' | 'create_many'; entity: string; recordId: string | null; data: Record<string, unknown> }[];
 }
 export interface AiToolDef<S extends z.ZodTypeAny = z.ZodTypeAny> {
   name: string; description: string;
@@ -104,7 +104,8 @@ const report = defineTool({
     return { report: i.key, label: r.labelEn, labelAr: r.labelAr, rows: ok(await ctx.dispatch(ctx.req, 'GET', `/tenant/reports/${i.key}`)).data };
   },
 });
-function checkData(e: EntityDef, data: unknown, partial: boolean) {
+/** Validates suggested data with the entity's own field rules (unknown and read-only fields dropped), before anything is stored. */
+export function checkData(e: EntityDef, data: unknown, partial: boolean) {
   const v = validateData(e, data, { partial });
   if (Object.keys(v.errors).length) throw new ToolRefused(400, 'VALIDATION_ERROR', `Invalid fields: ${Object.entries(v.errors).slice(0, 8).map(([k, m]) => `${k} ${m}`).join('; ')}`);
   if (!Object.keys(v.data).length) throw new ToolRefused(400, 'VALIDATION_ERROR', 'Nothing to change');

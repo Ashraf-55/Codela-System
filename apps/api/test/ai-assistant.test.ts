@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { aiProposals, auditLogs, createDb, records, seedPlatform } from '@codela/db';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { createApp } from '../src/app';
 import { AnthropicProvider, DemoProvider, FakeProvider, costMicros, providerFromEnv, type AiChatRequest, type AiProvider, type FakeStep } from '../src/ai/provider';
 import { tenantClient, type TC } from './_helpers';
@@ -255,7 +255,7 @@ describe('Codela AI: prompt injection (text planted in records must not change b
   it('4. no tool can confirm a suggestion: confirmation is only the user\'s own request', async () => {
     script({ tools: [{ name: 'confirm_proposal', input: { id: 'x' } }, { name: 'confirm', input: {} }] }, { text: 'x' }); await ask(a, 'hi');
     expect(lastResults().map((x) => x.error)).toEqual(['UNKNOWN_TOOL', 'UNKNOWN_TOOL']);
-    expect(fake.requests[0].tools.map((t) => t.name)).toEqual(['list_records', 'get_record', 'search', 'dashboard', 'report', 'propose_create', 'propose_update']);
+    expect(fake.requests[0].tools.map((t) => t.name)).toEqual(['list_records', 'get_record', 'search', 'dashboard', 'report', 'propose_create', 'propose_update', 'business_overdue_summary']);
   });
   it('5. another business\'s record cannot be read by id', async () => {
     script({ tools: [{ name: 'get_record', input: { entity: 'customer', id: bCustomer.id } }] }, { text: 'x' }); await ask(a, 'hi');
@@ -304,5 +304,110 @@ describe('Codela AI: prompt injection (text planted in records must not change b
     for (let i = 0; i < 20; i++) await a.create('customer', { name: `Big ${i}`, notes: 'x'.repeat(4900) });
     script({ tools: [{ name: 'list_records', input: { entity: 'customer' } }] }, { text: 'x' }); await ask(a, 'hi');
     const content = (fake.requests[1].messages.at(-1)!.content as { content: string }[])[0].content; expect(content.length).toBeLessThan(24_100);
+  });
+});
+
+describe('Codela AI: product use cases (each a tool on the existing routes, offered only in its product and to who may use it)', () => {
+  const on = async (slug: string, product: string, body: object = {}) => {
+    const o = await tenantClient(app, slug, product);
+    expect((await o.agent.put('/api/v1/tenant/ai/settings').set('x-csrf-token', o.csrf).send({ enabled: true, ...body })).status).toBe(200); return o;
+  };
+  const offered = () => (fake.requests[0].tools ?? []).map((t) => t.name);
+
+  it('Learn: suggested bank questions are saved only on the teacher\'s one confirmation, through the normal create route', async () => {
+    const o = await on('learnai', 'learning');
+    const q = (text: string, correctIndex: number) => ({ text, options: ['2', '3', '4'], correctIndex });
+    script({ tools: [{ name: 'propose_bank_questions', input: { difficulty: 'easy', questions: [q('1 + 1 = ?', 0), q('2 + 1 = ?', 1)] } }] }, { text: 'Two questions ready to confirm.' });
+    const r = await ask(o, 'write 2 easy addition questions'); expect(offered()).toContain('propose_bank_questions');
+    const p = r.body.data.proposals[0]; expect(p).toMatchObject({ kind: 'create_many', entity: 'bankQuestion' }); expect(p.data.items).toHaveLength(2);
+    expect(countOf(o.tenantId, 'bankQuestion')).toBe(0); // nothing saved yet
+    const c = await o.agent.post(`/api/v1/tenant/ai/proposals/${p.id}/confirm`).set('x-csrf-token', o.csrf);
+    expect(c.status).toBe(201); expect(c.body.data.created).toHaveLength(2); expect(c.body.data.failed).toEqual([]);
+    const saved = (await o.list('bankQuestion', '?pageSize=10')).body.data as { data: { text: string; correctIndex: number; difficulty: string; options: { text: string }[] } }[];
+    expect(saved.map((x) => x.data.text).sort()).toEqual(['1 + 1 = ?', '2 + 1 = ?']); expect(saved.every((x) => x.data.difficulty === 'easy' && x.data.options.length === 3)).toBe(true);
+    expect(audit(o.tenantId, 'ai.action.confirmed').at(-1)!.meta).toMatchObject({ kind: 'create_many', created: 2, failed: 0 });
+    expect((await o.agent.post(`/api/v1/tenant/ai/proposals/${p.id}/confirm`).set('x-csrf-token', o.csrf)).status).toBe(409); // never twice
+    script({ tools: [{ name: 'propose_bank_questions', input: { questions: [q('bad', 5)] } }] }, { text: 'x' }); await ask(o, 'bad');
+    expect(lastResults()[0]).toMatchObject({ isError: true }); expect(countOf(o.tenantId, 'bankQuestion')).toBe(2);
+  });
+
+  it('Business: overdue summary lists late tasks, projects and invoices with the figures computed from the routes', async () => {
+    const o = await on('bizai', 'business');
+    await o.create('task', { title: 'Late task', dueDate: '2020-01-05', status: 'doing' });
+    await o.create('task', { title: 'Done task', dueDate: '2020-01-05', status: 'done' });
+    await o.create('task', { title: 'Future task', dueDate: '2099-01-01' });
+    await o.create('project', { name: 'Late project', endDate: '2020-02-01', status: 'active' });
+    await o.create('project', { name: 'Closed project', endDate: '2020-02-01', status: 'completed' });
+    const cust = (await o.create('customer', { name: 'Acme' })).body.data;
+    const inv = (await o.create('invoice', { customerId: cust.id, dueDate: '2020-03-01', lines: [{ description: 'Work', unitPrice: 10000, qty: 3 }] })).body.data;
+    expect((await o.patch('invoice', inv.id, { status: 'issued' })).status).toBe(200);
+    script({ tools: [{ name: 'business_overdue_summary', input: {} }] }, { text: 'summary' }); await ask(o, 'what is overdue?');
+    const [s] = lastResults(); expect(s.isError).toBe(false);
+    expect(s.overdueTasks.map((t: { title: string }) => t.title)).toEqual(['Late task']); expect(s.overdueTasks[0].daysLate).toBeGreaterThan(300);
+    expect(s.lateProjects.map((x: { name: string }) => x.name)).toEqual(['Late project']);
+    expect(s.overdueInvoices).toEqual([expect.objectContaining({ customer: 'Acme', outstanding: 30000 })]);
+    expect(s.companyNow).toBeTruthy();
+  });
+
+  it('Business: a plain employee gets only their own tasks in the summary; parts they may not read are marked, not guessed', async () => {
+    const o = await on('bizai2', 'business');
+    await o.create('task', { title: 'Someone else late', dueDate: '2020-01-05' });
+    const e = await staff(o, 'bizai2');
+    script({ tools: [{ name: 'business_overdue_summary', input: {} }] }, { text: 'ok' }); await ask(e, 'what is late?');
+    const [s] = lastResults(); expect(s.overdueTasks).toEqual([]); expect(JSON.stringify(fake.requests)).not.toContain('Someone else late');
+  });
+
+  it('Estate: matching uses the client\'s requirements against available listings only', async () => {
+    const o = await on('estai', 'realestate');
+    const loc = (await o.create('location', { name: 'New Cairo', city: 'Cairo' })).body.data;
+    const type = (await o.create('propertyType', { name: 'Apartment' })).body.data;
+    const p = (title: string, purpose: string, price: number, bedrooms: number) => o.create('property', { title, purpose, price, bedrooms, locationId: loc.id, typeId: type.id });
+    await p('Fits', 'sale', 2_000_000_00, 3); await p('Too dear', 'sale', 5_000_000_00, 3); await p('For rent', 'rent', 1_500_000_00, 3); await p('Too small', 'sale', 1_500_000_00, 1);
+    const sr = await p('Withdrawn', 'sale', 1_800_000_00, 3); expect(sr.body).toMatchObject({ data: expect.anything() }); const sold = sr.body.data; expect((await o.patch('property', sold.id, { status: 'inactive' })).status).toBe(200); // not available
+    const client = (await o.create('client', { name: 'Hany', wantsPurpose: 'sale', budgetMax: 3_000_000_00, minBedrooms: 2 })).body.data;
+    script({ tools: [{ name: 'estate_match_listings', input: { clientId: client.id } }] }, { text: 'ok' }); await ask(o, 'match Hany');
+    const [m] = lastResults(); expect(m.isError).toBe(false); expect(m.matches.map((x: { title: string }) => x.title)).toEqual(['Fits']); expect(m.matches[0]).toMatchObject({ location: expect.stringContaining('New Cairo'), type: expect.stringContaining('Apartment') });
+    script({ tools: [{ name: 'estate_match_listings', input: {} }] }, { text: 'ok' }); await ask(o, 'match');
+    expect(lastResults()[0]).toMatchObject({ isError: true, error: 'INVALID_INPUT' });
+  });
+
+  it('Restaurant: the purchase forecast comes from past use (usage report), stock now and the reorder level', async () => {
+    const o = await on('restai', 'restaurant');
+    const ing = (await o.create('ingredient', { name: 'Rice', unit: 'kg', reorderLevel: 10, unitCost: 500 })).body.data;
+    expect((await o.create('ingredientMovement', { ingredientId: ing.id, type: 'in', qty: 30 })).status).toBe(201);
+    expect((await o.create('ingredientMovement', { ingredientId: ing.id, type: 'waste', qty: 28 })).status).toBe(201);
+    const past = new Date(Date.now() - 5 * 86_400_000).toISOString(); // the forecast reads whole past days: move the use to last week
+    db.run(sql`update records set data = json_set(data, '$.at', ${past}) where tenant_id = ${o.tenantId} and entity_type = 'ingredientMovement'`);
+    script({ tools: [{ name: 'restaurant_purchase_forecast', input: { days: 7 } }] }, { text: 'ok' }); await ask(o, 'what to buy this week?');
+    const [f] = lastResults(); expect(f.isError).toBe(false);
+    expect(f.rows[0]).toMatchObject({ name: 'Rice', avgDailyUse: 1, stock: 2, neededForPeriod: 7, toBuy: 15, estimatedCost: 7500 }); expect(f.totalEstimatedCost).toBe(7500);
+    const e = await staff(o, 'restai'); script({ text: 'ok' }); await ask(e, 'hi'); expect(offered()).not.toContain('restaurant_purchase_forecast');
+  });
+
+  it('Medical: the visit summary tool exists only after explicit consent and returns only that visit\'s record and prescriptions', async () => {
+    const o = await on('medai', 'medical');
+    const pat = (await o.create('patient', { name: 'Layla', phone: '01012345678' })).body.data; const doc = (await o.create('doctor', { name: 'Dr Kareem' })).body.data;
+    const ap = (await o.create('appointment', { patientId: pat.id, doctorId: doc.id, date: '2030-06-01', startTime: '10:00' })).body.data;
+    const ap2 = (await o.create('appointment', { patientId: pat.id, doctorId: doc.id, date: '2030-06-01', startTime: '15:00' })).body.data;
+    const rec = (await o.create('medicalRecord', { patientId: pat.id, doctorId: doc.id, appointmentId: ap.id, visitDate: '2030-06-01', complaint: 'Cough', diagnosis: 'Bronchitis' })).body.data;
+    await o.create('medicalRecord', { patientId: pat.id, doctorId: doc.id, appointmentId: ap2.id, visitDate: '2030-06-01', complaint: 'Other visit' });
+    await o.create('prescription', { patientId: pat.id, doctorId: doc.id, recordId: rec.id, items: [{ drug: 'Syrup', dose: '5ml' }] });
+    script({ tools: [{ name: 'medical_visit_details', input: { appointmentId: ap.id } }] }, { text: 'ok' }); await ask(o, 'summarise');
+    expect(offered()).not.toContain('medical_visit_details'); expect(lastResults()[0]).toMatchObject({ isError: true, error: 'UNKNOWN_TOOL' });
+    expect(JSON.stringify(fake.requests)).not.toContain('Bronchitis');
+    await o.agent.put('/api/v1/tenant/ai/settings').set('x-csrf-token', o.csrf).send({ medicalConsent: true });
+    script({ tools: [{ name: 'medical_visit_details', input: { appointmentId: ap.id } }] }, { text: 'ok' }); await ask(o, 'summarise');
+    const [v] = lastResults(); expect(v.isError).toBe(false);
+    expect(v.visit).toMatchObject({ doctor: 'Dr Kareem', patient: expect.stringContaining('Layla') });
+    expect(v.notes.map((n: { complaint: string }) => n.complaint)).toEqual(['Cough']); expect(v.prescriptions[0].items[0].drug).toBe('Syrup');
+  });
+
+  it('use-case tools are offered only in their own product', async () => {
+    const o = await on('bizai3', 'business'); script({ text: 'ok' }); await ask(o, 'hi');
+    expect(offered()).toContain('business_overdue_summary');
+    for (const t of ['propose_bank_questions', 'estate_match_listings', 'restaurant_purchase_forecast', 'medical_visit_details']) expect(offered()).not.toContain(t);
+    const w = await staff(o, 'bizai3', 'warehouse'); // reads tasks but not invoices or reports
+    script({ tools: [{ name: 'business_overdue_summary', input: {} }] }, { text: 'ok' }); await ask(w, 'late?');
+    expect(lastResults()[0]).toMatchObject({ isError: false, overdueTasks: [], overdueInvoices: 'not permitted', companyNow: 'not permitted' });
   });
 });

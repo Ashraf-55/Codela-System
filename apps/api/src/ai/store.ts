@@ -32,7 +32,7 @@ export async function addUsage(db: Db, tenantId: string, u: { inputTokens: numbe
 }
 
 export type ProposalRow = typeof aiProposals.$inferSelect;
-export async function createProposal(db: Db, p: { tenantId: string; userId: string; kind: 'create' | 'update'; entity: string; recordId?: string | null; data: Record<string, unknown> }): Promise<ProposalRow> {
+export async function createProposal(db: Db, p: { tenantId: string; userId: string; kind: 'create' | 'update' | 'create_many'; entity: string; recordId?: string | null; data: Record<string, unknown> }): Promise<ProposalRow> {
   return db.insert(aiProposals).values({ ...p, recordId: p.recordId ?? null }).returning().get();
 }
 /** Only the user who was given the suggestion can see or decide it (another user of the same business gets "not found"). */

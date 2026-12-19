@@ -11,7 +11,7 @@ import { useApp } from './AppShell';
  * Answers are read with the user's own permissions; a suggested change is shown as a card and runs only when the user confirms it.
  */
 interface Status { configured: boolean; enabled: boolean; canManage: boolean; medical: boolean; medicalConsent: boolean; budget: { limitMicros: number; ownLimitMicros: number | null; platformLimitMicros: number; spentMicros: number } }
-interface Proposal { id: string; kind: 'create' | 'update'; entity: string; recordId: string | null; data: Record<string, unknown>; state?: 'done' | 'dismissed' | 'busy'; resultId?: string; error?: string }
+interface Proposal { id: string; kind: 'create' | 'update' | 'create_many'; entity: string; recordId: string | null; data: Record<string, unknown>; state?: 'done' | 'dismissed' | 'busy'; resultId?: string; saved?: number; failed?: { index: number; message: string }[]; error?: string }
 interface Turn { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; error?: boolean }
 const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`;
 
@@ -56,7 +56,10 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
   const patchProposal = (id: string, p: Partial<Proposal>) => setTurns((ts) => ts.map((t) => ({ ...t, proposals: t.proposals?.map((x) => (x.id === id ? { ...x, ...p } : x)) })));
   async function decide(p: Proposal, action: 'confirm' | 'dismiss') {
     patchProposal(p.id, { state: 'busy', error: undefined });
-    try { const r = await api<{ id?: string }>(`/tenant/ai/proposals/${p.id}/${action}`, { method: 'POST' }); patchProposal(p.id, { state: action === 'confirm' ? 'done' : 'dismissed', resultId: r.data?.id ?? p.recordId ?? undefined }); }
+    try {
+      const r = await api<{ id?: string; created?: string[]; failed?: { index: number; message: string }[] }>(`/tenant/ai/proposals/${p.id}/${action}`, { method: 'POST' });
+      patchProposal(p.id, { state: action === 'confirm' ? 'done' : 'dismissed', resultId: r.data?.id ?? p.recordId ?? undefined, saved: r.data?.created?.length, failed: r.data?.failed });
+    }
     catch (x) { patchProposal(p.id, { state: undefined, error: (x as ApiError).message }); }
   }
   async function save(body: Record<string, unknown>) {
@@ -70,8 +73,13 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
     if (f?.type === 'enum' && typeof v === 'string') { const l = f.valueLabels?.[v]; return l ? (ar ? l[0] : l[1]) : v; }
     if (f?.type === 'ref') return app.refTitle(f.entity, v);
     if (typeof v === 'boolean') return v ? L('نعم', 'Yes') : L('لا', 'No');
+    if (Array.isArray(v)) return v.map((x) => (x && typeof x === 'object' ? Object.values(x).join(' ') : String(x))).join(' · ');
     return typeof v === 'object' ? JSON.stringify(v) : String(v ?? '—');
   };
+  const items = (p: Proposal) => (Array.isArray(p.data.items) ? (p.data.items as Record<string, unknown>[]) : []);
+  const fields = (entity: string, data: Record<string, unknown>) => <dl className="small" style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 10px' }}>
+    {Object.entries(data).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt className="muted">{fieldLabel(entity, k)}</dt><dd style={{ margin: 0 }} dir="auto">{valueText(entity, k, v)}</dd></div>)}
+  </dl>;
   const entityName = (k: string) => { const e = app.entity(k); return e ? app.label(e) : k; };
   const b = status?.budget;
 
@@ -106,12 +114,13 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
               <span className="sr-only">{t.role === 'user' ? L('أنت:', 'You:') : L('المساعد:', 'Assistant:')}</span>
               <div style={{ whiteSpace: 'pre-wrap' }} dir="auto">{t.text}</div>
               {t.proposals?.map((p) => <div key={p.id} className="card stack ai-proposal" style={{ gap: 8 }}>
-                <b>{p.kind === 'create' ? L('اقتراح إضافة', 'Suggested new') : L('اقتراح تعديل', 'Suggested change to')} {entityName(p.entity)}</b>
-                <dl className="small" style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 10px' }}>
-                  {Object.entries(p.data).map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt className="muted">{fieldLabel(p.entity, k)}</dt><dd style={{ margin: 0 }} dir="auto">{valueText(p.entity, k, v)}</dd></div>)}
-                </dl>
+                <b>{p.kind === 'create' ? L('اقتراح إضافة', 'Suggested new') : p.kind === 'create_many' ? L(`اقتراح إضافة ${items(p).length} —`, `Suggested ${items(p).length} new`) : L('اقتراح تعديل', 'Suggested change to')} {entityName(p.entity)}</b>
+                {p.kind === 'create_many'
+                  ? <ol className="small stack" style={{ margin: 0, paddingInlineStart: 20, gap: 6 }}>{items(p).map((it, n) => <li key={n}>{fields(p.entity, it)}</li>)}</ol>
+                  : fields(p.entity, p.data)}
                 {p.error && <div className="alert error small" role="alert">{p.error}</div>}
-                {p.state === 'done' ? <span className="alert ok small" role="status">{L('تم الحفظ ✔', 'Saved ✔')} {p.resultId && <Link href={`/app/e/${p.entity}/${p.resultId}`} onClick={onClose}>{L('فتح', 'Open')}</Link>}</span>
+                {p.state === 'done' && p.failed?.length ? <div className="alert warn small" role="status">{L(`لم يُحفظ ${p.failed.length}:`, `${p.failed.length} not saved:`)} {p.failed.map((f) => `#${f.index + 1} ${f.message}`).join(' · ')}</div> : null}
+                {p.state === 'done' ? <span className="alert ok small" role="status">{p.saved != null ? L(`تم حفظ ${p.saved} ✔`, `${p.saved} saved ✔`) : L('تم الحفظ ✔', 'Saved ✔')} {p.resultId && p.kind !== 'create_many' && <Link href={`/app/e/${p.entity}/${p.resultId}`} onClick={onClose}>{L('فتح', 'Open')}</Link>}</span>
                   : p.state === 'dismissed' ? <span className="muted small">{L('تم التجاهل', 'Dismissed')}</span>
                   : <div className="row" style={{ gap: 8 }}>
                     <button type="button" className="btn sm primary" disabled={p.state === 'busy'} onClick={() => void decide(p, 'confirm')}>{L('تأكيد وحفظ', 'Confirm & save')}</button>
