@@ -144,7 +144,9 @@ const diff = (a: unknown, b: unknown, at: string, acc: string[], max = 40) => {
   for (const [slug, s] of Object.entries(snap)) {
     const f = path.join(OUT, `${slug}.json.gz`);
     if (mode === 'record') {
-      const noise: string[] = []; for (const o of others) diff(s, o[slug], slug, noise, 1e9); const paths = [...new Set(noise.map((n) => n.slice(0, n.indexOf(': expected'))))];
+      const noise: string[] = []; for (const o of others) diff(s, o[slug], slug, noise, 1e9); // noise of the fixture being replaced stays noise: a tie can go either way in any run, so 4 runs that agree do not prove it is stable
+      const kept = existsSync(f) ? (JSON.parse(gunzipSync(readFileSync(f)).toString('utf8')) as { noise: string[] }).noise : [];
+      const paths = [...new Set([...kept, ...noise.map((n) => n.slice(0, n.indexOf(': expected')))])];
       writeFileSync(f, gzipSync(JSON.stringify({ noise: paths, answers: s }, null, 1) + '\n', { level: 9 })); console.log(`${slug}: recorded ${Object.keys(s as object).length} answers, ${paths.length} noisy paths${paths.length ? `: ${paths.join(', ')}` : ''}`); continue;
     }
     if (!existsSync(f)) { console.log(`${slug}: NO BASELINE`); bad++; continue; }
