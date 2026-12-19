@@ -1,5 +1,5 @@
 // GENERATED from schema.ts by packages/db/scripts/gen-pg-schema.mjs. Do not edit: change schema.ts and run npm run gen:pg-schema -w @codela/db.
-import { pgTable, text, bigint, boolean, jsonb, index, uniqueIndex, primaryKey } from 'drizzle-orm/pg-core';
+import { pgTable, text, bigint, boolean, json, index, uniqueIndex, primaryKey } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
 const id = () => text('id').primaryKey().$defaultFn(() => crypto.randomUUID());
@@ -13,7 +13,7 @@ export const products = pgTable('products', {
   nameAr: text('name_ar').notNull(),
   nameEn: text('name_en').notNull(),
   status: text('status').notNull().default('active'),
-  config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
+  config: json('config').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: createdAt(),
 });
 
@@ -28,8 +28,8 @@ export const tenants = pgTable('tenants', {
   timezone: text('timezone').notNull().default('Africa/Cairo'),
   taxBp: bigint('tax_bp', { mode: 'number' }).notNull().default(0), // default tax in basis points for online orders
   // Outgoing-message opt-outs set by the business: a key set to false disables that channel/kind (missing = enabled).
-  notifyPrefs: jsonb('notify_prefs').$type<{ email?: boolean; sms?: boolean; whatsapp?: boolean; reminders?: boolean; orders?: boolean }>().notNull().default({}),
-  productSettings: jsonb('product_settings').$type<Record<string, number>>().notNull().default({}),
+  notifyPrefs: json('notify_prefs').$type<{ email?: boolean; sms?: boolean; whatsapp?: boolean; reminders?: boolean; orders?: boolean }>().notNull().default({}),
+  productSettings: json('product_settings').$type<Record<string, number>>().notNull().default({}),
   requireMfa: boolean('require_mfa').notNull().default(false), // P1-3: the owner requires two-step sign-in from the whole team
   idleMinutes: bigint('idle_minutes', { mode: 'number' }), // P1-4: dashboard idle timeout set by the owner (empty = 12 hours)
   createdAt: createdAt(),
@@ -93,7 +93,7 @@ export const auditLogs = pgTable('audit_logs', {
   action: text('action').notNull(),
   entity: text('entity'),
   entityId: text('entity_id'),
-  meta: jsonb('meta').$type<Record<string, unknown>>(),
+  meta: json('meta').$type<Record<string, unknown>>(),
   createdAt: createdAt(),
 }, (t) => [index('audit_tenant_ix').on(t.tenantId, t.createdAt)]);
 
@@ -120,7 +120,7 @@ export const plans = pgTable('plans', {
   priceAnnual: bigint('price_annual', { mode: 'number' }).notNull(),
   currency: text('currency').notNull().default('EGP'),
   trialDays: bigint('trial_days', { mode: 'number' }).notNull().default(14),
-  limits: jsonb('limits').$type<Record<string, number | boolean>>().notNull(),
+  limits: json('limits').$type<Record<string, number | boolean>>().notNull(),
   active: boolean('active').notNull().default(true),
 }, (t) => [uniqueIndex('plans_product_tier_uq').on(t.productSlug, t.tier)]);
 
@@ -146,7 +146,7 @@ export const subscriptionEvents = pgTable('subscription_events', {
   type: text('type').notNull(),
   fromStatus: text('from_status'),
   toStatus: text('to_status'),
-  meta: jsonb('meta').$type<Record<string, unknown>>(),
+  meta: json('meta').$type<Record<string, unknown>>(),
   createdAt: createdAt(),
 }, (t) => [index('sub_events_tenant_ix').on(t.tenantId, t.createdAt), index('sub_events_sub_ix').on(t.subscriptionId)]);
 
@@ -158,8 +158,8 @@ export const addOns = pgTable('add_ons', {
   priceMinor: bigint('price_minor', { mode: 'number' }).notNull(),
   currency: text('currency').notNull().default('EGP'),
   billingType: text('billing_type').notNull(), // recurring | one_time
-  compatibleProducts: jsonb('compatible_products').$type<string[] | '*'>().notNull(),
-  grants: jsonb('grants').$type<Record<string, number | boolean>>().notNull().default({}),
+  compatibleProducts: json('compatible_products').$type<string[] | '*'>().notNull(),
+  grants: json('grants').$type<Record<string, number | boolean>>().notNull().default({}),
   active: boolean('active').notNull().default(true),
 });
 
@@ -180,7 +180,7 @@ export const addonEvents = pgTable('addon_events', {
   tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
   addOnKey: text('add_on_key').notNull().references(() => addOns.key),
   action: text('action').notNull(),
-  meta: jsonb('meta').$type<Record<string, unknown>>(),
+  meta: json('meta').$type<Record<string, unknown>>(),
   createdAt: createdAt(),
 }, (t) => [index('addon_events_tenant_ix').on(t.tenantId, t.createdAt), index('addon_events_key_ix').on(t.addOnKey)]);
 
@@ -235,8 +235,8 @@ export const notifications = pgTable('notifications', {
 export const tenantSites = pgTable('tenant_sites', {
   tenantId: text('tenant_id').primaryKey().references(() => tenants.id, { onDelete: 'cascade' }),
   templateKey: text('template_key').notNull().default('classic'),
-  draft: jsonb('draft').$type<Record<string, unknown>>().notNull(),
-  published: jsonb('published').$type<Record<string, unknown> | null>(),
+  draft: json('draft').$type<Record<string, unknown>>().notNull(),
+  published: json('published').$type<Record<string, unknown> | null>(),
   publishedAt: text('published_at'),
   updatedAt: updatedAt(),
 });
@@ -291,7 +291,7 @@ export const internalTasks = pgTable('internal_tasks', {
 
 export const platformSettings = pgTable('platform_settings', {
   key: text('key').primaryKey(),
-  value: jsonb('value').$type<Record<string, unknown>>().notNull(),
+  value: json('value').$type<Record<string, unknown>>().notNull(),
   updatedAt: updatedAt(),
 });
 
@@ -304,7 +304,7 @@ export const records = pgTable('records', {
   entityType: text('entity_type').notNull(),
   code: text('code'),
   uniqueKey: text('unique_key'),
-  data: jsonb('data').$type<Record<string, unknown>>().notNull(),
+  data: json('data').$type<Record<string, unknown>>().notNull(),
   createdBy: text('created_by'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -402,7 +402,7 @@ export const notificationOutbox = pgTable('notification_outbox', {
   channel: text('channel').notNull(), // email | sms | whatsapp
   toAddr: text('to_addr').notNull(),
   template: text('template').notNull(),
-  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+  payload: json('payload').$type<Record<string, unknown>>().notNull(),
   status: text('status').notNull().default('queued'), // queued | sent | delivered | read | failed | no_provider | not_entitled | opted_out
   attempts: bigint('attempts', { mode: 'number' }).notNull().default(0),
   lastError: text('last_error'),
@@ -493,7 +493,7 @@ export const partyMerges = pgTable('party_merges', {
   tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'restrict' }),
   fromPartyId: text('from_party_id').notNull(),
   intoPartyId: text('into_party_id').notNull(),
-  snapshot: jsonb('snapshot').$type<{ roles: string[]; linkIds: string[]; fields: Record<string, unknown> }>().notNull(),
+  snapshot: json('snapshot').$type<{ roles: string[]; linkIds: string[]; fields: Record<string, unknown> }>().notNull(),
   actorId: text('actor_id'),
   undoneAt: text('undone_at'),
   createdAt: createdAt(),
@@ -556,7 +556,7 @@ export const aiProposals = pgTable('ai_proposals', {
   kind: text('kind').notNull(), // create | update
   entity: text('entity').notNull(),
   recordId: text('record_id'),
-  data: jsonb('data').$type<Record<string, unknown>>().notNull(),
+  data: json('data').$type<Record<string, unknown>>().notNull(),
   status: text('status').notNull().default('pending'), // pending | confirmed | dismissed | failed
   resultId: text('result_id'),
   createdAt: createdAt(),
@@ -572,7 +572,7 @@ export const apiKeys = pgTable('api_keys', {
   name: text('name').notNull(),
   prefix: text('prefix').notNull(),
   keyHash: text('key_hash').notNull(),
-  scopes: jsonb('scopes').$type<string[]>().notNull(),
+  scopes: json('scopes').$type<string[]>().notNull(),
   expiresAt: text('expires_at'),
   revokedAt: text('revoked_at'),
   lastUsedAt: text('last_used_at'),
@@ -586,8 +586,8 @@ export const webhookEndpoints = pgTable('webhook_endpoints', {
   createdBy: text('created_by').notNull().references(() => users.id, { onDelete: 'cascade' }),
   url: text('url').notNull(),
   description: text('description'),
-  events: jsonb('events').$type<string[]>().notNull(),
-  secret: jsonb('secret').$type<{ iv: string; tag: string; data: string }>().notNull(),
+  events: json('events').$type<string[]>().notNull(),
+  secret: json('secret').$type<{ iv: string; tag: string; data: string }>().notNull(),
   status: text('status').notNull().default('active'), // active | disabled
   failureCount: bigint('failure_count', { mode: 'number' }).notNull().default(0), // deliveries in a row that used up every attempt
   disabledReason: text('disabled_reason'),
@@ -609,9 +609,9 @@ export const automationRules = pgTable('automation_rules', {
   tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   entity: text('entity').notNull(),
-  trigger: jsonb('trigger').$type<AutomationTrigger>().notNull(),
-  conditions: jsonb('conditions').$type<AutomationCondition[]>().notNull().default([]),
-  actions: jsonb('actions').$type<AutomationAction[]>().notNull(),
+  trigger: json('trigger').$type<AutomationTrigger>().notNull(),
+  conditions: json('conditions').$type<AutomationCondition[]>().notNull().default([]),
+  actions: json('actions').$type<AutomationAction[]>().notNull(),
   enabled: boolean('enabled').notNull().default(true),
   ownerId: text('owner_id').notNull(), // the rule acts with this member's permissions (the last person who saved it)
   createdAt: createdAt(),
@@ -626,7 +626,7 @@ export const automationRuns = pgTable('automation_runs', {
   event: text('event').notNull(), // created | updated
   status: text('status').notNull(), // ok | failed | skipped_loop | skipped_depth | rate_limited | no_permission
   depth: bigint('depth', { mode: 'number' }).notNull().default(0),
-  detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
+  detail: json('detail').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: createdAt(),
 }, (t) => [index('automation_runs_tenant_ix').on(t.tenantId, t.createdAt), index('automation_runs_rule_ix').on(t.ruleId, t.createdAt)]);
 /** A business's own extra field on one of its record types (migration 0036). Values live in records.data under `key`; a removed field is only hidden, its data stays. */
@@ -639,7 +639,7 @@ export const customFields = pgTable('custom_fields', {
   labelAr: text('label_ar').notNull(),
   labelEn: text('label_en').notNull(),
   type: text('type').notNull(), // string | text | int | money | date | bool | enum
-  options: jsonb('options').$type<CustomFieldOption[]>().notNull().default([]),
+  options: json('options').$type<CustomFieldOption[]>().notNull().default([]),
   inList: boolean('in_list').notNull().default(false),
   hidden: boolean('hidden').notNull().default(false),
   createdAt: createdAt(),
@@ -651,7 +651,7 @@ export const customReports = pgTable('custom_reports', {
   id: id(),
   tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
-  def: jsonb('def').$type<CustomReportDef>().notNull(),
+  def: json('def').$type<CustomReportDef>().notNull(),
   pinned: boolean('pinned').notNull().default(false), // shown on the dashboard
   createdBy: text('created_by'),
   createdAt: createdAt(),

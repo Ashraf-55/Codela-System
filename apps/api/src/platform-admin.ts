@@ -1,7 +1,7 @@
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { and, count, desc, eq, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { addOns, auditLogs, billingInvoices, paymentTransactions, internalTasks, leads, platformSettings, plans, platformStaff, products, sessions, subscriptions, tenants, users, type Db, withTransaction, getOne, runQuery, rawGet, jsonKey, subscriptionEvents } from '@codela/db';
+import { addOns, auditLogs, billingInvoices, paymentTransactions, internalTasks, leads, platformSettings, plans, platformStaff, products, sessions, subscriptions, tenants, users, type Db, withTransaction, getOne, runQuery, rawGet, json, subscriptionEvents } from '@codela/db';
 import { PLATFORM_DEPARTMENTS, PLATFORM_ROLES, hasPermission } from '@codela/shared';
 import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from './errors';
 import { csrfFor, hashPassword, newToken, safeEqual, sha256 } from './security';
@@ -181,7 +181,7 @@ export function platformRouter(db: Db, o: { secure: boolean; csrfSecret: string;
     }
     const tt = await db.select({ s: tenants.status, c: count() }).from(tenants).groupBy(tenants.status);
     const total = tt.reduce((a, b) => a + b.c, 0);
-    const simulated = (await rawGet(db, sql`select count(*) as c from ${subscriptionEvents} where ${jsonKey(subscriptionEvents.meta, 'simulated')} = 1`) as { c: number }).c > 0;
+    const simulated = (await rawGet(db, sql`select count(*) as c from ${subscriptionEvents} where ${json.eq('simulated', 1, subscriptionEvents.meta)}`) as { c: number }).c > 0;
     const collected: Record<string, { real: number; simulated: number }> = {};
     for (const x of await db.select({ cur: paymentTransactions.currency, sim: paymentTransactions.simulated, amt: paymentTransactions.amount }).from(paymentTransactions).where(eq(paymentTransactions.status, 'succeeded'))) { const c = (collected[x.cur] ??= { real: 0, simulated: 0 }); c[x.sim ? 'simulated' : 'real'] += x.amt; }
     const failedPayments = (await getOne(db.select({ c: count() }).from(paymentTransactions).where(eq(paymentTransactions.status, 'failed'))))!.c;

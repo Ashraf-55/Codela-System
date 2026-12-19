@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { Db } from './client';
 
 /*
@@ -41,13 +41,6 @@ export async function rawRun(db: Db, q: SQL): Promise<{ changes: number }> {
   return { changes: db.run(q).changes };
 }
 
-/** SQL dialect: a top-level key of a JSON column (SQLite json_extract; PostgreSQL `->>` with a cast). The key is written as a literal
- *  (so an expression index can match it) and must therefore be a plain identifier. The records table's own JSON reads stay in store.ts. */
-export function jsonKey(column: SQLWrapper, key: string, dialect: 'sqlite' | 'pg' = DIALECT): SQL {
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`bad JSON key ${key}`);
-  if (dialect === 'pg') return sql`(${column} ->> ${sql.raw(`'${key}'`)})`;
-  return sql`json_extract(${column}, ${sql.raw(`'$.${key}'`)})`;
-}
 /** SQL for "now" as the ISO-8601 UTC text the schema's created_at default writes (milliseconds, Z). */
 export function nowIso(dialect: 'sqlite' | 'pg' = DIALECT): SQL {
   return dialect === 'pg' ? sql.raw(`(to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`) : sql.raw(`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`);

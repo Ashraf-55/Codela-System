@@ -7,7 +7,7 @@ import * as schema from './schema.pg';
 import type { Db } from './client';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { txScope, PG } from './query';
 
 /*
@@ -74,7 +74,9 @@ async function assertNoPendingMigrations(pool: pg.Pool) {
 }
 const withDb = (url: string, name: string) => { const u = new URL(url); u.pathname = `/${name}`; return u.toString(); };
 /** The migrated template for test databases: one per set of migrations, built once (an advisory lock keeps parallel workers in step). */
-export const templateName = () => `c20tpl_${createHash('sha256').update(readFileSync(path.join(PG_MIGRATIONS_FOLDER, 'meta', '_journal.json'))).update(readFileSync(path.join(PG_MIGRATIONS_FOLDER, '0000_baseline.sql'))).digest('hex').slice(0, 12)}`;
+export const templateName = () => { const h = createHash('sha256').update(readFileSync(path.join(PG_MIGRATIONS_FOLDER, 'meta', '_journal.json')));
+  for (const f of readdirSync(PG_MIGRATIONS_FOLDER).filter((x) => x.endsWith('.sql')).sort()) h.update(readFileSync(path.join(PG_MIGRATIONS_FOLDER, f)));
+  return `c20tpl_${h.digest('hex').slice(0, 12)}`; };
 let template: Promise<string> | null = null;
 async function ensureTemplate(url: string): Promise<string> {
   const tpl = templateName();
