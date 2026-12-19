@@ -5,6 +5,7 @@
 ## 1. الخطة والحالة (Codela 2.0)
 
 - [`CODELA_2_0/MASTER_ROADMAP.md`](CODELA_2_0/MASTER_ROADMAP.md) — الخطة الرئيسية: المراحل وشروط القبول
+- [`CODELA_2_0/COMPLETION_PLAN.md`](CODELA_2_0/COMPLETION_PLAN.md) — خطة الإكمال في 7 أيام: المسارات المتوازية والموارد المطلوبة
 - [`CODELA_2_0/EXECUTION_STATE.md`](CODELA_2_0/EXECUTION_STATE.md) — حالة التنفيذ بندًا بندًا (بتتحدّث بعد كل جزء)
 - [`CODELA_2_0/COMPLETION_PLAN.md`](CODELA_2_0/COMPLETION_PLAN.md) — خطة الإنهاء في 7 أيام: المسارات والجدول والموارد وما لن يكتمل
 - [`CODELA_2_0/CURRENT_STATE_AUDIT.md`](CODELA_2_0/CURRENT_STATE_AUDIT.md) — فحص الوضع الحالي
