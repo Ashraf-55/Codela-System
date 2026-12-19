@@ -1,4 +1,4 @@
-import { createDb, seedPlatform, MigrationsPendingError, PreMigrationBackupError, type Db } from '@codela/db';
+import { createDb, isPg, seedPlatform, MigrationsPendingError, PreMigrationBackupError, type Db } from '@codela/db';
 import { logLine } from './request-log';
 import { createApp } from './app';
 import { databaseFile, loadEnv } from './env';
@@ -24,8 +24,10 @@ catch (e) {
 }
 seedPlatform(db);            // idempotent: never overwrites admin edits
 logLine({ level: 'info', msg: 'performance indexes ready', count: ensurePerfIndexes(db) });
-db.$client.pragma('optimize');
-setInterval(() => db.$client.pragma('optimize'), 6 * 3600 * 1000).unref(); // refresh query-planner statistics (cheap, only does work when needed)
+if (!isPg(db)) { // SQLite: refresh query-planner statistics (cheap, only does work when needed); PostgreSQL's autovacuum does this itself
+  db.$client.pragma('optimize');
+  setInterval(() => db.$client.pragma('optimize'), 6 * 3600 * 1000).unref();
+}
 const providers = providersFromEnv();
 startOutboxWorker(db, providers);
 startAddOnScheduler(db);     // monthly add-on renewals / expiry (hourly, idempotent)
