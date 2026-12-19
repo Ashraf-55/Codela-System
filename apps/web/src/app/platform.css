@@ -153,3 +153,16 @@ details.more-details > summary { cursor: pointer; font-weight: 700; padding: 4px
 .sidebar button.nav-toggle:hover { background: rgba(255,255,255,.07); color: #fff; }
 .shell[data-product="medical"] .sidebar button.nav-toggle { border-color: var(--border); }
 .shell[data-product="medical"] .sidebar button.nav-toggle:hover { color: var(--color-primary); background: var(--sb-active); }
+
+/* Codela AI assistant panel: a side sheet over the dashboard (end side in RTL and LTR), full width on phones */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.ai-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(15, 23, 42, .35); display: flex; justify-content: flex-end; }
+.ai-panel { background: var(--surface); color: var(--color-foreground); width: min(460px, 100%); height: 100dvh; padding: 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; text-align: start; outline: none; }
+.ai-log { flex: 1 1 auto; overflow-y: auto; min-height: 0; align-content: start; gap: 10px; padding-inline-end: 4px; }
+.ai-msg { padding: 10px 12px; border-radius: 12px; max-width: 92%; overflow-wrap: anywhere; display: grid; gap: 8px; }
+.ai-msg.user { background: color-mix(in srgb, var(--color-primary) 12%, var(--surface)); justify-self: end; }
+.ai-msg.assistant { background: var(--surface-2); justify-self: start; }
+.ai-msg.error { border: 1px solid var(--danger); color: var(--danger); }
+.ai-proposal { padding: 12px; box-shadow: none; }
+.ai-panel textarea { width: 100%; resize: vertical; }
+@media (max-width: 520px) { .ai-label { display: none; } .ai-panel { padding: 12px; } }

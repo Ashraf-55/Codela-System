@@ -6,7 +6,7 @@ import path from 'node:path';
 import { aiProposals, auditLogs, createDb, records, seedPlatform } from '@codela/db';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from '../src/app';
-import { FakeProvider, costMicros, type AiChatRequest, type AiProvider, type FakeStep } from '../src/ai/provider';
+import { AnthropicProvider, DemoProvider, FakeProvider, costMicros, providerFromEnv, type AiChatRequest, type AiProvider, type FakeStep } from '../src/ai/provider';
 import { tenantClient, type TC } from './_helpers';
 
 /**
@@ -59,6 +59,23 @@ describe('Codela AI: availability', () => {
     expect((await o.agent.put('/api/v1/tenant/ai/settings').set('x-csrf-token', o.csrf).send({ enabled: true })).status).toBe(200);
     expect((await ask(o, 'hello')).body.data.reply).toBe('hi');
     expect(fake.requests).toHaveLength(1); expect(audit(o.tenantId, 'ai.settings')).toHaveLength(1);
+  });
+});
+
+describe('Codela AI: provider configuration (env only)', () => {
+  it('no key = no provider; a key = the Claude provider with the default or configured model; the offline demo never runs in production', () => {
+    expect(providerFromEnv({})).toBeNull(); expect(providerFromEnv({ ANTHROPIC_API_KEY: '  ' })).toBeNull();
+    const p = providerFromEnv({ ANTHROPIC_API_KEY: 'sk-test' }); expect(p).toBeInstanceOf(AnthropicProvider); expect(p!.model).toBe('claude-opus-5-5');
+    expect(providerFromEnv({ ANTHROPIC_API_KEY: 'sk-test', AI_MODEL: 'claude-sonnet-5-5' })!.model).toBe('claude-sonnet-5-5');
+    expect(providerFromEnv({ AI_PROVIDER: 'demo', NODE_ENV: 'development' })).toBeInstanceOf(DemoProvider);
+    expect(providerFromEnv({ AI_PROVIDER: 'demo', NODE_ENV: 'production' })).toBeNull();
+  });
+  it('the offline demo provider runs the full flow: suggest, then confirm through the normal route', async () => {
+    mk(new DemoProvider()); const o = await business('demo');
+    const r = await ask(o, 'أضف عميل شركة النور'); expect(r.status).toBe(200); expect(r.body.data.reply).toMatch(/تأكيد/);
+    expect(r.body.data.proposals[0]).toMatchObject({ entity: 'customer', data: { name: 'شركة النور' } });
+    expect((await o.agent.post(`/api/v1/tenant/ai/proposals/${r.body.data.proposals[0].id}/confirm`).set('x-csrf-token', o.csrf)).status).toBe(201);
+    expect((await ask(o, 'summary please')).body.data.reply).toMatch(/^Dashboard figures: /);
   });
 });
 
