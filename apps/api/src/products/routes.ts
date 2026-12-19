@@ -69,7 +69,7 @@ export function productTenantRouter(db: Db) {
       const autoOf = (e: EntityDef) => { const own = e.ownRows ? ownScope(req, p, e) : null; const set = new Set<string>(); if (own && !own.team) set.add(own.field); if (e.approvals && !hasPermission(req.auth!.permissions, `${e.module}.approve`)) set.add(e.approvals.field); return set; };
       const entities = p.entities.filter((e) => hasPermission(req.auth!.permissions, `${e.module}.read`)).map((e) => ({ auto: autoOf(e), e })).map(({ auto, e }) => ({
         key: e.key, module: e.module, group: groupOf(p.slug, e.key) ?? 'setup', inMenu: (groupOf(p.slug, e.key) ?? 'setup') in groupsFor(p.slug), noCreate: !!e.noCreate, partyRole: PARTY_ROLE_BY_ENTITY[e.key], labelEn: e.labelEn, labelAr: e.labelAr, titleField: e.titleField, filterable: e.filterable ?? [], noDelete: !!e.noDelete, noUpdate: !!e.noUpdate,
-        autoCode: !!e.autoCode, canCreate: hasPermission(req.auth!.permissions, `${e.module}.create`), canUpdate: hasPermission(req.auth!.permissions, `${e.module}.update`), canDelete: hasPermission(req.auth!.permissions, `${e.module}.delete`), canApprove: hasPermission(req.auth!.permissions, `${e.module}.approve`), approvalValues: e.approvals?.values ?? [], flow: e.flow ?? null, lockedWhen: e.immutableWhen ?? null, canExport: hasPermission(req.auth!.permissions, `${e.module}.export`),
+        autoCode: !!e.autoCode, canCreate: hasPermission(req.auth!.permissions, `${e.module}.${e.createAction ?? 'create'}`), canUpdate: hasPermission(req.auth!.permissions, `${e.module}.update`), canDelete: hasPermission(req.auth!.permissions, `${e.module}.delete`), canApprove: hasPermission(req.auth!.permissions, `${e.module}.approve`), approvalValues: e.approvals?.values ?? [], flow: e.flow ?? null, lockedWhen: e.immutableWhen ?? null, canExport: hasPermission(req.auth!.permissions, `${e.module}.export`),
         fields: Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, { type: f.type, required: !!f.required, readonly: !!f.readonly, hidden: !!f.hidden, essential: !!f.essential, auto: auto.has(k), values: f.values, entity: f.entity, default: f.default, fields: f.fields, labelAr: f.labelAr, labelEn: f.labelEn, valueLabels: f.valueLabels, ...(f.custom ? { custom: true, inList: !!f.inList } : {}) }])) }));
       res.json({ data: { product: p.slug, entities, groups: groupsFor(p.slug) } });
     } catch (e) { next(e); }
@@ -506,7 +506,7 @@ export function productTenantRouter(db: Db) {
   });
   r.post('/p/:entity', (req, res, next) => {
     try {
-      const p = productOf(db, req.auth!.tenantId); const def = entityOf(p, String(req.params.entity)); need(req, def, 'create');
+      const p = productOf(db, req.auth!.tenantId); const def = entityOf(p, String(req.params.entity)); need(req, def, def.createAction ?? 'create');
       assertWithinLimit(db, req.auth!.tenantId, 'maxRecords');
       const own = ownScope(req, p, def); if (own) { if (!own.ids.length) throw forbidden(); const want = String(req.body?.[own.field] ?? ''); if (own.team && want && !own.ids.includes(want)) throw forbidden(); req.body = { ...req.body, [own.field]: own.ids.includes(want) ? want : own.self[0] ?? own.ids[0] }; } // a scoped employee creates for themselves; a manager also for their department
       // ?dupCheck=1 (sent by the app's own form) refuses a second registration of the same person unless ?force=1 confirms it

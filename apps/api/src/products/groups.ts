@@ -100,7 +100,7 @@ const BUILD_GROUP_OF: Record<string, string> = {
   inquiry: 'kept', warehouseStockLedger: 'kept', materialTransfer: 'kept',
 };
 const BUSINESS_GROUP_OF: Record<string, string> = {
-  customer: 'sales', lead: 'sales', deal: 'sales', quotation: 'sales', contract: 'sales', invoice: 'sales', payment: 'sales', inquiry: 'sales', clientMessage: 'sales',
+  customer: 'sales', lead: 'sales', deal: 'sales', quotation: 'sales', contract: 'sales', invoice: 'sales', payment: 'sales', paymentReversal: 'sales', inquiry: 'sales', clientMessage: 'sales',
   project: 'projects', projectStage: 'projects', projectMember: 'projects', projectCost: 'projects', deliverable: 'projects', task: 'projects', service: 'projects', servicePackage: 'projects', industry: 'projects', portfolioItem: 'projects',
   contentPlan: 'production', contentItem: 'production', campaign: 'production', socialAccount: 'production', shootRequest: 'production',
   expense: 'finance', ledgerEntry: 'finance', cashAccount: 'finance', supplierPayment: 'finance', ledgerAccount: 'finance', journalEntry: 'finance',
