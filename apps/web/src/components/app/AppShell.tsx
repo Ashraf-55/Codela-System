@@ -13,6 +13,7 @@ import { LocaleSwitch, ThemeToggle, useI18n } from '../Providers';
 import { QuickAdd } from './QuickAdd';
 import { Tour } from './Tour';
 import { TwoFactor } from '../TwoFactor';
+import { MONEY_PAGES } from '@/lib/money-pages';
 // Codela AI: loaded on its own, after the dashboard, so it adds nothing to the first load (and never to the public sites)
 const AssistantButton = dynamic(() => import('./Assistant').then((m) => m.AssistantButton), { ssr: false });
 
@@ -95,18 +96,18 @@ export function AppShell({ children }: { children: ReactNode }) {
     [P === 'restaurant' && ctx.can('recipes.read'), '/app/food-cost', L('📊 تكلفة الأصناف', '📊 Food cost')],
     [P === 'restaurant' && ctx.can('kitchen.read'), '/app/kitchen', L('👨‍🍳 شاشة المطبخ', '👨‍🍳 Kitchen')],
     [P === 'realestate' && ctx.can('properties.create'), '/app/property-new', L('🏠 عقار جديد', '🏠 New property')],
-    [P === 'realestate' && ctx.can('installments.read'), '/app/collections', L('💰 التحصيل والأقساط', '💰 Collections')],
-    [P === 'realestate' && (ctx.can('installments.read') || ctx.can('expenses.read') || (ctx.can('brokers.read') && ctx.can('sales.read'))), '/app/estate-money', L('💼 المالية والمستهدفات', '💼 Finance & targets')],
+    [P === 'realestate' && ctx.can('installments.read'), '/app/collections', L(...MONEY_PAGES['/app/collections'])],
+    [P === 'realestate' && (ctx.can('installments.read') || ctx.can('expenses.read') || (ctx.can('brokers.read') && ctx.can('sales.read'))), '/app/estate-money', L(...MONEY_PAGES['/app/estate-money'])],
     [P === 'medical' && ctx.can('appointments.read'), '/app/clinic-reports', L('📊 تقارير العيادة', '📊 Clinic reports')],
     [BOARDS[P] && entities.some((e) => e.key === BOARDS[P].entity), '/app/board', BOARDS[P]?.title[locale] ?? ''],
     [P === 'realestate' && ctx.can('leads.read'), '/app/lead-performance', L('أداء العملاء المحتملين', 'Lead performance')],
     [P === 'business' && ctx.can('quotations.read'), '/app/quotations', L('عروض الأسعار', 'Quotations')],
-    [P === 'business' && ctx.can('journal.read'), '/app/finance', L('💰 الدفاتر والتقارير المالية', '💰 Books & financial reports')],
+    [P === 'business' && ctx.can('journal.read'), '/app/finance', L(...MONEY_PAGES['/app/finance'])],
     [P === 'business' && (ctx.can('tasks.read') || ctx.can('projects.read')), '/app/work', L('🗂️ المشاريع والمهام', '🗂️ Projects & tasks')],
     [P === 'business' && (ctx.can('content.read') || ctx.can('campaigns.read') || ctx.can('shoots.read')), '/app/studio', L('🎬 استوديو المحتوى والحملات', '🎬 Content & campaigns studio')],
     [P === 'business', '/app/reports', L('📊 التقارير والتحليلات', '📊 Reports & analytics')],
     [P === 'business' && ctx.can('stock.read'), '/app/stock', L('المخزون حسب المخزن', 'Stock by warehouse')],
-    [P === 'fleet' && ctx.can('collections.read'), '/app/cash', L('تحصيلات المناديب', 'Driver cash')],
+    [P === 'fleet' && ctx.can('collections.read'), '/app/cash', L(...MONEY_PAGES['/app/cash'])],
     [P === 'fleet' && ctx.can('dispatch.create'), '/app/routes', L('🗺️ تخطيط المسارات', '🗺️ Route planning')],
     [P === 'automotive' && ctx.can('workOrders.read'), '/app/workorders', L('أوامر الشغل', 'Work orders')],
     [P === 'automotive' && ctx.can('warranties.read'), '/app/warranties', L('الضمان', 'Warranties')],
@@ -119,7 +120,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     [P === 'medical' && ctx.can('labs.read'), '/app/lab', L('المعمل', 'Laboratory')],
     [P === 'medical' && ctx.can('imaging.read'), '/app/radiology', L('الأشعة', 'Radiology')],
     [['booking', 'medical'].includes(P), '/app/calendar', L('التقويم', 'Calendar')],
-    [entities.find((e) => e.key === 'paymentRequest'), '/app/payments', t('customerPayments')],
+    [entities.find((e) => e.key === 'paymentRequest'), '/app/payments', L(...MONEY_PAGES['/app/payments'])],
     [P === 'business' && entities.find((e) => e.key === 'attendance'), '/app/attendance', L('الحضور والانصراف', 'Attendance')],
     [P === 'business' && entities.find((e) => e.key === 'quotation'), '/app/board?b=quotations', L('عروض الأسعار', 'Quotations')],
     [P === 'business' && entities.find((e) => e.key === 'jobApplication'), '/app/board?b=applications', L('طلبات التوظيف', 'Applications')],
@@ -132,7 +133,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     [P === 'realestate', '/app/board?b=viewings', L('المعاينات', 'Viewings')],
     [P === 'restaurant' && entities.find((e) => e.key === 'order')?.canCreate, '/app/pos', L('نقطة البيع', 'POS')],
     [P === 'restaurant' && ctx.can('tables.read'), '/app/floor', L('🍽️ الصالة', '🍽️ Dining room')],
-    [P === 'restaurant' && ctx.can('journal.read'), '/app/treasury', L('💰 الخزينة', '💰 Treasury')],
+    [P === 'restaurant' && ctx.can('journal.read'), '/app/treasury', L(...MONEY_PAGES['/app/treasury'])],
     [P === 'restaurant' && ctx.can('stock.read'), '/app/usage', L('⚖️ الاستهلاك النظري والفعلي', '⚖️ Theoretical vs actual')],
     [P === 'restaurant' && ctx.can('tables.update'), '/app/table-qr', L('📱 رموز QR للطاولات', '📱 Table QR codes')],
   ];

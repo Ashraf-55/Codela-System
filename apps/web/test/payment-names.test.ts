@@ -24,8 +24,9 @@ describe('two money flows, two names (A-5 / U-2)', () => {
   });
 
   it('every screen of each flow takes its name from the dictionary (one source)', () => {
-    expect(read('components/app/AppShell.tsx')).toContain("'/app/payments', t('customerPayments')");
-    expect(read('app/app/payments/page.tsx')).toContain("tr('customerPayments', locale)");
+    expect(read('lib/money-pages.ts')).toContain("name(t('customerPayments', 'ar'), t('customerPayments', 'en'))"); // the money pages' names (U-3) build on it
+    expect(read('components/app/AppShell.tsx')).toContain("'/app/payments', L(...MONEY_PAGES['/app/payments'])");
+    expect(read('app/app/payments/page.tsx')).toContain("moneyTitle('/app/payments', locale)");
     expect(read('components/ManualPayment.tsx')).toContain("tr('subscriptionPayment', locale)");
     expect(read('components/admin/AdminShell.tsx')).toContain("item('/admin/payments', t('subscriptionPayments'))");
     expect(read('app/admin/payments/page.tsx')).toContain("tr('subscriptionPayments', locale)");

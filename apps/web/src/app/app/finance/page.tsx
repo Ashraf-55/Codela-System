@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
+import { MONEY_PAGES } from '@/lib/money-pages';
 
 interface Acc { trialBalance: { rows: { code: string; name: string; nameEn: string; debit: number; credit: number; balance: number }[]; totalDebit: number; totalCredit: number }; profitAndLoss: { revenue: number; expenses: number; netProfit: number }; balanceSheet: { assets: number; liabilities: number; equity: number; currentEarnings: number; balanced: boolean }; vatPayable: number; cash: { id: string | null; name: string; kind: string; code: string; balance: number }[]; started: boolean }
 interface Stmt { kind: string; party: { name: string }; rows: { date: string; type: string; ref: string; debit: number; credit: number; balance: number }[]; balance: number }
@@ -22,7 +23,7 @@ export default function Finance() {
   const profit = projects.data.data.map((p) => { const inv = Number(p.data.invoiced ?? 0), sp = Number(p.data.spent ?? 0); return { p, inv, col: Number(p.data.collected ?? 0), sp, profit: inv - sp, margin: inv > 0 ? Math.round(((inv - sp) * 100) / inv) : null }; }).sort((x, y) => y.profit - x.profit);
   return (
     <>
-      <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('الإدارة المالية', 'Finance')}</h1>
+      <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t(...MONEY_PAGES['/app/finance'])}</h1>
       {!a.started && <section className="card" style={{ display: 'grid', gap: 8 }}><b>{t('الدفاتر المحاسبية لم تُفتح بعد', 'The books are not open yet')}</b><span className="muted small">{t('عندك حركات قديمة. ابدأ الدفاتر مرة واحدة: النقدية والفواتير غير المسددة والمخزون بالتكلفة تتحول لأرصدة افتتاحية، وبعدها كل عملية تُسجَّل تلقائيًا.', 'You have earlier activity. Open the books once: cash, unpaid invoices and stock at cost become opening balances; every operation is then recorded automatically.')}</span><div><button className="btn primary" onClick={open}>{t('فتح الدفاتر', 'Open the books')}</button></div>{msg && <p role="alert" className="error">{msg}</p>}</section>}
       <section className="card row" style={{ gap: 8, flexWrap: 'wrap' }}><label>{t('من', 'From')} <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label>{t('إلى', 'To')} <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label></section>
       <div className="grid g2">
