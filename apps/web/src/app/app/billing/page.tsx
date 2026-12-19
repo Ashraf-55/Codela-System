@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { enumLabel, fmtMoney } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
@@ -11,6 +11,12 @@ interface AddOn { key: string; nameAr: string; nameEn: string; priceMinor: numbe
 export default function Billing() {
   const app = useApp(); const { t, locale } = useI18n(); const sub = useAsync(() => api<Sub>('/tenant/subscription'), []); const add = useAsync(() => api<AddOn[]>('/tenant/addons').catch(() => ({ data: [] as AddOn[] })), []); const inv = useAsync(() => api<any[]>('/tenant/billing/invoices').catch(() => ({ data: [] as any[] })), []);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const [period, setPeriod] = useState('monthly'); const [pre, setPre] = useState<string | undefined>();
+  // back from the card payment page (Paymob): the server already checked the signature; this only says what happened
+  useEffect(() => { const p = new URLSearchParams(window.location.search).get('payment'); if (!p) return;
+    const ar = locale === 'ar'; const text: Record<string, string> = { success: ar ? 'تم الدفع بنجاح، وتم تفعيل اشتراكك.' : 'Payment received: your subscription is active.', pending: ar ? 'الدفع قيد المراجعة لدى بوابة الدفع. سنحدّث الحالة تلقائيًا.' : 'The payment is being processed. The status updates automatically.', failed: ar ? 'لم تتم عملية الدفع. لم يُخصم أي مبلغ؛ يمكنك المحاولة مرة أخرى.' : 'The payment did not go through. Nothing was charged; you can try again.' };
+    setMsg({ ok: p === 'success' || p === 'pending', text: text[p] ?? (ar ? 'تعذّر التحقق من نتيجة الدفع. إن خُصم المبلغ فسيظهر هنا خلال دقائق، أو تواصل مع الدعم.' : 'We could not confirm the payment result. If you were charged it shows here within minutes; otherwise contact support.') });
+    window.history.replaceState(null, '', window.location.pathname); }, [locale]);
+  async function payByCard() { setMsg(null); try { const r = await api<{ redirectUrl: string | null }>('/tenant/subscription/checkout', { method: 'POST', body: { billingPeriod: period } }); if (r.data.redirectUrl) window.location.assign(r.data.redirectUrl); } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } }
   async function act(path: string, body?: object) { setMsg(null); try { await api(path, { method: 'POST', body: body ?? {} }); setMsg({ ok: true, text: t('saved') }); sub.reload(); add.reload(); inv.reload(); } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } }
   if (sub.error) return <ErrorBox error={sub.error} retry={sub.reload} />; if (!sub.data) return <Loading />;
   const s = sub.data.data; const canManage = app.can('subscription.manage');
@@ -28,6 +34,8 @@ export default function Billing() {
           {s.currentPeriodEnd && <div className="small">{t('period')}: {enumLabel(s.billingPeriod, locale)} → <span className="mono">{s.currentPeriodEnd.slice(0, 10)}</span>{s.cancelAtPeriodEnd && <span className="badge warn"> {locale === 'ar' ? 'سيُلغى في نهاية الفترة' : 'cancels at period end'}</span>}</div>}
           {canManage && s.paymentMode === 'sandbox' && <div className="row"><select value={period} onChange={(e) => setPeriod(e.target.value)} style={{ width: 'auto' }} aria-label={locale === 'ar' ? 'مدة الاشتراك' : 'Billing period'}><option value="monthly">{t('monthly')}</option><option value="annual">{t('annual')}</option></select>
             <button className="btn primary" onClick={() => act('/tenant/subscription/activate', { billingPeriod: period })}>{t('activate')}</button></div>}
+          {canManage && s.paymentMode === 'paymob' && <div className="row" style={{ flexWrap: 'wrap' }}><select value={period} onChange={(e) => setPeriod(e.target.value)} style={{ width: 'auto' }} aria-label={locale === 'ar' ? 'مدة الاشتراك' : 'Billing period'}><option value="monthly">{t('monthly')}</option><option value="annual">{t('annual')}</option></select>
+            <button className="btn primary" onClick={() => void payByCard()} data-testid="pay-by-card">{locale === 'ar' ? 'ادفع بالبطاقة' : 'Pay by card'}</button><span className="small muted">{locale === 'ar' ? 'دفع آمن عبر Paymob' : 'Secure payment through Paymob'}</span></div>}
           {canManage && <div className="row">{(['starter', 'professional', 'business'] as const).filter((x) => x !== s.plan.tier && (s.paymentMode === 'sandbox' || ['starter', 'professional', 'business'].indexOf(x) < ['starter', 'professional', 'business'].indexOf(s.plan.tier))).map((x) => <button key={x} className="btn sm" onClick={() => act('/tenant/subscription/change-plan', { tier: x })}>{t('changePlan')}: {enumLabel(x, locale)}</button>)}
             <button className="btn sm danger" onClick={() => act('/tenant/subscription/cancel', { atPeriodEnd: true })}>{t('cancelSub')}</button></div>}
         </section>

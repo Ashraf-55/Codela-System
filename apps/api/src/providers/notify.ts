@@ -3,15 +3,21 @@ import type { NotificationProvider, Providers } from '../outbox';
 /**
  * Real delivery adapters over plain HTTPS (no extra npm dependencies). Each one only exists when its credentials are set,
  * so a missing key yields status "no_provider" in the outbox (honest) instead of a pretend delivery.
- * None of these has been exercised against the live services from the authoring environment (no network): only request
- * shaping and error handling are unit-tested with an injected fetch. See docs/NOTIFICATIONS.md.
+ * None of these has been exercised against the live services (no accounts yet): request shaping, error classification and the
+ * outbox path are tested with a fake transport only (test/connect-messaging.test.ts). Once keys exist, check each with
+ * `npm run connect:live-check -- email|sms|whatsapp`. See docs/NOTIFICATIONS.md.
  */
 type F = typeof fetch;
 const timeout = () => AbortSignal.timeout(15_000);
+/** A failure that sending again cannot fix (a malformed recipient, a request the provider rejects as invalid): the outbox does not retry it. */
+export class PermanentSendError extends Error { readonly permanent = true; }
+/** 400/404/422 mean the request itself is wrong (bad number, number not on WhatsApp, template mismatch); 401/403 (keys), 408, 429 and 5xx may pass later. */
+const PERMANENT_STATUS = new Set([400, 404, 422]);
 async function expectOk(r: Response, what: string): Promise<Record<string, any>> {
   if (r.ok) return (await r.json().catch(() => ({}))) as Record<string, any>;
   const body = (await r.text().catch(() => '')).slice(0, 200).replace(/\s+/g, ' ');
-  throw new Error(`${what} responded ${r.status}${body ? `: ${body}` : ''}`); // message is stored in outbox.last_error; never include credentials
+  const msg = `${what} responded ${r.status}${body ? `: ${body}` : ''}`; // message is stored in outbox.last_error; never include credentials
+  throw PERMANENT_STATUS.has(r.status) ? new PermanentSendError(msg) : new Error(msg);
 }
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
@@ -19,7 +25,7 @@ const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 export function resendEmail(o: { apiKey: string; from: string; fetchImpl?: F }): NotificationProvider {
   const f = o.fetchImpl ?? fetch;
   return { async send(m) {
-    if (!m.to.includes('@')) throw new Error('Invalid recipient e-mail');
+    if (!m.to.includes('@')) throw new PermanentSendError('Invalid recipient e-mail');
     const html = `<div dir="auto" style="font-family:system-ui,Segoe UI,Tahoma,sans-serif;line-height:1.6">${esc(m.body).replace(/\n/g, '<br>')}</div>`;
     const j = await expectOk(await f('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${o.apiKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ from: o.from, to: [m.to], subject: m.subject ?? 'Codela', text: m.body, html }), signal: timeout() }), 'Resend');
     return typeof j.id === 'string' ? { id: j.id } : undefined;
@@ -30,7 +36,7 @@ export function resendEmail(o: { apiKey: string; from: string; fetchImpl?: F }):
 export function twilioSms(o: { accountSid: string; authToken: string; from: string; statusCallback?: string; fetchImpl?: F }): NotificationProvider {
   const f = o.fetchImpl ?? fetch;
   return { async send(m) {
-    if (!/^\+\d{8,15}$/.test(m.to)) throw new Error('Recipient must be in E.164 format (+20...)');
+    if (!/^\+\d{8,15}$/.test(m.to)) throw new PermanentSendError('Recipient must be in E.164 format (+20...)');
     const form = new URLSearchParams({ To: m.to, Body: m.body.slice(0, 1500) }); form.set(o.from.startsWith('MG') ? 'MessagingServiceSid' : 'From', o.from); if (o.statusCallback) form.set('StatusCallback', o.statusCallback);
     const j = await expectOk(await f(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(o.accountSid)}/Messages.json`, { method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${o.accountSid}:${o.authToken}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' }, body: form, signal: timeout() }), 'Twilio');
     return typeof j.sid === 'string' ? { id: j.sid } : undefined;
@@ -45,7 +51,7 @@ export function twilioSms(o: { accountSid: string; authToken: string; from: stri
 export function whatsappCloud(o: { token: string; phoneNumberId: string; apiVersion?: string; templateName?: string; templateLang?: string; fetchImpl?: F }): NotificationProvider {
   const f = o.fetchImpl ?? fetch;
   return { async send(m) {
-    const to = m.to.replace(/^\+/, ''); if (!/^\d{8,15}$/.test(to)) throw new Error('Recipient must be an international phone number');
+    const to = m.to.replace(/^\+/, ''); if (!/^\d{8,15}$/.test(to)) throw new PermanentSendError('Recipient must be an international phone number');
     const payload = o.templateName
       ? { messaging_product: 'whatsapp', to, type: 'template', template: { name: o.templateName, language: { code: o.templateLang ?? 'ar' }, components: [{ type: 'body', parameters: [{ type: 'text', text: m.body.slice(0, 1000) }] }] } }
       : { messaging_product: 'whatsapp', to, type: 'text', text: { body: m.body.slice(0, 4000) } };

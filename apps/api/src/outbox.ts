@@ -54,7 +54,9 @@ async function deliver(db: Db, providers: Providers, row: typeof notificationOut
   if (!rendered) return void db.update(notificationOutbox).set({ status: 'failed', attempts: MAX_ATTEMPTS, lastError: `Unknown template ${row.template}` }).where(eq(notificationOutbox.id, row.id)).run();
   const msg = { ...rendered, to: row.toAddr };
   try { const sent = await provider.send(msg); db.update(notificationOutbox).set({ status: 'sent', attempts: row.attempts + 1, sentAt: new Date().toISOString(), lastError: null, providerId: sent && sent.id ? sent.id : null }).where(eq(notificationOutbox.id, row.id)).run(); }
-  catch (e) { db.update(notificationOutbox).set({ status: 'failed', attempts: row.attempts + 1, lastError: String((e as Error).message).slice(0, 300) }).where(eq(notificationOutbox.id, row.id)).run(); }
+  catch (e) { // a permanent failure (bad recipient, invalid request) uses up the attempts at once: sending it again cannot succeed
+    const permanent = (e as { permanent?: boolean })?.permanent === true;
+    db.update(notificationOutbox).set({ status: 'failed', attempts: permanent ? Math.max(MAX_ATTEMPTS, row.attempts + 1) : row.attempts + 1, lastError: String((e as Error).message).slice(0, 300) }).where(eq(notificationOutbox.id, row.id)).run(); }
 }
 /** Delivers one queued row now (e.g. a webhook test event), through the same path as the worker. */
 export async function deliverNow(db: Db, providers: Providers, id: string) {

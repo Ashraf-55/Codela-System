@@ -73,6 +73,22 @@ export class PaymobClient {
   }
 }
 
+/**
+ * The browser comes back from Paymob (the "transaction response callback", a GET) with the same transaction fields flattened into the
+ * query string (`order` instead of `order.id`, `source_data.pan` as a literal key, booleans as "true"/"false") and an `hmac` over the same
+ * fields in the same order. It is verified exactly like the server callback; an unsigned or altered return is never trusted.
+ */
+export function redirectHmacString(q: Record<string, unknown>): string { return HMAC_FIELDS.map((f) => { const v = q[f === 'order.id' ? 'order' : f]; return v === undefined || v === null ? '' : String(v); }).join(''); }
+export function computePaymobRedirectHmac(q: Record<string, unknown>, secret: string): string { return createHmac('sha512', secret).update(redirectHmacString(q)).digest('hex'); }
+export function parsePaymobRedirect(query: Record<string, unknown>, secret: string): ParsedPaymobEvent | null {
+  const received = typeof query.hmac === 'string' ? query.hmac : undefined; if (!secret || !received) return null;
+  const a = Buffer.from(computePaymobRedirectHmac(query, secret)), b = Buffer.from(received.toLowerCase()); if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  const orderId = String(query.order ?? ''); if (!orderId || query.id == null || query.id === '') return null;
+  const yes = (k: string) => String(query[k]) === 'true';
+  const kind = yes('is_refunded') ? 'refunded' : yes('is_voided') ? 'ignored' : yes('pending') ? 'ignored' : yes('success') ? 'succeeded' : 'failed';
+  return { kind, eventId: `${query.id}:${kind}`, orderId, amountCents: Number(query.amount_cents), currency: String(query.currency ?? '') };
+}
+
 export type ParsedPaymobEvent = { kind: 'succeeded' | 'failed' | 'refunded' | 'ignored'; eventId: string; orderId: string; amountCents: number; currency: string };
 /** Verifies the HMAC (query `hmac`) over the callback `obj` and classifies it. Returns null when the signature is invalid/malformed. */
 export function parsePaymobCallback(rawBody: Buffer, query: Record<string, unknown>, secret: string): ParsedPaymobEvent | null {

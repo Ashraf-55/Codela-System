@@ -32,6 +32,7 @@
 - [`API_DOCUMENTATION.md`](API_DOCUMENTATION.md) — API
 - [`PORTAL.md`](PORTAL.md) — Customer portal
 - [`NOTIFICATIONS.md`](NOTIFICATIONS.md) — Notifications and outbox
+- [`CONNECT.md`](CONNECT.md) — Codela Connect: API keys, signed webhooks, Paymob return, messaging; what is tested against fakes vs the real services
 
 ## 3. الاشتراكات والمدفوعات
 

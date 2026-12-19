@@ -4,8 +4,8 @@ import { clientIp } from '@/lib/client-ip';
 
 export const dynamic = 'force-dynamic';
 const FORWARD = ['cookie', 'range', 'content-type', 'x-csrf-token', 'x-file-name', 'user-agent', 'accept-language'];
-// Response headers that must survive the proxy: file downloads rely on them (attachment name, sandboxing CSP, no-sniff, caching rules).
-const PASS_BACK = ['content-type', 'content-range', 'accept-ranges', 'content-disposition', 'content-security-policy', 'x-content-type-options', 'cross-origin-resource-policy', 'cache-control'];
+// Response headers that must survive the proxy: file downloads rely on them (attachment name, sandboxing CSP, no-sniff, caching rules); `location` carries the payment-return redirect.
+const PASS_BACK = ['location', 'content-type', 'content-range', 'accept-ranges', 'content-disposition', 'content-security-policy', 'x-content-type-options', 'cross-origin-resource-policy', 'cache-control'];
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$/;
 
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
@@ -13,6 +13,8 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const url = `${API_URL}/api/v1/${path.map(encodeURIComponent).join('/')}${req.nextUrl.search}`;
   const headers = new Headers();
   for (const k of FORWARD) { const v = req.headers.get(k); if (v) headers.set(k, v); }
+  // Codela Connect: a tenant API key (`Authorization: Bearer cdl_...`) is the only Authorization header passed on; the API checks it
+  const auth = req.headers.get('authorization'); if (auth && /^Bearer\s+cdl_[A-Za-z0-9_-]+$/i.test(auth)) headers.set('authorization', auth);
   // Tenant selection for public site calls: explicit preview slug, otherwise the browser's own host (custom domain / subdomain).
   const site = req.headers.get('x-codela-site') ?? req.nextUrl.searchParams.get('site'); // the query form exists for <img src> (cannot send headers); the slug is validated below
   headers.set('x-forwarded-host', site && SLUG.test(site) ? `${site}.${ROOT_DOMAIN}` : req.headers.get('host') ?? '');

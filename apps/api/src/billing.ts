@@ -11,7 +11,7 @@ import { enqueue } from './outbox';
 import { ownerEmail } from './owner';
 import { requirePermission } from './auth';
 import { sha256 } from './security';
-import { PaymobClient, parsePaymobCallback, paymobConfigFromEnv, type PaymobConfig } from './providers/paymob';
+import { PaymobClient, parsePaymobCallback, parsePaymobRedirect, paymobConfigFromEnv, type PaymobConfig } from './providers/paymob';
 
 /** Payment provider boundary. Real providers must verify their own webhooks; never trust a payload that was not verified. */
 export interface PaymentGateway {
@@ -19,10 +19,13 @@ export interface PaymentGateway {
   initiate(req: { amount: number; currency: string; reference: string; description: string; contact?: { name: string; email: string; phone?: string } }): Promise<{ providerRef: string; redirectUrl?: string }>;
   /** Returns the verified event, or null when the signature is invalid. Throws HttpError(501) when the provider is not configured.
    *  `amount`/`currency` (minor units) are provider-reported and are checked against our stored transaction before anything is applied. */
-  verifyWebhook(headers: Record<string, string | string[] | undefined>, rawBody: Buffer, query?: Record<string, unknown>): { eventId: string; type: WebhookType; providerRef: string; amount?: number; currency?: string } | null;
+  verifyWebhook(headers: Record<string, string | string[] | undefined>, rawBody: Buffer, query?: Record<string, unknown>): VerifiedEvent | null;
+  /** Optional: the signed browser return from the provider's payment page (verified like a webhook; same idempotent path). */
+  verifyReturn?(query: Record<string, unknown>): VerifiedEvent | null;
   /** Optional: refund a succeeded transaction at the provider (full amount, minor units). */
   refund?(providerRef: string, amount: number): Promise<void>;
 }
+export type VerifiedEvent = { eventId: string; type: WebhookType; providerRef: string; amount?: number; currency?: string };
 export type WebhookType = 'payment.succeeded' | 'payment.failed' | 'payment.refunded' | 'payment.ignored';
 const safeEq = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -38,6 +41,7 @@ export const sandboxGateway = (secret?: string): PaymentGateway => ({
 });
 /** Paymob Accept. Without PAYMOB_API_KEY / PAYMOB_INTEGRATION_ID / PAYMOB_IFRAME_ID / PAYMOB_HMAC_SECRET it fails honestly with 501 and stores nothing.
  *  The webhook is verified with Paymob's HMAC-SHA512 (query `hmac`); a subscription is only ever activated from a verified callback. */
+const asEvent = (ev: NonNullable<ReturnType<typeof parsePaymobCallback>>): VerifiedEvent => ({ eventId: ev.eventId, providerRef: ev.orderId, amount: ev.amountCents, currency: ev.currency, type: ev.kind === 'succeeded' ? 'payment.succeeded' : ev.kind === 'failed' ? 'payment.failed' : ev.kind === 'refunded' ? 'payment.refunded' : 'payment.ignored' });
 export const paymobGateway = (cfg: PaymobConfig | null = paymobConfigFromEnv()): PaymentGateway => {
   const need = () => { if (!cfg) throw new HttpError(501, 'PAYMENT_NOT_CONFIGURED', 'Paymob credentials are not configured'); return cfg; };
   return {
@@ -46,10 +50,8 @@ export const paymobGateway = (cfg: PaymobConfig | null = paymobConfigFromEnv()):
       const c = need(); const out = await new PaymobClient(c).createCheckout({ amountCents: r.amount, currency: r.currency, merchantOrderId: r.reference.slice(0, 60), billing: r.contact ?? { name: 'Customer', email: 'noreply@codela.tech' } });
       return { providerRef: out.orderId, redirectUrl: out.paymentUrl };
     },
-    verifyWebhook(_h, raw, query = {}) {
-      const c = need(); const ev = parsePaymobCallback(raw, query, c.hmacSecret); if (!ev) return null;
-      return { eventId: ev.eventId, providerRef: ev.orderId, amount: ev.amountCents, currency: ev.currency, type: ev.kind === 'succeeded' ? 'payment.succeeded' : ev.kind === 'failed' ? 'payment.failed' : ev.kind === 'refunded' ? 'payment.refunded' : 'payment.ignored' };
-    },
+    verifyWebhook(_h, raw, query = {}) { const c = need(); const ev = parsePaymobCallback(raw, query, c.hmacSecret); return ev && asEvent(ev); },
+    verifyReturn(query) { const c = need(); const ev = parsePaymobRedirect(query, c.hmacSecret); return ev && asEvent(ev); },
   };
 };
 
@@ -145,25 +147,37 @@ export function billingRouters(db: Db, gateways: ReturnType<typeof resolveGatewa
     res.json({ data: inv.map((i) => ({ id: i.id, number: i.number, description: i.description, amount: i.amount, currency: i.currency, status: i.status, issuedAt: i.issuedAt, paidAt: i.paidAt, transactions: txs.filter((t) => t.invoiceId === i.id).map(view) })) });
   });
 
+  /** One path for every verified provider event (server callback or signed browser return): de-duplicated in webhook_events, amount and currency checked against OUR record, then applied idempotently. */
+  const applyVerified = (gw: PaymentGateway, ev: VerifiedEvent, payload: string) => db.transaction((tx) => {
+    const d = tx as unknown as Db;
+    if (ev.type === 'payment.ignored') return { duplicate: false, ignored: true }; // pending / voided: acknowledge so the provider stops retrying; nothing changes
+    const dup = d.get(sql`insert into webhook_events (id, provider, event_id, payload_hash) values (${crypto.randomUUID()}, ${gw.name}, ${ev.eventId}, ${sha256(payload)}) on conflict (provider, event_id) do nothing returning id`);
+    if (!dup) return { duplicate: true };
+    const t = d.select().from(paymentTransactions).where(and(eq(paymentTransactions.gateway, gw.name), eq(paymentTransactions.providerRef, ev.providerRef))).get();
+    if (!t) throw notFound('Unknown transaction');
+    // Provider-reported amount/currency must equal what WE stored; otherwise never activate (guards against a cheaper payment replayed against a dearer invoice).
+    if (ev.type !== 'payment.failed' && ((ev.amount !== undefined && ev.amount !== t.amount) || (ev.currency !== undefined && ev.currency.toUpperCase() !== t.currency.toUpperCase())))
+      throw new HttpError(409, 'AMOUNT_MISMATCH', 'Webhook amount or currency does not match the transaction');
+    if (ev.type === 'payment.refunded') applyRefund(d, t.id); else applyPaymentResult(d, t.id, ev.type === 'payment.succeeded' ? 'succeeded' : 'failed');
+    return { duplicate: false };
+  });
+
+  /** The customer's browser coming back from the payment page. Never trusted unless its signature checks out; always sent on to Billing with the outcome. */
+  webhook.get('/:provider/return', (req, res) => {
+    const back = (outcome: string) => res.redirect(303, `${(process.env.PUBLIC_WEB_URL ?? '').replace(/\/$/, '')}/app/billing?payment=${outcome}`);
+    try {
+      const gw = gateways.all[String(req.params.provider)]; if (!gw?.verifyReturn) return back('error');
+      const q = req.query as Record<string, unknown>; const ev = gw.verifyReturn(q); if (!ev) return back('invalid');
+      applyVerified(gw, ev, JSON.stringify(q));
+      back(ev.type === 'payment.succeeded' ? 'success' : ev.type === 'payment.ignored' ? 'pending' : 'failed');
+    } catch { back('error'); }
+  });
   webhook.post('/:provider', express.raw({ type: '*/*', limit: '256kb' }), (req, res, next) => {
     try {
       const gw = gateways.all[String(req.params.provider)]; if (!gw) throw notFound('Unknown provider');
       const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
       const ev = gw.verifyWebhook(req.headers, raw, req.query as Record<string, unknown>); if (!ev) throw new HttpError(401, 'INVALID_SIGNATURE', 'Webhook signature is invalid');
-      const out = db.transaction((tx) => {
-        const d = tx as unknown as Db;
-        if (ev.type === 'payment.ignored') return { duplicate: false, ignored: true }; // pending / voided: acknowledge so the provider stops retrying; nothing changes
-        const dup = d.get(sql`insert into webhook_events (id, provider, event_id, payload_hash) values (${crypto.randomUUID()}, ${gw.name}, ${ev.eventId}, ${sha256(raw.toString('utf8'))}) on conflict (provider, event_id) do nothing returning id`);
-        if (!dup) return { duplicate: true };
-        const t = d.select().from(paymentTransactions).where(and(eq(paymentTransactions.gateway, gw.name), eq(paymentTransactions.providerRef, ev.providerRef))).get();
-        if (!t) throw notFound('Unknown transaction');
-        // Provider-reported amount/currency must equal what WE stored; otherwise never activate (guards against a cheaper payment replayed against a dearer invoice).
-        if (ev.type !== 'payment.failed' && ((ev.amount !== undefined && ev.amount !== t.amount) || (ev.currency !== undefined && ev.currency.toUpperCase() !== t.currency.toUpperCase())))
-          throw new HttpError(409, 'AMOUNT_MISMATCH', 'Webhook amount or currency does not match the transaction');
-        if (ev.type === 'payment.refunded') applyRefund(d, t.id); else applyPaymentResult(d, t.id, ev.type === 'payment.succeeded' ? 'succeeded' : 'failed');
-        return { duplicate: false };
-      });
-      res.json({ data: out });
+      res.json({ data: applyVerified(gw, ev, raw.toString('utf8')) });
     } catch (e) { next(e); }
   });
   return { authed, webhook };
