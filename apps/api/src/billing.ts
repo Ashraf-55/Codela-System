@@ -65,7 +65,7 @@ export function resolveGateways(choice: ProviderChoice, secrets: Record<string, 
 
 const pad = (n: number) => String(n).padStart(4, '0');
 export async function nextInvoiceNumber(db: Db, tenantId: string, slug: string) {
-  const r = await rawGet(db, sql`insert into counters (tenant_id, key, value) values (${tenantId}, 'billing_invoice', 1) on conflict (tenant_id, key) do update set value = value + 1 returning value`) as { value: number };
+  const r = await rawGet(db, sql`insert into counters (tenant_id, key, value) values (${tenantId}, 'billing_invoice', 1) on conflict (tenant_id, key) do update set value = counters.value + 1 returning value`) as { value: number };
   return `${slug.toUpperCase()}-${pad(r.value)}`;
 }
 

@@ -2,7 +2,7 @@ import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import type { SQL } from 'drizzle-orm';
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
-import type { Db } from '@codela/db';
+import { isPg, rawAll, rawGet, type Db } from '@codela/db';
 
 // Heavy read-only queries (dashboard sums, reports) run in a worker thread with its own read-only SQLite connection, so one big
 // aggregate never freezes every other request (better-sqlite3 is synchronous). In-memory databases (tests) and any worker failure
@@ -36,6 +36,7 @@ const poolFor = (db: Db): Pool | null => {
 
 /** Run a read-only drizzle SQL object off the main thread when possible. mode 'get' returns the single row, 'all' every row. */
 export async function heavyQuery<T>(db: Db, q: SQL, mode: 'get' | 'all'): Promise<T> {
+  if (isPg(db)) return (mode === 'get' ? await rawGet<T>(db, q) : await rawAll(db, q)) as T; // PostgreSQL runs it on its own server
   const { sql, params } = dialect.sqlToQuery(q); const pool = poolFor(db);
   if (pool) { try { const rows = await pool.run(sql, params as unknown[], mode); return (mode === 'get' ? rows[0] : rows) as T; } catch { /* fall back below */ } }
   const st = db.$client.prepare(sql); return (mode === 'get' ? st.get(...(params as unknown[])) : st.all(...(params as unknown[]))) as T;

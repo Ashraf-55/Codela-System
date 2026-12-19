@@ -11,7 +11,8 @@ import type { Db } from './client';
 
 /** Marks a PostgreSQL database (client.pg.ts). SQLite query builders have `.get()` / `.run()`; PostgreSQL ones are only awaitable. */
 export const PG = Symbol.for('codela.db.pg');
-const isPg = (db: unknown) => !!(db as Record<symbol, unknown>)[PG];
+/** True for a PostgreSQL database (data-layer files branch on it; everything else uses the primitives). */
+export const isPg = (db: unknown) => !!(db as Record<symbol, unknown>)[PG];
 
 /** The first row of a query, or undefined (drizzle's `.get()`). */
 export async function getOne<T>(q: { get(): T }): Promise<T> {
@@ -46,6 +47,10 @@ export function jsonKey(column: SQLWrapper, key: string, dialect: 'sqlite' | 'pg
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`bad JSON key ${key}`);
   if (dialect === 'pg') return sql`(${column} ->> ${sql.raw(`'${key}'`)})`;
   return sql`json_extract(${column}, ${sql.raw(`'$.${key}'`)})`;
+}
+/** SQL for "now" as the ISO-8601 UTC text the schema's created_at default writes (milliseconds, Z). */
+export function nowIso(dialect: 'sqlite' | 'pg' = DIALECT): SQL {
+  return dialect === 'pg' ? sql.raw(`(to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`) : sql.raw(`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`);
 }
 /** Which SQL the process speaks: PostgreSQL when DATABASE_URL is a postgres:// URL, otherwise SQLite (DATABASE_FILE). Read once, at start. */
 export const DIALECT: 'sqlite' | 'pg' = /^postgres(ql)?:/.test(process.env.DATABASE_URL ?? '') ? 'pg' : 'sqlite';

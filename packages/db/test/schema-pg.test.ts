@@ -9,8 +9,9 @@ describe('PostgreSQL schema', () => {
     expect(readFileSync(PG_SCHEMA_FILE, 'utf8')).toBe(generate());
     expect(readFileSync(TABLES_FILE, 'utf8')).toBe(generateTables());
   });
-  it('@codela/db hands out the SQLite tables when DATABASE_URL is not postgres (the same objects as schema.ts)', async () => {
-    const lite = await import('../src/schema'); const db = await import('../src/index');
-    expect(db.records).toBe(lite.records); expect(db.tenants).toBe(lite.tenants);
+  it('@codela/db hands out the tables of the database in use (schema.ts on SQLite, the very same objects; schema.pg.ts on PostgreSQL)', async () => {
+    const { DIALECT } = await import('../src/query');
+    const want = DIALECT === 'pg' ? await import('../src/schema.pg') : await import('../src/schema'); const db = await import('../src/index');
+    expect(db.records).toBe(want.records); expect(db.tenants).toBe(want.tenants);
   });
 });

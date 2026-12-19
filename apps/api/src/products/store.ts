@@ -33,7 +33,7 @@ export async function countRecords(db: Db, tenantId: string): Promise<number> {
 }
 async function nextCode(db: Db, tenantId: string, entity: string, prefix: string): Promise<string> {
   const row = await rawGet(db, sql`insert into counters (tenant_id, key, value) values (${tenantId}, ${entity}, 1)
-    on conflict (tenant_id, key) do update set value = value + 1 returning value`) as { value: number };
+    on conflict (tenant_id, key) do update set value = counters.value + 1 returning value`) as { value: number };
   return `${prefix}${String(row.value).padStart(4, '0')}`;
 }
 const eqValue = (f: FieldDef | undefined, v: unknown) => (f?.type === 'bool' ? (v === true || v === 'true' ? 1 : 0) : f?.type === 'int' || f?.type === 'money' ? Number(v) : v);
