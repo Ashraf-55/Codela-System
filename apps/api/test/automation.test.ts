@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
-import { auditLogs, automationRules, automationRuns, memberships, notificationOutbox, notifications, records, users } from '@codela/db';
+import { auditLogs, automationRules, automationRuns, memberships, notificationOutbox, notifications, records, users, webhookEndpoints } from '@codela/db';
 import { PRODUCTS } from '../src/products/registry';
-import { ruleMatches, withAutomations } from '../src/automation/engine';
+import { ruleMatches } from '../src/automation/engine';
 import type { RecordRow } from '../src/products/framework';
 import { employeeAgent, setup, tenantClient, type TC } from './_helpers';
 
@@ -125,6 +125,33 @@ describe('automation: permissions', () => {
     createRecord({ db, tenantId: t.tenantId, userId: null, product: PRODUCTS.business }, PRODUCTS.business.entities.find((e) => e.key === 'task')!, { title: 'T3' });
     expect(runs(db, t).map((x) => [x.status, (x.detail as { missing?: string }).missing])).toEqual([['no_permission', 'projects.create'], ['no_permission', 'owner_inactive']]);
   });
+  it('one save with a rule and a webhook: both hear the same event in the same transaction; a failing rule rolls back alone, never the save or the webhook', async () => {
+    process.env.SECRETS_KEY = 'test-secrets-key-0123456789';
+    try {
+      const { db, t } = await biz('aw1');
+      expect((await t.post('/api/v1/tenant/developers/webhooks', { url: 'https://hooks.example.com/x', events: ['task.created', 'project.created'] })).status).toBe(201);
+      const good = await rule(t, { entity: 'task', trigger: { on: 'created' }, actions: [{ type: 'create_record', entity: 'project', data: { name: { from: 'title' } } }] });
+      const bad = await rule(t, { entity: 'task', trigger: { on: 'created' }, actions: [{ type: 'create_record', entity: 'project', data: { name: { value: 'never kept' } } }, { type: 'notify_customer' }] }); // a task has no customer: fails after its first action
+      const k = await t.create('task', { title: 'Launch' }); expect(k.status).toBe(201);
+      const hooks = db.select().from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, t.tenantId), eq(notificationOutbox.channel, 'webhook'))).all();
+      const types = hooks.map((h) => h.template).sort(); expect(types).toEqual(['project.created', 'task.created']); // the rule's own write is an event for webhooks too; the rolled-back one is not
+      expect(db.select().from(webhookEndpoints).all()).toHaveLength(1);
+      const projects = db.select().from(records).where(and(eq(records.tenantId, t.tenantId), eq(records.entityType, 'project'))).all(); expect(projects.map((p) => p.data.name)).toEqual(['Launch']);
+      expect(runs(db, t).map((x) => [x.ruleId, x.status]).sort()).toEqual([[good.id, 'ok'], [bad.id, 'failed']].sort());
+      expect(db.select().from(records).where(eq(records.id, k.body.data.id)).get()).toBeTruthy();
+    } finally { delete process.env.SECRETS_KEY; }
+  });
+  it('an owner whose account is suspended or disabled no longer runs rules (the one member check: activeRole)', async () => {
+    const { db, t } = await biz('ap3');
+    const r = await rule(t, { entity: 'task', trigger: { on: 'created' }, actions: [{ type: 'notify_team', title: 'x' }] });
+    const owner = db.select().from(users).where(eq(users.email, 'o@ap3.test')).get()!;
+    const { createRecord } = await import('../src/products/store'); const task = PRODUCTS.business.entities.find((e) => e.key === 'task')!;
+    const save = (title: string) => createRecord({ db, tenantId: t.tenantId, userId: null, product: PRODUCTS.business }, task, { title });
+    save('A'); db.update(users).set({ status: 'suspended' }).where(eq(users.id, owner.id)).run(); save('B');
+    db.update(users).set({ status: 'active' }).where(eq(users.id, owner.id)).run(); save('C');
+    expect(runs(db, t).map((x) => [x.ruleId, x.status, (x.detail as { missing?: string }).missing ?? null])).toEqual([[r.id, 'ok', null], [r.id, 'no_permission', 'owner_inactive'], [r.id, 'ok', null]]);
+    expect(notes(db, t)).toHaveLength(2);
+  });
   it('rules are checked against the business\'s own product and fields; other businesses\' rules are invisible', async () => {
     const { app, t } = await biz('ap3'); const other = await tenantClient(app, 'ap3b', 'business');
     const bad = (b: object) => t.post(A, { name: 'x', trigger: { on: 'created' }, actions: [{ type: 'notify_team', title: 'x' }], ...b });
@@ -168,7 +195,18 @@ describe('automation: loops, depth, double execution, rate limit', () => {
     expect((await t.agent.patch(`${A}/${off.id}`).set('x-csrf-token', t.csrf).send({ enabled: false })).body.data.enabled).toBe(false);
     await t.create('customer', { name: 'X' });
     expect(notes(db, t).map((n) => n.title)).toEqual(['one']); expect(runs(db, t)).toHaveLength(1);
-    expect(withAutomations(PRODUCTS.business)).toBe(PRODUCTS.business); // composed once: a second wrap would run every rule twice
+    expect(PRODUCTS.business.entities.every((e) => !String(e.afterSave ?? '').includes('runAutomations'))).toBe(true); // no second event point in the entities' hooks
+  });
+  it('a status the system moves (a payment pays the invoice) is an event too, and a rule acts once even when hooks change the record again in the same save', async () => {
+    const { db, t } = await biz('al4');
+    await rule(t, { entity: 'invoice', trigger: { on: 'status_changed', field: 'status', to: 'paid' }, actions: [{ type: 'notify_team', title: 'Paid {code}' }] });
+    await rule(t, { entity: 'invoice', trigger: { on: 'field_matches' }, conditions: [{ field: 'paidAmount', op: 'gt', value: 0 }], actions: [{ type: 'notify_team', title: 'First money on {code}' }] });
+    const cust = (await t.create('customer', { name: 'C' })).body.data;
+    const inv = (await t.create('invoice', { customerId: cust.id, lines: [{ description: 'Design', unitPrice: 1000, qty: 1 }] })).body.data;
+    expect((await t.patch('invoice', inv.id, { status: 'issued' })).status).toBe(200);
+    expect((await t.create('payment', { invoiceId: inv.id, amount: Number(inv.data.total), method: 'cash' })).status).toBe(201); // the payment's hook moves the invoice to paid
+    expect(notes(db, t).map((n) => n.title).sort()).toEqual([`First money on ${inv.code}`, `Paid ${inv.code}`]);
+    expect(runs(db, t).map((x) => [x.recordId, x.status])).toEqual([[inv.id, 'ok'], [inv.id, 'ok']]);
   });
   it('per-business hourly limit: runs past it are logged as rate_limited and do nothing', async () => {
     process.env.AUTOMATION_RUNS_PER_HOUR = '2'; const { db, t } = await biz('al4');

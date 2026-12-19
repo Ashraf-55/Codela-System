@@ -6,13 +6,12 @@ import { activeRole } from '../access';
 import { notifyTenant } from '../notify';
 import { assertWithinLimit } from '../entitlements';
 import { validateData, type EntityDef, type FieldDef, type HookCtx, type ProductDef, type RecordRow } from '../products/framework';
-import { createRecord, updateRecord } from '../products/store';
 import { messageAboutRecord } from '../products/status-notify';
 import { withCustomFields } from '../products/custom-fields';
 import { enabledRulesNow, recordRunNow, workRunsSinceNow, type RuleInput, type RuleRow } from './store';
 
-/* Automation rules ("when X happens, do Y") written by a business. They run on the same event point as the status messages: an entity's
- * afterSave, inside the record's own transaction. Each rule's actions run in a savepoint, so a failing rule is logged and rolled back alone
+/* Automation rules ("when X happens, do Y") written by a business. They run on the one record-event point, products/store.ts `recordEvent`,
+ * which also queues the webhooks (Codela Connect): every create and update, inside the record's own transaction. Each rule's actions run in a savepoint, so a failing rule is logged and rolled back alone
  * and never undoes the save that triggered it. Actions go through the normal create / update paths (validation, flows, hooks, audit) with the
  * permissions of the rule's owner, checked at run time. */
 
@@ -24,6 +23,9 @@ export const runsPerHour = () => Math.max(1, Number(process.env.AUTOMATION_RUNS_
 const OPS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains', 'empty', 'not_empty'] as const;
 
 type Op = { action: 'create' | 'update'; record: RecordRow; previous?: RecordRow };
+type Ctx = { db: Db; tenantId: string; userId: string | null; product: ProductDef };
+/** The normal create / update paths (products/store.ts), handed in by the event point so this module never imports the store back. */
+export interface Writes { create: (c: Ctx, def: EntityDef, input: unknown) => RecordRow; update: (c: Ctx, def: EntityDef, id: string, input: unknown) => RecordRow }
 interface Chain { depth: number; fired: Set<string> }
 const chain = new AsyncLocalStorage<Chain>();
 
@@ -85,8 +87,8 @@ function permissionFor(p: ProductDef, def: EntityDef, a: AutomationAction): stri
   const target = entityOf(p, a.entity); return target ? `${target.module}.create` : '-';
 }
 
-function runAction(ctx: HookCtx, p: ProductDef, def: EntityDef, rec: RecordRow, ownerId: string, a: AutomationAction): Record<string, unknown> {
-  const c = { db: ctx.db, tenantId: ctx.tenantId, userId: ownerId, product: p };
+function runAction(ctx: HookCtx, w: Writes, p: ProductDef, def: EntityDef, rec: RecordRow, ownerId: string, a: AutomationAction): Record<string, unknown> {
+  const c: Ctx = { db: ctx.db, tenantId: ctx.tenantId, userId: ownerId, product: p };
   switch (a.type) {
     case 'notify_team': notifyTenant(ctx.db, ctx.tenantId, 'automation', fill(a.title, def, rec).slice(0, 200), fill(a.body ?? '', def, rec).slice(0, 1000)); return { type: a.type };
     case 'notify_customer': {
@@ -94,23 +96,27 @@ function runAction(ctx: HookCtx, p: ProductDef, def: EntityDef, rec: RecordRow, 
       if (!channel) throw new HttpError(422, 'NO_CONTACT', 'This record has no customer e-mail or phone to message');
       return { type: a.type, channel };
     }
-    case 'set_field': { updateRecord(c, def, rec.id, { [a.field]: a.value }); return { type: a.type, field: a.field }; }
+    case 'set_field': { w.update(c, def, rec.id, { [a.field]: a.value }); return { type: a.type, field: a.field }; }
     case 'create_record': {
       const target = entityOf(p, a.entity)!; assertWithinLimit(ctx.db, ctx.tenantId, 'maxRecords');
-      const made = createRecord(c, target, Object.fromEntries(Object.entries(a.data).map(([k, v]) => [k, valueOf(v, rec)])));
+      const made = w.create(c, target, Object.fromEntries(Object.entries(a.data).map(([k, v]) => [k, valueOf(v, rec)])));
       return { type: a.type, entity: a.entity, recordId: made.id, code: made.code };
     }
   }
 }
 const errorOf = (e: unknown) => (e instanceof HttpError ? { code: e.code, message: e.message.slice(0, 300), ...(e.fields ? { fields: Object.keys(e.fields) } : {}) } : { code: 'ERROR', message: String((e as Error)?.message ?? e).slice(0, 300) });
 
-/** Runs the business's enabled rules of this entity that match this save. Called from the entity's afterSave (see withAutomations). */
-export function runAutomations(ctx: HookCtx, shared: ProductDef, sharedDef: EntityDef, op: Op) {
-  if (!ctx?.db || !ctx.tenantId) return;
+/** Rules already run in a top-level transaction: a hook that patches the record it is saving makes a second event in the same save, and a rule acts once. */
+const firedIn = new WeakMap<object, Set<string>>();
+/** Runs the business's enabled rules of this entity that match this record event; true when any rule was considered. Called from store.ts `recordEvent` only. */
+export function runAutomations(ctx: HookCtx, w: Writes, shared: ProductDef, sharedDef: EntityDef, op: Op): boolean {
+  if (!ctx?.db || !ctx.tenantId) return false;
+  const found = enabledRulesNow(ctx.db, ctx.tenantId, sharedDef.key); if (!found.length) return false; // one indexed read when the business has no rule here
   const p = withCustomFields(ctx.db, ctx.tenantId, shared); const def = p.entities.find((e) => e.key === sharedDef.key) ?? sharedDef; // the business's own fields count too
-  const rules = enabledRulesNow(ctx.db, ctx.tenantId, def.key).filter((r) => ruleMatches(def, r, op));
-  if (!rules.length) return;
-  const cur = chain.getStore() ?? { depth: 0, fired: new Set<string>() };
+  const rules = found.filter((r) => ruleMatches(def, r, op));
+  if (!rules.length) return false;
+  let cur = chain.getStore();
+  if (!cur) { let fired = firedIn.get(ctx.db); if (!fired) { fired = new Set(); firedIn.set(ctx.db, fired); } cur = { depth: 0, fired }; }
   const event = op.action === 'create' ? 'created' : 'updated'; const rec = op.record;
   for (const rule of rules) {
     const log = (status: string, detail: Record<string, unknown> = {}) => recordRunNow(ctx.db, { tenantId: ctx.tenantId, ruleId: rule.id, ownerId: rule.ownerId, entity: def.key, recordId: rec.id, event, status, depth: cur.depth, detail });
@@ -125,24 +131,12 @@ export function runAutomations(ctx: HookCtx, shared: ProductDef, sharedDef: Enti
     try {
       const done = chain.run({ depth: cur.depth + 1, fired: cur.fired }, () => ctx.db.transaction((tx) => {
         const inner: HookCtx = { ...ctx, db: tx as unknown as Db };
-        return rule.actions.map((a) => runAction(inner, p, def, rec, rule.ownerId, a));
+        return rule.actions.map((a) => runAction(inner, w, p, def, rec, rule.ownerId, a));
       }));
       log('ok', { actions: done });
     } catch (e) { log('failed', { error: errorOf(e) }); }
   }
-}
-
-const COMPOSED = Symbol('automations');
-/** The product with the business's automation rules run after each entity's own afterSave (status messages included). Applied once, in the registry. */
-export function withAutomations(p: ProductDef): ProductDef {
-  if ((p as unknown as Record<symbol, boolean>)[COMPOSED]) return p;
-  const out: ProductDef = { ...p, entities: [] };
-  out.entities = p.entities.map((e): EntityDef => {
-    const def: EntityDef = { ...e, afterSave: (ctx, op) => { e.afterSave?.(ctx, op); runAutomations(ctx, out, def, op); } };
-    return def;
-  });
-  (out as unknown as Record<symbol, boolean>)[COMPOSED] = true;
-  return out;
+  return true;
 }
 
 // ---------- validation of a rule against the business's product ----------

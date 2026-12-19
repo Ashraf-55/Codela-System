@@ -34,15 +34,15 @@ export type KeyAuth = { userId: string; tenantId: string; sessionToken: ''; role
 export async function authenticateApiKey(db: Db, key: string, originalUrl: string, now = new Date()): Promise<KeyAuth> {
   if (!keyMayCall(originalUrl)) throw new HttpError(403, 'API_KEY_NOT_ALLOWED', 'API keys cannot be used for this request');
   if (!KEY_SHAPE.test(key)) throw unauthorized();
-  const row = db.select({ k: apiKeys, tenantStatus: tenants.status, userStatus: users.status }).from(apiKeys)
-    .innerJoin(tenants, eq(tenants.id, apiKeys.tenantId)).innerJoin(users, eq(users.id, apiKeys.createdBy))
+  const row = db.select({ k: apiKeys, tenantStatus: tenants.status }).from(apiKeys)
+    .innerJoin(tenants, eq(tenants.id, apiKeys.tenantId))
     .where(eq(apiKeys.keyHash, sha256(key))).get();
   if (!row) throw unauthorized();
   const k = row.k; const iso = now.toISOString();
   if (k.revokedAt || (k.expiresAt && k.expiresAt <= iso)) throw new HttpError(401, 'API_KEY_INACTIVE', 'This API key was revoked or has expired');
-  if (row.tenantStatus === 'closed' || row.userStatus !== 'active') throw unauthorized();
+  if (row.tenantStatus === 'closed') throw unauthorized();
+  const role = activeRole(db, k.createdBy, k.tenantId); if (!role) throw unauthorized(); // the creator's account and membership are both active
   if (row.tenantStatus === 'suspended') throw new HttpError(403, 'ACCOUNT_SUSPENDED', 'This account is suspended. Contact support.');
-  const role = activeRole(db, k.createdBy, k.tenantId); if (!role) throw unauthorized();
   if (!k.lastUsedAt || now.getTime() - Date.parse(k.lastUsedAt) > 60_000) db.update(apiKeys).set({ lastUsedAt: iso }).where(eq(apiKeys.id, k.id)).run(); // at most once a minute
   return { userId: k.createdBy, tenantId: k.tenantId, sessionToken: '', roleName: role.roleName, permissions: effectiveScopes(k.scopes, role.permissions), apiKeyId: k.id };
 }

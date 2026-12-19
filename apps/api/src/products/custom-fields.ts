@@ -47,7 +47,9 @@ export function fieldDefOf(r: Pick<CustomFieldRow, 'type' | 'labelAr' | 'labelEn
     ...(r.type === 'enum' ? { values: r.options.map((o) => o.value), valueLabels: Object.fromEntries(r.options.map((o) => [o.value, [o.ar, o.en] as const])) } : {}) };
 }
 /** The shared product with this business's extra fields added to its record types (same object when it has none). */
-export function withCustomFields(db: Db, tenantId: string, p: ProductDef): ProductDef {
+const BASE = Symbol('customFieldsBase');
+export function withCustomFields(db: Db, tenantId: string, given: ProductDef): ProductDef {
+  const p = (given as unknown as Record<symbol, ProductDef | undefined>)[BASE] ?? given; // a product that already has them is extended from its base, not twice
   const ver = versions.get(tenantId) ?? 0; const hit = cache.get(tenantId); const now = Date.now();
   if (hit && hit.ver === ver && hit.base === p && now - hit.at < TTL_MS) return hit.product;
   const rows = rowsNow(db, tenantId); let product = p;
@@ -59,6 +61,7 @@ export function withCustomFields(db: Db, tenantId: string, p: ProductDef): Produ
       const visible = mine.filter((r) => !r.hidden).map((r) => r.key);
       return { ...e, fields: { ...e.fields, ...extra }, filterable: [...(e.filterable ?? []), ...visible], sortable: e.sortable ? [...e.sortable, ...visible] : e.sortable };
     }) };
+    (product as unknown as Record<symbol, ProductDef>)[BASE] = p;
   }
   if (cache.size > 5_000) cache.clear();
   cache.set(tenantId, { ver, at: now, base: p, product }); return product;
