@@ -6,7 +6,7 @@ import { ErrorBox, useApp, useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
 
 /** A report as the API describes it (GET /tenant/dashboard → reports). */
-export interface ReportMeta { key: string; labelEn: string; labelAr: string; money: boolean; groupRef: string | null; valueLabels?: Record<string, [string, string]> }
+export interface ReportMeta { key: string; labelEn: string; labelAr: string; money: boolean; groupRef: string | null; valueLabels?: Record<string, [string, string]>; custom?: { id: string; pinned: boolean } } // custom: built by the business (report builder); pinned = on the dashboard
 /** Counts in the app's digits (Arabic-Indic in Arabic), the same as money. */
 export const num = (v: number, locale: string) => new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-US').format(v);
 /** One grouped report as labelled bars: used by the dashboard (top 8) and the reports page (top 12). */

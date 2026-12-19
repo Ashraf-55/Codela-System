@@ -8,6 +8,7 @@ import { heavyQuery } from '../heavy';
 import { assertWithinLimit } from '../entitlements';
 import { ftsQuery, indexEntity, normalize, removeFromIndex } from '../search';
 import { emitRecordEvent } from '../connect/events';
+import { runAutomations, type Writes } from '../automation/engine';
 import { validateData, type EntityDef, type FieldDef, type HookCtx, type ProductDef, type RecordRow } from './framework';
 
 // Field and entity names come from the product definitions (never from the request) and are checked once more here, then written into the SQL
@@ -48,19 +49,27 @@ function findWhere(db: Db, tenantId: string, entity: string, where: Record<strin
 }
 
 export function makeHookCtx(c: Ctx, db: Db): HookCtx { return hookCtx(c, db); }
+/** The one record-event point: every create, update and delete, inside the change's own transaction. Webhooks (Codela Connect) and the
+ *  business's automation rules both hear it here; neither has an event source of its own. */
+const WRITES: Writes = { create: (c, def, input) => createRecord(c, def, input), update: (c, def, id, input) => updateRecord(c, def, id, input) };
+/** Returns whether a rule acted (the record may have changed since). */
+function recordEvent(c: Ctx, db: Db, def: EntityDef, action: 'created' | 'updated' | 'deleted', rec: RecordRow, previous?: RecordRow): boolean {
+  emitRecordEvent(db, c.tenantId, def, action, rec, previous);
+  return action !== 'deleted' && runAutomations(hookCtx(c, db), WRITES, c.product, def, action === 'created' ? { action: 'create', record: rec } : { action: 'update', record: rec, previous });
+}
 function hookCtx(c: Ctx, db: Db): HookCtx {
   const self: HookCtx = {
     db, tenantId: c.tenantId, userId: c.userId ?? '', now: new Date(),
     get: (id) => getRecord(db, c.tenantId, id),
     find: (entity, where) => findWhere(db, c.tenantId, entity, where),
-    create: (entity, data) => { const def = defOf(c.product, entity)!; const r = insertRow(c, db, def, data); emitRecordEvent(db, c.tenantId, def, 'created', r); return r; },
+    create: (entity, data) => { const def = defOf(c.product, entity)!; const r = insertRow(c, db, def, data); return recordEvent(c, db, def, 'created', r) ? getRecord(db, c.tenantId, r.id) ?? r : r; },
     createFull: (entity, input) => createRecord({ ...c, db }, defOf(c.product, entity)!, input, { system: true }),
     byCode: (entity, code) => { const r = db.select().from(records).where(and(eq(records.tenantId, c.tenantId), eq(records.entityType, entity), eq(records.code, code))).get(); return r && toRow(r); },
     patch: (id, data) => {
       const cur = getRecord(db, c.tenantId, id)!; const def = defOf(c.product, cur.entityType)!;
       const merged = { ...cur.data, ...data };
       db.update(records).set({ data: merged, updatedAt: new Date().toISOString() }).where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))).run(); bumpTenant(c.tenantId);
-      const next = getRecord(db, c.tenantId, id)!; reindex(db, c.tenantId, def, next); emitRecordEvent(db, c.tenantId, def, 'updated', next, cur); return next; // a status a hook moves (an invoice paid by its payment) is an event too
+      const next = getRecord(db, c.tenantId, id)!; reindex(db, c.tenantId, def, next); return recordEvent(c, db, def, 'updated', next, cur) ? getRecord(db, c.tenantId, id) ?? next : next; // a status a hook moves (an invoice paid by its payment) is an event too
     },
     remove: (id) => { db.delete(records).where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))).run(); },
     fail: (status, code, message) => { throw new HttpError(status, code, message); },
@@ -125,8 +134,8 @@ export function createRecord(c: Ctx, def: EntityDef, input: unknown, opts: { sys
       def.afterSave?.(ctx, { action: 'create', record: rec });
       syncParty(db, c.tenantId, def.key, rec);
       db.insert(auditLogs).values({ action: 'record.created', tenantId: c.tenantId, actorId: c.userId, entity: def.key, entityId: rec.id }).run();
-      const created = getRecord(db, c.tenantId, rec.id)!; emitRecordEvent(db, c.tenantId, def, 'created', created); // webhooks (Codela Connect), same transaction
-      return created;
+      const created = getRecord(db, c.tenantId, rec.id)!; // webhooks and automation rules, same transaction; a rule may have changed the record
+      return recordEvent(c, db, def, 'created', created) ? getRecord(db, c.tenantId, rec.id)! : created;
     });
   } catch (e) { throw isUnique(e) ? new HttpError(409, 'CONFLICT', `${def.labelEn} already exists`) : e; }
 }
@@ -157,8 +166,8 @@ export function updateRecord(c: Ctx, def: EntityDef, id: string, input: unknown)
       def.afterSave?.(ctx, { action: 'update', record: rec, previous: existing });
       syncParty(db, c.tenantId, def.key, rec);
       db.insert(auditLogs).values({ action: 'record.updated', tenantId: c.tenantId, actorId: c.userId, entity: def.key, entityId: id }).run();
-      const updated = getRecord(db, c.tenantId, id)!; emitRecordEvent(db, c.tenantId, def, 'updated', updated, existing);
-      return updated;
+      const updated = getRecord(db, c.tenantId, id)!;
+      return recordEvent(c, db, def, 'updated', updated, existing) ? getRecord(db, c.tenantId, id)! : updated;
     });
   } catch (e) { throw isUnique(e) ? new HttpError(409, 'CONFLICT', `${def.labelEn} already exists`) : e; }
 }
@@ -189,7 +198,7 @@ export function deleteRecord(c: Ctx, def: EntityDef, id: string): void {
     unlinkParty(db, c.tenantId, def.key, id);
     removeFromIndex(db, c.tenantId, def.key, id);
     db.insert(auditLogs).values({ action: 'record.deleted', tenantId: c.tenantId, actorId: c.userId, entity: def.key, entityId: id }).run();
-    emitRecordEvent(db, c.tenantId, def, 'deleted', existing);
+    recordEvent(c, db, def, 'deleted', existing);
   });
 }
 

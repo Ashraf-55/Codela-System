@@ -19,6 +19,8 @@ import { accountingSummary } from './shared/books';
 import { stockAnalytics } from './defs/automotive-ext2';
 import { createRecord, deleteRecord, makeHookCtx, getRecord, publicCatalog, publicRow, updateRecord } from './store';
 import { repoFor } from './repo';
+import { withCustomFields } from './custom-fields';
+import { customReportByKey, customReportDefs } from './report-builder';
 import { exportSheet } from './export';
 import { XLSX_TYPE, xlsx } from '../xlsx';
 import { computeInsights, insightSheets, periodOf } from './business-insights';
@@ -43,7 +45,7 @@ export const productOf = (db: Db, tenantId: string): ProductDef => {
   const t = db.select({ p: tenants.productSlug }).from(tenants).where(eq(tenants.id, tenantId)).get();
   const p = t && getProduct(t.p);
   if (!p) throw notFound('This product has no management modules yet');
-  return p;
+  return withCustomFields(db, tenantId, p); // the business's own extra fields, if it has any
 };
 const entityOf = (p: ProductDef, key: string): EntityDef => p.entities.find((e) => e.key === key) ?? (() => { throw notFound('Unknown entity'); })();
 const need = (req: Request, def: EntityDef, action: 'read' | 'create' | 'update' | 'delete' | 'approve' | 'export') => {
@@ -68,7 +70,7 @@ export function productTenantRouter(db: Db) {
       const entities = p.entities.filter((e) => hasPermission(req.auth!.permissions, `${e.module}.read`)).map((e) => ({ auto: autoOf(e), e })).map(({ auto, e }) => ({
         key: e.key, module: e.module, group: groupOf(p.slug, e.key) ?? 'setup', inMenu: (groupOf(p.slug, e.key) ?? 'setup') in groupsFor(p.slug), noCreate: !!e.noCreate, partyRole: PARTY_ROLE_BY_ENTITY[e.key], labelEn: e.labelEn, labelAr: e.labelAr, titleField: e.titleField, filterable: e.filterable ?? [], noDelete: !!e.noDelete, noUpdate: !!e.noUpdate,
         autoCode: !!e.autoCode, canCreate: hasPermission(req.auth!.permissions, `${e.module}.create`), canUpdate: hasPermission(req.auth!.permissions, `${e.module}.update`), canDelete: hasPermission(req.auth!.permissions, `${e.module}.delete`), canApprove: hasPermission(req.auth!.permissions, `${e.module}.approve`), approvalValues: e.approvals?.values ?? [], flow: e.flow ?? null, lockedWhen: e.immutableWhen ?? null, canExport: hasPermission(req.auth!.permissions, `${e.module}.export`),
-        fields: Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, { type: f.type, required: !!f.required, readonly: !!f.readonly, hidden: !!f.hidden, essential: !!f.essential, auto: auto.has(k), values: f.values, entity: f.entity, default: f.default, fields: f.fields, labelAr: f.labelAr, labelEn: f.labelEn, valueLabels: f.valueLabels }])) }));
+        fields: Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, { type: f.type, required: !!f.required, readonly: !!f.readonly, hidden: !!f.hidden, essential: !!f.essential, auto: auto.has(k), values: f.values, entity: f.entity, default: f.default, fields: f.fields, labelAr: f.labelAr, labelEn: f.labelEn, valueLabels: f.valueLabels, ...(f.custom ? { custom: true, inList: !!f.inList } : {}) }])) }));
       res.json({ data: { product: p.slug, entities, groups: groupsFor(p.slug) } });
     } catch (e) { next(e); }
   });
@@ -148,13 +150,14 @@ export function productTenantRouter(db: Db) {
         if (kpiScoped(k)) continue;
         kpis[k.key] = await val(k); labels[k.key] = { en: k.labelEn, ar: k.labelAr, money: !!k.money, ...(k.derived?.percent ? { percent: true } : {}) };
       }
-      const reports = p.reports.filter((x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`) && !scoped(x.entity)).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum' && entityOf(p, x.entity).fields[x.field ?? '']?.type === 'money', ...((f) => ({ groupRef: f?.type === 'ref' ? f.entity ?? null : null, valueLabels: f?.type === 'enum' ? f.valueLabels : undefined }))(entityOf(p, x.entity).fields[x.groupBy]) }));
+      const built = customReportDefs(db, req.auth!.tenantId, p); // reports the business built itself: same definition, same checks, same engine
+      const reports = [...p.reports, ...built].filter((x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`) && !scoped(x.entity)).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum' && entityOf(p, x.entity).fields[x.field ?? '']?.type === 'money', ...((f) => ({ groupRef: f?.type === 'ref' ? f.entity ?? null : null, valueLabels: f?.type === 'enum' ? f.valueLabels : undefined }))(entityOf(p, x.entity).fields[x.groupBy]), ...('customId' in x ? { custom: { id: (x as (typeof built)[number]).customId, pinned: (x as (typeof built)[number]).pinned } } : {}) }));
       res.json({ data: { kpis, labels, reports, scoped: p.entities.filter((e) => e.ownRows && hasPermission(req.auth!.permissions, `${e.module}.read`) && scoped(e.key)).map((e) => e.key) } }); // tables this user sees only their own rows of
     } catch (e) { next(e); }
   });
   r.get('/reports/:key', async (req, res, next) => {
     try {
-      const p = productOf(db, req.auth!.tenantId); const rep = p.reports.find((x) => x.key === req.params.key);
+      const p = productOf(db, req.auth!.tenantId); const rep = p.reports.find((x) => x.key === req.params.key) ?? customReportByKey(db, req.auth!.tenantId, p, String(req.params.key));
       if (!rep) throw notFound('Unknown report');
       need(req, entityOf(p, rep.entity), 'read'); if (ownScope(req, p, entityOf(p, rep.entity))) throw forbidden(); // company-wide totals over rows this user may not see
       res.json({ data: await repoFor(db, req.auth!.tenantId).reportAsync(rep) });

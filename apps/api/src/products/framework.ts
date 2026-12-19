@@ -14,6 +14,8 @@ export interface FieldDef {
   labelAr?: string; labelEn?: string;
   /** enum value -> [ar, en] */
   valueLabels?: Record<string, readonly [string, string]>;
+  /** a business's own extra field (products/custom-fields.ts); `inList` shows it as a list column */
+  custom?: boolean; inList?: boolean;
 }
 export interface RecordRow { id: string; tenantId: string; entityType: string; code: string | null; data: Record<string, unknown>; createdAt: string; updatedAt: string }
 

@@ -594,3 +594,65 @@ export const webhookEndpoints = sqliteTable('webhook_endpoints', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index('webhook_endpoints_tenant_ix').on(t.tenantId, t.status), index('webhook_endpoints_creator_ix').on(t.createdBy)]);
+// ---------- CODELA 2.0 phase 4: automation rules ("when X happens, do Y") and their run history (migration 0035) ----------
+export interface AutomationTrigger { on: 'created' | 'status_changed' | 'field_matches'; field?: string; from?: string; to?: string }
+export interface AutomationCondition { field: string; op: 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'empty' | 'not_empty'; value?: string | number | boolean }
+export type AutomationValue = { value: unknown } | { from: string };
+export type AutomationAction =
+  | { type: 'notify_team'; title: string; body?: string }
+  | { type: 'notify_customer'; via?: string }
+  | { type: 'set_field'; field: string; value: unknown }
+  | { type: 'create_record'; entity: string; data: Record<string, AutomationValue> };
+export const automationRules = sqliteTable('automation_rules', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  entity: text('entity').notNull(),
+  trigger: text('trigger', { mode: 'json' }).$type<AutomationTrigger>().notNull(),
+  conditions: text('conditions', { mode: 'json' }).$type<AutomationCondition[]>().notNull().default([]),
+  actions: text('actions', { mode: 'json' }).$type<AutomationAction[]>().notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  ownerId: text('owner_id').notNull(), // the rule acts with this member's permissions (the last person who saved it)
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('automation_rules_entity_ix').on(t.tenantId, t.entity, t.enabled)]);
+export const automationRuns = sqliteTable('automation_runs', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  ruleId: text('rule_id').notNull(), // no foreign key: the history stays when a rule is deleted
+  entity: text('entity').notNull(),
+  recordId: text('record_id').notNull(),
+  event: text('event').notNull(), // created | updated
+  status: text('status').notNull(), // ok | failed | skipped_loop | skipped_depth | rate_limited | no_permission
+  depth: integer('depth').notNull().default(0),
+  detail: text('detail', { mode: 'json' }).$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: createdAt(),
+}, (t) => [index('automation_runs_tenant_ix').on(t.tenantId, t.createdAt), index('automation_runs_rule_ix').on(t.ruleId, t.createdAt)]);
+/** A business's own extra field on one of its record types (migration 0036). Values live in records.data under `key`; a removed field is only hidden, its data stays. */
+export interface CustomFieldOption { value: string; ar: string; en: string }
+export const customFields = sqliteTable('custom_fields', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  entity: text('entity').notNull(),
+  key: text('key').notNull(), // cf_<n>, never reused within the entity
+  labelAr: text('label_ar').notNull(),
+  labelEn: text('label_en').notNull(),
+  type: text('type').notNull(), // string | text | int | money | date | bool | enum
+  options: text('options', { mode: 'json' }).$type<CustomFieldOption[]>().notNull().default([]),
+  inList: integer('in_list', { mode: 'boolean' }).notNull().default(false),
+  hidden: integer('hidden', { mode: 'boolean' }).notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('custom_fields_key_uq').on(t.tenantId, t.entity, t.key)]);
+/** A report a business builds itself (migration 0037): the same definition as a built-in report, run by the same engine. */
+export interface CustomReportDef { entity: string; groupBy: string; agg: 'count' | 'sum'; field?: string; where?: Record<string, string | number | boolean | (string | number)[]> }
+export const customReports = sqliteTable('custom_reports', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  def: text('def', { mode: 'json' }).$type<CustomReportDef>().notNull(),
+  pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false), // shown on the dashboard
+  createdBy: text('created_by'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('custom_reports_tenant_ix').on(t.tenantId, t.createdAt)]);

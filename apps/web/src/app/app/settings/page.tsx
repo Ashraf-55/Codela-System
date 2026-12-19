@@ -6,6 +6,8 @@ import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
 import { TwoFactor } from '@/components/TwoFactor';
 import { StaffAvatar } from '@/components/StaffAvatar';
+import { Automations } from '@/components/app/Automations';
+import { CustomFields } from '@/components/app/CustomFields';
 
 type Prefs = { email?: boolean; sms?: boolean; whatsapp?: boolean; reminders?: boolean; orders?: boolean };
 type Def = { labelAr: string; labelEn: string; hintAr?: string; hintEn?: string; min: number; max: number; default: number; groupAr: string; groupEn: string };
@@ -39,6 +41,8 @@ export default function Settings() {
       {app.can('developers.manage') && <Link href="/app/settings/developers" className="card row between" style={{ textDecoration: 'none', color: 'inherit' }} data-testid="developers-link">
         <span className="stack" style={{ gap: 2 }}><b>{locale === 'ar' ? 'المطورين' : 'Developers'}</b><span className="small muted">{locale === 'ar' ? 'مفاتيح API وروابط Webhook لربط نظامك ببرامج أخرى' : 'API keys and webhooks to connect your system to other software'}</span></span>
         <span aria-hidden="true">{locale === 'ar' ? '←' : '→'}</span></Link>}
+      <CustomFields />
+      <Automations />
       <StaffAvatar locale={locale} />
       <TeamSecurity locale={locale} value={{ requireMfa: !!v.requireMfa, idleMinutes: v.idleMinutes ?? 720 }} onSaved={res.reload} />
       <TwoFactor scope="tenant" locale={locale} required={!!v.requireMfa} /></>

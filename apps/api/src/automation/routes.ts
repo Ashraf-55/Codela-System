@@ -1,0 +1,55 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import type { Db } from '@codela/db';
+import { requirePermission } from '../auth';
+import { conflict, notFound } from '../errors';
+import { productOf } from '../products/routes';
+import { MAX_RULES, validateRule } from './engine';
+import { countRules, deleteRule, getRule, insertRule, listRules, listRuns, updateRule, type RuleInput } from './store';
+
+const value = z.union([z.string().max(1000), z.number(), z.boolean(), z.null()]);
+const body = z.object({
+  name: z.string().trim().min(1).max(120),
+  entity: z.string().min(1).max(60),
+  trigger: z.object({ on: z.enum(['created', 'status_changed', 'field_matches']), field: z.string().max(60).optional(), from: z.string().max(60).optional(), to: z.string().max(60).optional() }),
+  conditions: z.array(z.object({ field: z.string().max(60), op: z.enum(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains', 'empty', 'not_empty']), value: value.optional() })).max(20).default([]),
+  actions: z.array(z.discriminatedUnion('type', [
+    z.object({ type: z.literal('notify_team'), title: z.string().max(400), body: z.string().max(2000).optional() }),
+    z.object({ type: z.literal('notify_customer'), via: z.string().max(60).optional() }),
+    z.object({ type: z.literal('set_field'), field: z.string().max(60), value }),
+    z.object({ type: z.literal('create_record'), entity: z.string().max(60), data: z.record(z.string().max(60), z.union([z.object({ value }), z.object({ from: z.string().max(60) })])) }),
+  ])).max(20),
+  enabled: z.boolean().default(true),
+});
+
+/** Automation rules of a business (Settings -> Automations). Managing them needs tenant.settings; each rule then acts with its owner's permissions. */
+export function automationRouter(db: Db) {
+  const r = Router();
+  const guard = requirePermission('tenant.settings');
+  r.get('/automations', guard, async (req, res, next) => {
+    try { res.json({ data: await listRules(db, req.auth!.tenantId), meta: { maxRules: MAX_RULES } }); } catch (e) { next(e); }
+  });
+  r.get('/automations/runs', guard, async (req, res, next) => {
+    try { res.json({ data: await listRuns(db, req.auth!.tenantId, typeof req.query.ruleId === 'string' ? req.query.ruleId : undefined) }); } catch (e) { next(e); }
+  });
+  r.post('/automations', guard, async (req, res, next) => {
+    try {
+      const t = req.auth!.tenantId; const input = validateRule(productOf(db, t), body.parse(req.body) as RuleInput);
+      if ((await countRules(db, t)) >= MAX_RULES) throw conflict('This business has reached the maximum number of rules');
+      res.status(201).json({ data: await insertRule(db, t, req.auth!.userId, input) });
+    } catch (e) { next(e); }
+  });
+  r.patch('/automations/:id', guard, async (req, res, next) => {
+    try {
+      const t = req.auth!.tenantId; const cur = await getRule(db, t, String(req.params.id)); if (!cur) throw notFound('Rule not found');
+      // switching a rule on or off alone keeps everything else; any other change is checked again as a whole rule
+      const onlyToggle = req.body && typeof req.body === 'object' && Object.keys(req.body).length === 1 && typeof req.body.enabled === 'boolean';
+      const patch: Partial<RuleInput> = onlyToggle ? { enabled: req.body.enabled as boolean } : validateRule(productOf(db, t), body.parse({ ...cur, ...req.body }) as RuleInput);
+      res.json({ data: await updateRule(db, t, req.auth!.userId, cur.id, patch) });
+    } catch (e) { next(e); }
+  });
+  r.delete('/automations/:id', guard, async (req, res, next) => {
+    try { if (!(await deleteRule(db, req.auth!.tenantId, req.auth!.userId, String(req.params.id)))) throw notFound('Rule not found'); res.json({ data: { ok: true } }); } catch (e) { next(e); }
+  });
+  return r;
+}
