@@ -119,7 +119,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     [P === 'medical' && ctx.can('labs.read'), '/app/lab', L('المعمل', 'Laboratory')],
     [P === 'medical' && ctx.can('imaging.read'), '/app/radiology', L('الأشعة', 'Radiology')],
     [['booking', 'medical'].includes(P), '/app/calendar', L('التقويم', 'Calendar')],
-    [entities.find((e) => e.key === 'paymentRequest'), '/app/payments', L('مدفوعات العملاء', 'Customer payments')],
+    [entities.find((e) => e.key === 'paymentRequest'), '/app/payments', t('customerPayments')],
     [P === 'business' && entities.find((e) => e.key === 'attendance'), '/app/attendance', L('الحضور والانصراف', 'Attendance')],
     [P === 'business' && entities.find((e) => e.key === 'quotation'), '/app/board?b=quotations', L('عروض الأسعار', 'Quotations')],
     [P === 'business' && entities.find((e) => e.key === 'jobApplication'), '/app/board?b=applications', L('طلبات التوظيف', 'Applications')],
