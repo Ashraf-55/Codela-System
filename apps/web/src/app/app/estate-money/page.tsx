@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { api, type ApiError } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
+import { MONEY_PAGES } from '@/lib/money-pages';
 
 type Group = { key: string; total: number; count: number };
 interface Finance { month: string; collected: Group[]; spent: Group[]; collectedTotal: number; spentTotal: number; net: number; overdueTotal: number; overdueCount: number; commissionsPending: number | null }
@@ -29,7 +30,7 @@ export default function EstateMoney() {
   return (
     <>
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-        <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('💼 المالية والمستهدفات', '💼 Finance & targets')}</h1>
+        <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t(...MONEY_PAGES['/app/estate-money'])}</h1>
         <label className="row small" style={{ gap: 8 }}>{t('الشهر', 'Month')}<input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} style={{ width: 'auto' }} data-testid="em-month" /></label>
       </div>
       {canMoney && (fin.error ? <ErrorBox error={fin.error} retry={fin.reload} /> : !fin.data ? <Loading /> : <>

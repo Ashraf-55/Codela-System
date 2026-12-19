@@ -4,6 +4,7 @@ import { toMinor } from '@codela/shared';
 import { ApiError, api } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
+import { MONEY_PAGES } from '@/lib/money-pages';
 
 interface Acc { trialBalance: { rows: { code: string; name: string; nameEn: string; balance: number }[] }; profitAndLoss: { revenue: number; expenses: number; netProfit: number }; vatPayable: number }
 const SOURCE: Record<string, [string, string]> = { order: ['بيع', 'Sale'], order_refund: ['رد مبلغ', 'Refund'], supplier_payment: ['دفعة مورد', 'Supplier payment'], expense: ['مصروف', 'Expense'], stock: ['مخزون', 'Stock'], manual: ['قيد يدوي', 'Manual entry'], reversal: ['قيد عكسي', 'Reversal'] };
@@ -23,7 +24,7 @@ export default function Treasury() {
   const cats = app.entity('expense')?.fields.category?.values ?? [];
   return (
     <>
-      <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('💰 الخزينة', '💰 Treasury')}</h1>
+      <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t(...MONEY_PAGES['/app/treasury'])}</h1>
       <section className="grid g4" aria-label={t('الأرصدة', 'Balances')}>
         <div className="card kpi" style={{ borderTop: '4px solid #16a34a' }}><span className="small muted">{t('النقدية في الخزينة', 'Cash in the till')}</span><b style={{ fontSize: '1.6rem' }} data-testid="cash-balance">{m(bal('1000'))}</b></div>
         <div className="card kpi" style={{ borderTop: '4px solid #2563eb' }}><span className="small muted">{t('البنك والمحافظ', 'Bank & wallets')}</span><b style={{ fontSize: '1.6rem' }} data-testid="bank-balance">{m(bal('1010'))}</b></div>

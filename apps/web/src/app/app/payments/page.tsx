@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
-import { t as tr } from '@/lib/i18n';
+import { moneyTitle } from '@/lib/money-pages';
 
 const PAGE = 25;
 /** Review of customers' InstaPay / Vodafone Cash payment requests. Approving creates the product's real payment (server-side rules apply); rejecting needs a reason. */
@@ -33,7 +33,7 @@ export default function Payments() {
 
   return (
     <div className="stack">
-      <h1>{tr('customerPayments', locale)}</h1>
+      <h1>{moneyTitle('/app/payments', locale)}</h1>
       <p className="muted small">{t('لا يُحتسب أي دفع إلا بعد موافقتك. القبول يسجّل دفعة حقيقية على العملية.', 'Nothing counts as paid until you approve it. Approval records a real payment on the item.')}</p>
       <div className="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
         <label className="field">{t('الحالة', 'Status')}<select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">{t('الكل', 'All')}</option>{['pending', 'approved', 'rejected', 'refunded'].map((s) => <option key={s} value={s}>{enumLabel(s, locale)}</option>)}</select></label>
