@@ -1,3 +1,4 @@
+import { SUPPORTED_LOCALES } from '@codela/shared';
 import { z } from 'zod';
 import { PRODUCT_SLUGS } from '@codela/design';
 
@@ -11,7 +12,7 @@ export const registerBusiness = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().toLowerCase().email().max(254),
   password,
-  locale: z.enum(['ar', 'en']).default('ar'),
+  locale: z.enum(SUPPORTED_LOCALES).default('ar'),
   currency: z.string().length(3).toUpperCase().default('EGP'),
 });
 export const login = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1).max(128), otp: z.string().trim().max(10).optional() });

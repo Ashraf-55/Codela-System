@@ -1,10 +1,11 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { records, type Db } from '@codela/db';
-import type { EntityDef, ProductDef, RecordRow } from './framework';
+import { minorToNumber } from '@codela/shared';
+import { tenantCurrency, type EntityDef, type ProductDef, type RecordRow } from './framework';
 import type { Cell, Sheet } from '../xlsx';
 
 /* Excel export of a list (phase 7 step 6, plan 7.7 "تصدير Excel"): the same rows as the CSV export, made readable for a person —
-   column names and list values in the chosen language, money in pounds instead of piasters, and linked records by name instead of by id. */
+   column names and list values in the chosen language, money in the currency's main unit (pounds, not piasters), and linked records by name instead of by id. */
 
 /** "Name (CODE)" of linked records, fetched in a few bounded queries. */
 function titles(db: Db, tenantId: string, p: ProductDef, ids: string[]): Map<string, string> {
@@ -18,13 +19,14 @@ function titles(db: Db, tenantId: string, p: ProductDef, ids: string[]): Map<str
 }
 
 export function exportSheet(db: Db, tenantId: string, p: ProductDef, def: EntityDef, rows: RecordRow[], ar: boolean): Sheet {
+  const cur = tenantCurrency({ db, tenantId });
   const fields = Object.entries(def.fields).filter(([, f]) => f.type !== 'lines'); // the same columns as the CSV export
   const refIds = fields.filter(([, f]) => f.type === 'ref').flatMap(([k]) => rows.map((r) => String(r.data[k] ?? '')));
   const names = titles(db, tenantId, p, refIds);
   const head: Cell[] = [ar ? 'الكود' : 'Code', ...fields.map(([k, f]) => (ar ? f.labelAr : f.labelEn) ?? k)];
   const cell = (f: EntityDef['fields'][string], v: unknown): Cell => {
     if (v === null || v === undefined || v === '') return null;
-    if (f.type === 'money') return Number(v) / 100;
+    if (f.type === 'money') return minorToNumber(Number(v), cur); // in the business's currency: pounds, riyals, or dinars with three decimals
     if (f.type === 'int') return Number(v);
     if (f.type === 'bool') return v ? (ar ? 'نعم' : 'Yes') : (ar ? 'لا' : 'No');
     if (f.type === 'enum') { const l = f.valueLabels?.[String(v)]; return l ? l[ar ? 0 : 1] : String(v); }

@@ -1,3 +1,4 @@
+import { SUPPORTED_LOCALES } from '@codela/shared';
 import express, { Router, type Request, type Response, type RequestHandler } from 'express';
 import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import { z } from 'zod';
@@ -60,7 +61,7 @@ const PAYMENT_MAP: Record<string, { entity: string; ref: string; total: string; 
 };
 
 const strongPw = password;
-const reg = z.object({ name: z.string().trim().min(2).max(120), email: z.string().trim().toLowerCase().email().max(254), phone: z.string().trim().max(30).optional(), password: strongPw, locale: z.enum(['ar', 'en']).default('ar') });
+const reg = z.object({ name: z.string().trim().min(2).max(120), email: z.string().trim().toLowerCase().email().max(254), phone: z.string().trim().max(30).optional(), password: strongPw, locale: z.enum(SUPPORTED_LOCALES).default('ar') });
 const login = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1).max(128) });
 
 export interface PortalOpts { secure: boolean; csrfSecret: string; sessionMs: number; limiter: RequestHandler; requireEmailVerification: boolean; afterEnqueue: (tenantId: string) => Promise<void>; resolveTenant: (host: string) => { id: string } | undefined; uploadDir: string }
@@ -160,7 +161,7 @@ export function portalRouter(db: Db, o: PortalOpts) {
   r.get('/portal/me', auth, (req, res) => { const a = db.select().from(portalAccounts).where(eq(portalAccounts.id, P(req).accountId)).get()!; res.json({ data: publicAccount(a) }); });
   r.patch('/portal/me', auth, (req, res, next) => {
     try {
-      const b = z.object({ name: z.string().trim().min(2).max(120).optional(), phone: z.string().trim().max(30).nullable().optional(), locale: z.enum(['ar', 'en']).optional() }).strict().parse(req.body);
+      const b = z.object({ name: z.string().trim().min(2).max(120).optional(), phone: z.string().trim().max(30).nullable().optional(), locale: z.enum(SUPPORTED_LOCALES).optional() }).strict().parse(req.body);
       if (Object.keys(b).length) db.update(portalAccounts).set(b).where(eq(portalAccounts.id, P(req).accountId)).run();
       res.json({ data: publicAccount(db.select().from(portalAccounts).where(eq(portalAccounts.id, P(req).accountId)).get()!) });
     } catch (e) { next(e); }

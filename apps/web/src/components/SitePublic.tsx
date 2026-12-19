@@ -1,15 +1,16 @@
 'use client';
+import { amountStep, intlTag, parseAmount } from '@codela/shared';
 import { useState, type FormEvent } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { enumLabel, fieldLabel, fmtMoney, type Locale } from '@/lib/i18n';
 import { TRACK } from '@/lib/track';
 
 interface Spec { type: string; required: boolean; values?: string[]; entity?: string; labelAr?: string; labelEn?: string; valueLabels?: Record<string, [string, string]> }
-export function PublicForm({ formKey, label, fields, refs, locale, site }: { formKey: string; label: string; fields: Record<string, Spec>; refs: Record<string, { id: string; title: string }[]>; locale: Locale; site?: string }) {
+export function PublicForm({ formKey, label, fields, refs, locale, currency, site }: { formKey: string; label: string; fields: Record<string, Spec>; refs: Record<string, { id: string; title: string }[]>; locale: Locale; currency: string; site?: string }) {
   const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle'); const [err, setErr] = useState<ApiError | null>(null);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget); const body: Record<string, unknown> = { website: f.get('website') }; setState('busy'); setErr(null);
-    for (const [k, s] of Object.entries(fields)) { const v = f.get(k); if (v === null || v === '') continue; body[k] = s.type === 'int' ? Number(v) : s.type === 'money' ? Math.round(Number(v) * 100) : v; }
+    for (const [k, s] of Object.entries(fields)) { const v = f.get(k); if (v === null || v === '') continue; body[k] = s.type === 'int' ? Number(v) : s.type === 'money' ? parseAmount(String(v), currency) : v; }
     try { await api(`/public/forms/${formKey}`, { method: 'POST', body, site }); setState('done'); } catch (x) { setErr(x as ApiError); setState('idle'); }
   }
   if (state === 'done') return <div className="alert ok" role="status">{locale === 'ar' ? 'تم الإرسال بنجاح، شكرًا لك.' : 'Sent successfully — thank you.'}</div>;
@@ -37,7 +38,7 @@ export function TrackWidget({ productSlug, locale, site }: { productSlug: string
     <form className="card stack" onSubmit={submit}><h3>{cfg.label[locale]}</h3><div className="row">{cfg.fields.map((k) => <label key={k} className="field grow">{fieldLabel(k, locale)}<input name={k} required className="ltr" /></label>)}<button className="btn primary" style={{ alignSelf: 'end' }}>{locale === 'ar' ? 'بحث' : 'Search'}</button></div>
       {err && <div className="alert error" role="alert">{err}</div>}
       {res && <dl className="dl">{Object.entries(res).filter(([, v]) => typeof v !== 'object').map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{nm(k, fieldLabel(k, locale))}</dt><dd>{nm(String(v), String(v))}</dd></div>)}</dl>}
-      {res && Array.isArray((res as any).timeline) && <ol>{((res as any).timeline as { status: string; at: string }[]).map((e, i) => <li key={i}>{nm(e.status, enumLabel(e.status, locale))} — <span className="mono small">{new Date(e.at).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</span></li>)}</ol>}</form>
+      {res && Array.isArray((res as any).timeline) && <ol>{((res as any).timeline as { status: string; at: string }[]).map((e, i) => <li key={i}>{nm(e.status, enumLabel(e.status, locale))} — <span className="mono small">{new Date(e.at).toLocaleString(intlTag(locale, 'date'))}</span></li>)}</ol>}</form>
   );
 }
 
@@ -47,7 +48,7 @@ export function QuoteWidget({ services, currency, locale, site }: { services: { 
   if (!services.length) return null;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget); setErr(''); setRes(null);
-    const body = { serviceType: f.get('serviceType'), weightGrams: Math.max(1, Math.round(Number(f.get('kg')) * 1000)), codAmount: Math.round(Number(f.get('cod') || 0) * 100) };
+    const body = { serviceType: f.get('serviceType'), weightGrams: Math.max(1, Math.round(Number(f.get('kg')) * 1000)), codAmount: parseAmount(String(f.get('cod') || 0), currency) };
     try { setRes((await api<{ fee: number; codFee: number; total: number }>('/public/actions/quote', { method: 'POST', body, site })).data); } catch (x) { setErr((x as ApiError).message); }
   }
   const m = (n: number) => fmtMoney(n, currency, locale);
@@ -56,7 +57,7 @@ export function QuoteWidget({ services, currency, locale, site }: { services: { 
       <div className="row">
         <label className="field grow">{t('الخدمة', 'Service')}<select name="serviceType" required>{services.map((x) => <option key={x.serviceType} value={x.serviceType}>{x.name}</option>)}</select></label>
         <label className="field grow">{t('الوزن (كجم)', 'Weight (kg)')}<input name="kg" type="number" min={0.1} step="0.1" defaultValue={1} required className="ltr" /></label>
-        <label className="field grow">{t('مبلغ التحصيل (اختياري)', 'Cash to collect (optional)')}<input name="cod" type="number" min={0} step="0.01" className="ltr" /></label>
+        <label className="field grow">{t('مبلغ التحصيل (اختياري)', 'Cash to collect (optional)')}<input name="cod" type="number" min={0} step={amountStep(currency)} className="ltr" /></label>
       </div>
       <div><button className="btn primary">{t('احسب', 'Calculate')}</button></div>
       {err && <div className="alert error" role="alert">{err}</div>}

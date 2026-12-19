@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { toMinor } from '@codela/shared';
+import { fromMinor, localeDir, toMinor } from '@codela/shared';
 import { ApiError, api, listAll } from '@/lib/api';
 import { enumLabel, fmtMoney } from '@/lib/i18n';
 import { printSlip } from '@/lib/print';
@@ -61,11 +61,11 @@ export default function Pos() {
   const typeLabel: Record<OType, string> = { dine_in: t('في المطعم', 'Dine-in'), takeaway: t('تيك أواي', 'Takeaway'), delivery: t('توصيل', 'Delivery'), pickup: t('استلام بموعد', 'Pickup'), drive_thru: t('درايف ثرو', 'Drive-thru') };
   const st = (o: Rec) => enumLabel(String(o.data.status), locale, app.entity('order')?.fields.status);
 
-  const dir = locale === 'ar' ? 'rtl' : 'ltr';
+  const dir = localeDir(locale);
   const lines = (o: Rec) => ((o.data.items as { name: string; qty: number; extras?: string[]; lineTotal: number }[] | undefined) ?? []);
   const kitchenTicket = (o: Rec) => printSlip(`${t('تذكرة مطبخ', 'Kitchen ticket')} ${String(o.code)}`, [{ left: `${typeLabel[o.data.type as OType]}${o.data.tableId ? ' · ' + (menu.data!.tables.find((x) => x.id === o.data.tableId)?.data.number ?? '') : ''}`, bold: true }, ...lines(o).flatMap((l) => [{ left: `${l.qty} × ${l.name}`, bold: true }, ...(l.extras?.length ? [{ left: `  + ${l.extras.join(', ')}` }] : [])])], dir);
   const receipt = (o: Rec) => printSlip(`${t('إيصال', 'Receipt')} ${String(o.code)}`, [...lines(o).map((l) => ({ left: `${l.qty} × ${l.name}`, right: fmtMoney(l.lineTotal, currency, locale) })), { left: t('الإجمالي الفرعي', 'Subtotal'), right: fmtMoney(Number(o.data.subtotal), currency, locale) }, ...(Number(o.data.discount) ? [{ left: t('خصم', 'Discount'), right: '-' + fmtMoney(Number(o.data.discount), currency, locale) }] : []), ...(Number(o.data.serviceCharge) ? [{ left: t('خدمة', 'Service'), right: fmtMoney(Number(o.data.serviceCharge), currency, locale) }] : []), ...(Number(o.data.tax) ? [{ left: t('ضريبة', 'Tax'), right: fmtMoney(Number(o.data.tax), currency, locale) }] : []), { left: t('الإجمالي', 'Total'), right: fmtMoney(Number(o.data.total), currency, locale), bold: true }], dir);
-  const openSplit = (o: Rec, n = 2) => { const total = Number(o.data.total); const base = Math.floor(total / n); setSplit({ o, parts: Array.from({ length: n }, (_, i) => ({ amount: ((i === n - 1 ? total - base * (n - 1) : base) / 100).toFixed(2), method: 'cash' as const })) }); };
+  const openSplit = (o: Rec, n = 2) => { const total = Number(o.data.total); const base = Math.floor(total / n); setSplit({ o, parts: Array.from({ length: n }, (_, i) => ({ amount: fromMinor(i === n - 1 ? total - base * (n - 1) : base, currency), method: 'cash' as const })) }); };
   async function paySplit() {
     if (!split) return; setMsg(null);
     try { for (const p of split.parts) await api('/tenant/p/orderPayment', { method: 'POST', body: { orderId: split.o.id, amount: toMinor(p.amount, currency), method: p.method } }); setMsg({ ok: true, text: `${split.o.code} — ${t('تم تسجيل الدفعات', 'payments recorded')}` }); if (placed?.id === split.o.id) setPlaced(null); setSplit(null); unpaid.reload(); }

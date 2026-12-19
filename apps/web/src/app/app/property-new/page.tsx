@@ -1,4 +1,5 @@
 'use client';
+import { amountStep, parseAmount } from '@codela/shared';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api, uploadFile } from '@/lib/api';
@@ -34,7 +35,7 @@ export default function PropertyNew() {
   async function save() {
     setBusy(true); clear();
     const num = (v: string) => (v === '' ? undefined : Number(v));
-    const body: Record<string, unknown> = { purpose: f.purpose, typeId: f.typeId, locationId: f.locationId, price: Math.round(Number(f.price) * 100), featured: f.featured, status: f.publish ? 'available' : 'inactive',
+    const body: Record<string, unknown> = { purpose: f.purpose, typeId: f.typeId, locationId: f.locationId, price: parseAmount(f.price, app.currency), featured: f.featured, status: f.publish ? 'available' : 'inactive',
       ...(f.title.trim() ? { title: f.title.trim() } : {}), ...(f.address.trim() ? { address: f.address.trim() } : {}), ...(f.lat ? { lat: f.lat, lng: f.lng } : {}), ...(num(f.area) !== undefined ? { area: num(f.area) } : {}), ...(num(f.bedrooms) !== undefined ? { bedrooms: num(f.bedrooms) } : {}),
       ...(num(f.bathrooms) !== undefined ? { bathrooms: num(f.bathrooms) } : {}), ...(num(f.floor) !== undefined ? { floor: num(f.floor) } : {}), ...(f.finishing ? { finishing: f.finishing } : {}), ...(f.amenities.length ? { amenities: f.amenities.map((item) => ({ item })) } : {}),
       ...(f.images.length ? { images: f.images.map((url) => ({ url })) } : {}), ...(f.videoUrl.trim() ? { videoUrl: f.videoUrl.trim() } : {}), ...(f.description.trim() ? { description: f.description.trim() } : {}), ...(f.brokerId ? { brokerId: f.brokerId } : {}), ...(f.projectId ? { projectId: f.projectId } : {}) };
@@ -52,7 +53,7 @@ export default function PropertyNew() {
       {step === 1 && <section className="card stack">
         <div className="row" role="group" aria-label={t('الغرض', 'Purpose')}>{['sale', 'rent'].map((p) => <button key={p} className={`btn${f.purpose === p ? ' primary' : ''}`} aria-pressed={f.purpose === p} onClick={() => set('purpose', p)}>{lbl('purpose', p)}</button>)}</div>
         <div className="grid g2">{sel(t('نوع العقار', 'Property type'), f.typeId, (x) => set('typeId', x), types.data.map((x) => ({ v: x.id, l: x.data.name })), t('اختر…', 'Select…'))}
-          <label className="stack small">{f.purpose === 'rent' ? t('الإيجار الشهري', 'Monthly rent') : t('السعر', 'Price')}<input type="number" min={0} step="0.01" value={f.price} onChange={(e) => set('price', e.target.value)} /></label>
+          <label className="stack small">{f.purpose === 'rent' ? t('الإيجار الشهري', 'Monthly rent') : t('السعر', 'Price')}<input type="number" min={0} step={amountStep(app.currency)} value={f.price} onChange={(e) => set('price', e.target.value)} /></label>
           <div style={{ gridColumn: '1 / -1' }}><LocationCascade locs={locs.data} value={f.locationId} onChange={(x) => set('locationId', x)} locale={app.locale} govField={app.entity('location')?.fields.governorate} required /></div>
           <label className="stack small">{t('الشارع / العنوان التفصيلي', 'Street / detailed address')}<input value={f.address} onChange={(e) => set('address', e.target.value)} /></label></div>
         <div className="stack small"><span>{t('حدّد الموقع على الخريطة (اختياري)', 'Pick the location on the map (optional)')}</span><MapPickerField lat={f.lat} lng={f.lng} onPick={(la, ln) => setF((s) => ({ ...s, lat: la.toFixed(6), lng: ln.toFixed(6) }))} />
@@ -72,7 +73,7 @@ export default function PropertyNew() {
         {nav()}</section>}
       {step === 4 && <section className="card stack">
         <label className="stack small">{t('عنوان الإعلان', 'Advert title')}<input value={f.title} placeholder={autoTitle} onChange={(e) => set('title', e.target.value)} /><span className="muted">{t('لو تركته فارغًا يُكتب تلقائيًا: النوع + المساحة + المنطقة.', 'If left empty it is built automatically: type + area + place.')}</span></label>
-        <dl className="stack small" style={{ margin: 0 }}>{([[t('الغرض', 'Purpose'), lbl('purpose', f.purpose)], [t('النوع', 'Type'), typeName], [t('المنطقة', 'Area'), locName], [t('السعر', 'Price'), app.money(Math.round(Number(f.price) * 100))], [t('المساحة', 'Area (m²)'), f.area || '—'], [t('الصور', 'Photos'), String(f.images.length)]] as [string, string | undefined][]).map(([k, v]) => <div key={k} className="row between"><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></div>)}</dl>
+        <dl className="stack small" style={{ margin: 0 }}>{([[t('الغرض', 'Purpose'), lbl('purpose', f.purpose)], [t('النوع', 'Type'), typeName], [t('المنطقة', 'Area'), locName], [t('السعر', 'Price'), app.money(parseAmount(f.price, app.currency))], [t('المساحة', 'Area (m²)'), f.area || '—'], [t('الصور', 'Photos'), String(f.images.length)]] as [string, string | undefined][]).map(([k, v]) => <div key={k} className="row between"><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></div>)}</dl>
         <label className="row"><input type="checkbox" checked={f.featured} onChange={(e) => set('featured', e.target.checked)} />{t('عقار مميّز (يظهر في المقدمة)', 'Featured (shown first)')}</label>
         <label className="row"><input type="checkbox" checked={f.publish} onChange={(e) => set('publish', e.target.checked)} />{t('نشر الآن على الموقع', 'Publish on the website now')}</label>
         <details><summary>{t('إضافي: الوصف والوسيط والمشروع', 'More: description, broker, project')}</summary><div className="stack" style={{ marginTop: 8 }}>

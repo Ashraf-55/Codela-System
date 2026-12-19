@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 const reduced = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -32,7 +33,7 @@ export function CountUp({ value, locale }: { value: number; locale: 'ar' | 'en' 
     const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; io.disconnect(); setN(0); const t0 = performance.now(); const tick = (t: number) => { const k = Math.min(1, (t - t0) / 900); setN(Math.round(value * (1 - Math.pow(1 - k, 3)))); if (k < 1) raf = requestAnimationFrame(tick); }; raf = requestAnimationFrame(tick); });
     io.observe(el); return () => { io.disconnect(); cancelAnimationFrame(raf); };
   }, [value]);
-  return <span ref={ref}>{n.toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-US')}</span>;
+  return <span ref={ref}>{n.toLocaleString(intlTag(locale))}</span>;
 }
 
 export function Reveal({ children, delay = 0, className = '' }: { children: ReactNode; delay?: number; className?: string }) {

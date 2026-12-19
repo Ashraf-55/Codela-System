@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared';
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
@@ -120,7 +121,7 @@ function ForecastCard({ f, error, ar }: { f: Forecast | null; error: ApiError | 
   const t = (a: string, e: string) => (ar ? a : e); const [hover, setHover] = useState<number | null>(null);
   const bars = useMemo(() => (f ? [...f.history.slice(-14).map((h) => ({ date: h.date, v: h.count, lo: h.count, hi: h.count, future: false })), ...f.days.map((d) => ({ date: d.date, v: d.expected, lo: d.low, hi: d.high, future: true }))] : []), [f]);
   if (error) return <div className="alert error" role="alert">{error.message}</div>; if (!f) return null;
-  const max = Math.max(1, ...bars.map((b) => b.hi)); const W = 100 / bars.length; const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(ar ? 'ar-EG' : 'en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
+  const max = Math.max(1, ...bars.map((b) => b.hi)); const W = 100 / bars.length; const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(intlTag(ar ? 'ar' : 'en', 'date'), { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
   const H = 160;
   return (
     <section className="card stack" style={{ gap: 10 }} data-testid="or-forecast" aria-label={t('توقع الطلب', 'Demand forecast')}>

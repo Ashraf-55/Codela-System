@@ -1,7 +1,7 @@
-import { applyBasisPoints } from '@codela/shared';
+import { applyBasisPoints, fromMinor } from '@codela/shared';
 import { users } from '@codela/db';
 import { eq } from 'drizzle-orm';
-import { tenantArabic, type EntityDef, type HookCtx, type RecordRow } from '../framework';
+import { tenantArabic, tenantCurrency, type EntityDef, type HookCtx, type RecordRow } from '../framework';
 import { teamNotice } from './fleet-incidents';
 
 /*
@@ -15,7 +15,6 @@ import { teamNotice } from './fleet-incidents';
 
 const due = (inv: RecordRow) => Number(inv.data.total) - Number(inv.data.paidAmount ?? 0);
 const OPEN_INV = ['issued', 'partially_paid'];
-const money = (n: number) => (n / 100).toFixed(2);
 const userName = (ctx: HookCtx) => (ctx.userId ? ctx.db.select({ n: users.name }).from(users).where(eq(users.id, ctx.userId)).get()?.n : undefined) ?? '';
 
 export function invoiceTotals(ctx: HookCtx, data: Record<string, unknown>) {
@@ -67,7 +66,7 @@ export const cashHandover: EntityDef = { key: 'cashHandover', module: 'collectio
     const d = record.data; const at = ctx.now.toISOString();
     for (const r of ctx.find('cashCollection', { driverId: d.driverId, status: 'collected' })) ctx.patch(r.id, { status: 'settled', settledAt: at, handoverId: record.id });
     if (!Number(d.difference)) return;
-    const ar = tenantArabic(ctx); const who = String(ctx.get(String(d.driverId))?.data.name ?? '');
+    const ar = tenantArabic(ctx); const cur = tenantCurrency(ctx); const money = (n: number) => fromMinor(Math.round(n), cur); const who = String(ctx.get(String(d.driverId))?.data.name ?? '');
     const text = ar ? `فرق في عهدة ${who} (${record.code}): المتوقع ${money(Number(d.expectedAmount))} والمستلم ${money(Number(d.countedAmount))}` : `Cash difference for ${who} (${record.code}): expected ${money(Number(d.expectedAmount))}, received ${money(Number(d.countedAmount))}`;
     const inc = ctx.createFull('incident', { type: 'cod_mismatch', description: text, amount: Math.abs(Number(d.difference)) });
     ctx.patch(inc.id, { source: 'auto', driverId: d.driverId }); ctx.patch(record.id, { incidentId: inc.id });

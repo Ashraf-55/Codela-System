@@ -5,7 +5,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { auditLogs, domains, tenantSites, tenants, type Db } from '@codela/db';
 import { PRODUCT_THEMES, isIconKey, type ProductSlug } from '@codela/design';
-import { DEFAULT_HOURS, SITE_VISUALS, TEMPLATE_LIBRARY, defaultSections, type SiteLocale } from '@codela/shared';
+import { asLocale, DEFAULT_HOURS, defaultSections, SITE_VISUALS, type SiteLocale, TEMPLATE_LIBRARY } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
 import { getEntitlements } from './entitlements';
 import { requirePermission } from './auth';
@@ -89,7 +89,7 @@ export function siteRouters(db: Db, o: { rootDomain: string; resolveTxt: Resolve
     const t = db.select().from(tenants).where(eq(tenants.id, tenantId)).get()!;
     const th = PRODUCT_THEMES[t.productSlug as ProductSlug];
     // a new website starts with real "who we are / what we do / our services" text for the product (in the business language), not empty boxes
-    const loc = (t.locale === 'en' ? 'en' : 'ar') as SiteLocale;
+    const loc = (asLocale(t.locale)) as SiteLocale;
     return { brand: { name: t.name, primaryColor: th?.primary ?? '#1d4ed8', secondaryColor: th?.accent ?? '#c2410c', description: '', socials: {}, tagline: SITE_VISUALS[t.productSlug]?.tagline[loc] ?? '' },
       sections: defaultSections(t.productSlug, loc, t.name), seo: {}, hours: DEFAULT_HOURS, theme: {}, designVersion: 2 };
   };

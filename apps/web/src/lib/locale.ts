@@ -1,3 +1,4 @@
+import { asLocale } from '@codela/shared';
 import { cookies } from 'next/headers';
 import type { Locale } from './i18n';
-export const getLocale = async (): Promise<Locale> => ((await cookies()).get('locale')?.value === 'en' ? 'en' : 'ar');
+export const getLocale = async (): Promise<Locale> => asLocale((await cookies()).get('locale')?.value);

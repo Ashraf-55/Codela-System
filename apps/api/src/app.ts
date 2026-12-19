@@ -6,7 +6,7 @@ import rateLimit from 'express-rate-limit';
 import { and, desc, eq, sql, inArray } from 'drizzle-orm';
 import { ZodError } from 'zod';
 import { addOns, addonEvents, auditLogs, leads, memberships, notifications, plans, products, rolePermissions, roles, scoped, sessions, subscriptionEvents as subscriptionEventsTable, subscriptions, tenantAddOns, tenants, users, type Db } from '@codela/db';
-import { SYSTEM_ROLES, applyEvent, startTrial } from '@codela/shared';
+import { applyEvent, startTrial, SUPPORTED_CURRENCIES, SUPPORTED_LOCALES, SYSTEM_ROLES } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
 import { translateMessage } from './messages-ar';
 import { dbHealth } from './perf';
@@ -228,7 +228,6 @@ export function createApp(opts: AppOptions) {
   });
   authed.use('/tenant/customers', cust);
 
-  const CURRENCIES = ['EGP', 'SAR', 'AED', 'KWD', 'QAR', 'BHD', 'OMR', 'USD', 'EUR'];
   const zones = new Set(Intl.supportedValuesOf('timeZone'));
   authed.get('/tenant/settings', requirePermission('tenant.settings'), (req, res) => {
     const t = db.select().from(tenants).where(eq(tenants.id, req.auth!.tenantId)).get()!;
@@ -239,7 +238,7 @@ export function createApp(opts: AppOptions) {
   });
   authed.patch('/tenant/settings', requirePermission('tenant.settings'), (req, res, next) => {
     try {
-      const b = z.object({ name: z.string().trim().min(2).max(120), currency: z.enum(CURRENCIES as [string, ...string[]]), locale: z.enum(['ar', 'en']), taxBp: z.number().int().min(0).max(10000),
+      const b = z.object({ name: z.string().trim().min(2).max(120), currency: z.enum(SUPPORTED_CURRENCIES), locale: z.enum(SUPPORTED_LOCALES), taxBp: z.number().int().min(0).max(10000),
         timezone: z.string().refine((z_) => zones.has(z_), 'unknown time zone'),
         notifyPrefs: z.object({ email: z.boolean(), sms: z.boolean(), whatsapp: z.boolean(), reminders: z.boolean(), orders: z.boolean() }).partial().strict(),
         productSettings: z.record(z.string(), z.number().int()),

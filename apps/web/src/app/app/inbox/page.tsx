@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared';
 import Link from 'next/link';
 import { useState } from 'react';
 import { api } from '@/lib/api';
@@ -31,7 +32,7 @@ export default function InboxPage() {
       <MsgBox msg={msg} />
       {!list.data.data.length ? <div className="card"><p className="muted">{scope === 'open' ? t('لا توجد طلبات جديدة. 🎉', 'No new requests. 🎉') : t('لا توجد طلبات منتهية.', 'Nothing handled yet.')}</p></div> : list.data.data.map((i) => (
         <article key={`${i.kind}${i.id}`} className="card stack">
-          <div className="row between"><div className="row"><span className={`badge ${i.kind === 'booking' ? 'info' : ''}`}>{i.kind === 'booking' ? t('طلب حجز', 'Booking request') : t('استفسار', 'Question')}</span><b>{i.name}</b><span className="mono small">{i.phone}</span></div><span className="small muted">{new Date(i.createdAt).toLocaleString(app.locale === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
+          <div className="row between"><div className="row"><span className={`badge ${i.kind === 'booking' ? 'info' : ''}`}>{i.kind === 'booking' ? t('طلب حجز', 'Booking request') : t('استفسار', 'Question')}</span><b>{i.name}</b><span className="mono small">{i.phone}</span></div><span className="small muted">{new Date(i.createdAt).toLocaleString(intlTag(app.locale, 'date'), { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
           {i.message && <p style={{ margin: 0 }}>{i.message}</p>}
           {i.kind === 'booking' && <p className="small muted" style={{ margin: 0 }}>{[i.doctorName, i.serviceName, i.preferredDate && `${i.preferredDate} ${i.preferredTime ?? ''}`].filter(Boolean).join(' · ')}</p>}
           {scope === 'done' && <span className="badge">{ev(i.kind === 'booking' ? 'appointmentRequest' : 'inquiry', 'status', i.status)}</span>}

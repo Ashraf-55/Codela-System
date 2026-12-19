@@ -1,4 +1,5 @@
 'use client';
+import { localeDir } from '@codela/shared';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { t as translate, type Locale } from '@/lib/i18n';
 
@@ -8,7 +9,7 @@ export const useI18n = () => useContext(Ctx);
 export function Providers({ locale: initial, children }: { locale: Locale; children: ReactNode }) {
   const [locale, set] = useState<Locale>(initial);
   useEffect(() => { try { const th = localStorage.getItem('theme'); if (th) document.documentElement.dataset.theme = th; } catch { /* storage unavailable */ } }, []);
-  const setLocale = (l: Locale) => { document.cookie = `locale=${l}; path=/; max-age=31536000; samesite=lax`; set(l); document.documentElement.lang = l; document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr'; };
+  const setLocale = (l: Locale) => { document.cookie = `locale=${l}; path=/; max-age=31536000; samesite=lax`; set(l); document.documentElement.lang = l; document.documentElement.dir = localeDir(l); };
   return <Ctx.Provider value={{ locale, t: (k) => translate(k, locale), setLocale }}>{children}</Ctx.Provider>;
 }
 

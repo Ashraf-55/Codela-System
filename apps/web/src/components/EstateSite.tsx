@@ -1,4 +1,5 @@
 'use client';
+import { parseAmount } from '@codela/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
@@ -31,11 +32,11 @@ export function EstateSite({ locations, types, projects, brokers, locale, curren
     try {
       const qs = new URLSearchParams({ page: String(p), pageSize: '12' });
       if (purpose) qs.set('purpose', purpose); if (typeId) qs.set('typeId', typeId); if (locationId) qs.set('locationId', locationId); if (projectId) qs.set('projectId', projectId); if (q.trim()) qs.set('q', q.trim());
-      if (Number(pFrom) > 0) qs.set('price_from', String(Math.round(Number(pFrom) * 100))); if (Number(pTo) > 0) qs.set('price_to', String(Math.round(Number(pTo) * 100))); if (Number(aFrom) > 0) qs.set('area_from', String(Math.round(Number(aFrom)))); if (beds) qs.set('bedrooms_from', beds);
+      if (Number(pFrom) > 0) qs.set('price_from', String(parseAmount(pFrom, currency))); if (Number(pTo) > 0) qs.set('price_to', String(parseAmount(pTo, currency))); if (Number(aFrom) > 0) qs.set('area_from', String(Math.round(Number(aFrom)))); if (beds) qs.set('bedrooms_from', beds);
       if (sort) { const [f, d] = sort.split(':'); qs.set('sort', f); qs.set('dir', d); }
       const r = await api<Prop[]>(`/public/catalog/property?${qs}`, { site }); setRows((x) => (replace ? r.data : [...x, ...r.data])); setTotal(r.meta?.total ?? r.data.length); setPage(p);
     } finally { setLoading(false); }
-  }, [purpose, typeId, locationId, projectId, q, pFrom, pTo, aFrom, beds, sort, site]);
+  }, [purpose, typeId, locationId, projectId, q, pFrom, pTo, aFrom, beds, sort, site, currency]);
   // the first page (no filters) already came from the server with the page (H-4 stage 2): it is not requested again; any filter change loads as before
   const fromServer = useRef(!!initial);
   useEffect(() => { if (fromServer.current) { fromServer.current = false; return; } const id = setTimeout(() => void load(1, true), 300); return () => clearTimeout(id); }, [load]);
@@ -44,13 +45,13 @@ export function EstateSite({ locations, types, projects, brokers, locale, curren
     if (view !== 'map') return; let dead = false;
     const id = setTimeout(async () => {
       const qs = new URLSearchParams({ pageSize: '50' }); if (purpose) qs.set('purpose', purpose); if (typeId) qs.set('typeId', typeId); if (locationId) qs.set('locationId', locationId); if (projectId) qs.set('projectId', projectId); if (q.trim()) qs.set('q', q.trim());
-      if (Number(pFrom) > 0) qs.set('price_from', String(Math.round(Number(pFrom) * 100))); if (Number(pTo) > 0) qs.set('price_to', String(Math.round(Number(pTo) * 100))); if (Number(aFrom) > 0) qs.set('area_from', String(Number(aFrom))); if (beds) qs.set('bedrooms_from', beds);
+      if (Number(pFrom) > 0) qs.set('price_from', String(parseAmount(pFrom, currency))); if (Number(pTo) > 0) qs.set('price_to', String(parseAmount(pTo, currency))); if (Number(aFrom) > 0) qs.set('area_from', String(Number(aFrom))); if (beds) qs.set('bedrooms_from', beds);
       const out: Prop[] = []; let total = 0;
       try { for (let p = 1; p <= 4; p++) { const r = await api<Prop[]>(`/public/catalog/property?${qs}&page=${p}`, { site }); out.push(...r.data); total = r.meta?.total ?? out.length; if (out.length >= total || !r.data.length) break; } } catch { /* the list below still works */ }
       if (!dead) { setMapRows(out); setMapTotal(total); }
     }, 300);
     return () => { dead = true; clearTimeout(id); };
-  }, [view, purpose, typeId, locationId, projectId, q, pFrom, pTo, aFrom, beds, site]);
+  }, [view, purpose, typeId, locationId, projectId, q, pFrom, pTo, aFrom, beds, site, currency]);
   useEffect(() => { if (!unitsOf) { setUnits([]); return; } api<Unit[]>(`/public/catalog/property?projectId=${unitsOf}&pageSize=50&sort=unitNumber&dir=asc`, { site }).then((r) => setUnits(r.data)).catch(() => setUnits([])); }, [unitsOf, site]);
 
   const feats = (s?: string) => (s ?? '').split(/[\n,،]+/).map((x) => x.trim()).filter(Boolean).slice(0, 30);

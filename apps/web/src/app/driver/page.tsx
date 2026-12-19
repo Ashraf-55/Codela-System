@@ -1,4 +1,5 @@
 'use client';
+import { amountStep, fromMinor, localeDir, parseAmount } from '@codela/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ApiError, api, toApiError } from '@/lib/api';
@@ -57,7 +58,7 @@ export default function DriverPortal() {
   }
   async function report(e: React.FormEvent<HTMLFormElement>, s: Ship) {
     e.preventDefault(); const f = new FormData(e.currentTarget); const amount = String(f.get('amount') ?? '').trim(); setBusy(s.id); setMsg(null);
-    try { const r = await api<{ code: string }>(`/tenant/driver/shipments/${s.id}/incident`, { method: 'POST', body: { type: f.get('type'), note: String(f.get('note') ?? '').trim(), ...(amount ? { amount: Math.round(Number(amount) * 100) } : {}) } });
+    try { const r = await api<{ code: string }>(`/tenant/driver/shipments/${s.id}/incident`, { method: 'POST', body: { type: f.get('type'), note: String(f.get('note') ?? '').trim(), ...(amount ? { amount: parseAmount(amount, cur) } : {}) } });
       setMsg({ ok: true, text: t(`وصل البلاغ (${r.data.code}) — المشرف هيتابع`, `Report received (${r.data.code}) — your supervisor will follow up`) }); setPanel(null); }
     catch (x) { setMsg({ ok: false, text: (x as ApiError).message }); } finally { setBusy(''); }
   }
@@ -68,14 +69,14 @@ export default function DriverPortal() {
         const up = await fetch(`/api/v1/tenant/driver/shipments/${s.id}/proof`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream', 'x-csrf-token': document.cookie.split('; ').find((c) => c.startsWith('csrf='))?.split('=')[1] ?? '' }, body: photo, credentials: 'same-origin' });
         if (!up.ok) { const j = await up.json().catch(() => ({})); throw toApiError(up.status, j, up.statusText); }
       }
-      await step(s, 'delivered', { recipientName: String(f.get('recipient') ?? '').trim(), note: String(f.get('note') ?? '').trim() || undefined, collected: Math.round(Number(f.get('collected') ?? 0) * 100) });
+      await step(s, 'delivered', { recipientName: String(f.get('recipient') ?? '').trim(), note: String(f.get('note') ?? '').trim() || undefined, collected: parseAmount(String(f.get('collected') ?? 0), cur) });
     } catch (x) { setMsg({ ok: false, text: (x as ApiError).message }); setBusy(''); }
   }
   async function logout() { await api('/auth/logout', { method: 'POST' }).catch(() => {}); router.replace('/login'); }
   if (!ready) return <main style={{ padding: 24 }}><p className="muted">…</p></main>;
 
   return (
-    <main dir={locale === 'ar' ? 'rtl' : 'ltr'} style={{ maxWidth: 560, margin: '0 auto', padding: 12 }} className="stack">
+    <main dir={localeDir(locale)} style={{ maxWidth: 560, margin: '0 auto', padding: 12 }} className="stack">
       <div className="row between"><h1 style={{ fontSize: '1.3rem' }}>{t('شحناتي', 'My deliveries')}{me ? ` — ${me.name}` : ''}</h1><button className="btn sm" onClick={logout}>{t('خروج', 'Log out')}</button></div>
       {me && <div className="grid g3"><div className="card"><span className="muted small">{t('نشطة', 'Active')}</span><br /><b>{me.active}</b></div><div className="card"><span className="muted small">{t('تم تسليمها', 'Delivered')}</span><br /><b>{me.delivered}</b></div><div className="card"><span className="muted small">{t('نقدية محصّلة', 'Cash collected')}</span><br /><b className="mono">{money(me.cashPending)}</b></div></div>}
       <div className="row" role="tablist"><button role="tab" aria-selected={tab === 'active'} className={`btn${tab === 'active' ? ' primary' : ''}`} onClick={() => setTab('active')}>{t('النشطة', 'Active')}</button><button role="tab" aria-selected={tab === 'history'} className={`btn${tab === 'history' ? ' primary' : ''}`} onClick={() => setTab('history')}>{t('السجل', 'History')}</button></div>
@@ -105,13 +106,13 @@ export default function DriverPortal() {
               <label className="field">{t('المشكلة', 'Problem')}<select name="type" defaultValue="damaged">
                 <option value="damaged">{t('الشحنة اتلفت', 'Damaged')}</option><option value="lost">{t('الشحنة ضاعت', 'Lost')}</option><option value="cod_mismatch">{t('العميل دفع مبلغ مختلف', 'Customer paid a different amount')}</option><option value="complaint">{t('شكوى من العميل', 'Customer complaint')}</option><option value="other">{t('حاجة تانية', 'Something else')}</option></select></label>
               <label className="field">{t('اكتب اللي حصل', 'What happened')} *<input name="note" required minLength={3} maxLength={500} /></label>
-              <label className="field">{t('المبلغ (لو فيه فرق فلوس)', 'Amount (for a cash difference)')}<input name="amount" type="number" min={0} step="0.01" className="ltr" /></label>
+              <label className="field">{t('المبلغ (لو فيه فرق فلوس)', 'Amount (for a cash difference)')}<input name="amount" type="number" min={0} step={amountStep(cur)} className="ltr" /></label>
               <div className="row"><button className="btn primary" disabled={busy === s.id}>{t('إرسال البلاغ', 'Send report')}</button><button type="button" className="btn" onClick={() => setPanel(null)}>{t('إلغاء', 'Cancel')}</button></div>
             </form>)}
           {panel?.id === s.id && panel.kind === 'deliver' && (
             <form className="stack" onSubmit={(e) => deliver(e, s)}>
               <label className="field">{t('اسم المستلم', 'Received by')} *<input name="recipient" required minLength={2} defaultValue={s.recipientName} /></label>
-              <label className="field">{t('المبلغ المحصّل', 'Cash collected')}<input name="collected" type="number" min={0} step="0.01" className="ltr" defaultValue={(s.codAmount / 100).toFixed(2)} /></label>
+              <label className="field">{t('المبلغ المحصّل', 'Cash collected')}<input name="collected" type="number" min={0} step={amountStep(cur)} className="ltr" defaultValue={fromMinor(Number(s.codAmount ?? 0), cur)} /></label>
               <label className="field">{t('صورة إثبات التسليم', 'Proof photo')}<input name="photo" type="file" accept="image/png,image/jpeg,image/webp" capture="environment" /></label>
               <label className="field">{t('ملاحظة', 'Note')}<input name="note" maxLength={500} /></label>
               <div className="row"><button className="btn primary" disabled={busy === s.id}>{busy === s.id ? '…' : t('تأكيد التسليم', 'Confirm delivery')}</button><button type="button" className="btn" onClick={() => setPanel(null)}>{t('إلغاء', 'Cancel')}</button></div>

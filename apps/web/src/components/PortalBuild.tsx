@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared';
 import { enumLabel, fmtMoney, type Locale } from '@/lib/i18n';
 
 type Row = Record<string, any>;
@@ -7,7 +8,7 @@ const safeImg = (u?: string) => (u && (/^https:\/\//.test(u) || /^\/api\/v1\/pub
 /** Build client portal (plan 14.2): each project's progress, its submitted progress claims, and the site photos the company shared. Invoices and payments are in the payments card below. */
 export function PortalBuild({ items, locale, currency }: { items: Record<string, Row[]>; locale: Locale; currency: string }) {
   const t = (ar: string, en: string) => (locale === 'ar' ? ar : en); const money = (n: unknown) => fmtMoney(Number(n ?? 0), currency, locale);
-  const date = (d?: string) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'medium' }) : '—');
+  const date = (d?: string) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(intlTag(locale, 'date'), { dateStyle: 'medium' }) : '—');
   const projects = items.project ?? [], claims = items.progressClaim ?? [], reports = items.siteReport ?? [];
   const nameOf = (id: string) => projects.find((p) => p.id === id)?.name ?? '';
   if (!projects.length) return <section className="card stack"><h3>{t('مشروعاتي', 'My projects')}</h3><p className="muted">{t('لا توجد مشروعات مرتبطة بحسابك بعد.', 'No projects are linked to your account yet.')}</p></section>;
