@@ -3,6 +3,8 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import * as schema from './schema';
 import { backupBeforeMigrate, migrationStatus, MigrationsPendingError, MIGRATIONS_FOLDER } from './migration-backup';
+import { DIALECT } from './query';
+import { createPgDbSync } from './client.pg';
 
 export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
 
@@ -14,6 +16,7 @@ export interface CreateDbOptions { /** where the pre-migration copy goes (defaul
 /** Open a SQLite database (WAL, FK on, busy timeout) and apply migrations. A database that gets a NEW migration is copied first (plan M-3);
  *  if that copy fails this throws PreMigrationBackupError and no migration is applied. */
 export function createDb(file: string, opts: CreateDbOptions = {}): Db {
+  if (DIALECT === 'pg') return createPgDbSync(process.env.DATABASE_URL!); // PostgreSQL: DATABASE_URL (tests: a fresh database per call)
   const sqlite = new Database(file);
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma('busy_timeout = 5000');

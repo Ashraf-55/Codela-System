@@ -1,6 +1,6 @@
 import { TtlCache, tenantVersion } from './cache';
 import { and, count, eq, inArray, like, sql, asc } from 'drizzle-orm';
-import { searchIndex, type Db, getOne } from '@codela/db';
+import { searchIndex, type Db, getOne, nowIso } from '@codela/db';
 import { hasPermission } from '@codela/shared';
 
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩', PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
@@ -21,7 +21,7 @@ export async function indexEntity(db: Db, tenantId: string, e: IndexEntry) {
   await db.insert(searchIndex).values({ tenantId, entityType: e.entityType, entityId: e.entityId, title: e.title,
     subtitle: e.subtitle ?? null, keywords, permissionKey: e.permissionKey })
     .onConflictDoUpdate({ target: [searchIndex.tenantId, searchIndex.entityType, searchIndex.entityId],
-      set: { title: e.title, subtitle: e.subtitle ?? null, keywords, permissionKey: e.permissionKey, updatedAt: sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))` } });
+      set: { title: e.title, subtitle: e.subtitle ?? null, keywords, permissionKey: e.permissionKey, updatedAt: nowIso() } });
 }
 export async function removeFromIndex(db: Db, tenantId: string, entityType: string, entityId: string) {
   await db.delete(searchIndex).where(and(eq(searchIndex.tenantId, tenantId), eq(searchIndex.entityType, entityType), eq(searchIndex.entityId, entityId)));

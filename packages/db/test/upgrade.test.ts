@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DIALECT } from '../src/query'; // SQLite-specific (PostgreSQL: query.pg.test.ts / migrations-pg)
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import { counts, openSnapshot, snapshotFiles } from './snapshot-helpers';
       every later migration applies, no table loses rows, integrity_check is ok and foreign_key_check is empty.
    2. A database that gets a new migration is copied first; when that copy cannot be made nothing is applied.
    3. A NEW migration (after the baseline below) may not DROP, DELETE or UPDATE without WHERE unless it carries an approval comment. */
-describe('upgrade from older schema versions (M-3)', () => {
+describe.skipIf(DIALECT === 'pg')('upgrade from older schema versions (M-3)', () => {
   it('there is at least one snapshot older than the newest migration', () => {
     expect(snapshotFiles().length).toBeGreaterThanOrEqual(2);
     const oldest = openSnapshot(snapshotFiles()[0]); const d = new Database(oldest, { readonly: true });
@@ -39,7 +40,7 @@ describe('upgrade from older schema versions (M-3)', () => {
   }
 });
 
-describe('pre-migration backup (M-3)', () => {
+describe.skipIf(DIALECT === 'pg')('pre-migration backup (M-3)', () => {
   it('a new database and an up-to-date one are not copied', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'codela-pm-')); const file = path.join(dir, 'new.db'); const backups = path.join(dir, 'b');
     createDb(file, { backupDir: backups }).$client.close(); createDb(file, { backupDir: backups }).$client.close();
@@ -83,7 +84,7 @@ function riskyStatements(sqlText: string): string[] {
   return out;
 }
 
-describe('dangerous SQL in new migrations (M-3)', () => {
+describe.skipIf(DIALECT === 'pg')('dangerous SQL in new migrations (M-3)', () => {
   it('the check catches what it must and lets safe SQL through', () => {
     expect(riskyStatements('DROP TABLE `x`;')).toHaveLength(1);
     expect(riskyStatements('ALTER TABLE `x` DROP COLUMN `y`;')).toHaveLength(1);

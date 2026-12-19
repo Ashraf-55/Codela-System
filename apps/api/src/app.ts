@@ -7,11 +7,11 @@ import rateLimit from 'express-rate-limit';
 import { limiterStore, rateLimitStoreKind, type RateLimitStoreKind } from './rate-limit-store';
 import { and, desc, eq, sql, inArray } from 'drizzle-orm';
 import { ZodError } from 'zod';
-import { addOns, addonEvents, auditLogs, leads, memberships, notifications, plans, products, rolePermissions, roles, scoped, sessions, subscriptionEvents as subscriptionEventsTable, subscriptions, tenantAddOns, tenants, users, type Db, runQuery, rawGet, withTransaction, getOne } from '@codela/db';
+import { isPg, addOns, addonEvents, auditLogs, leads, memberships, notifications, plans, products, rolePermissions, roles, scoped, sessions, subscriptionEvents as subscriptionEventsTable, subscriptions, tenantAddOns, tenants, users, type Db, runQuery, rawGet, withTransaction, getOne } from '@codela/db';
 import { applyEvent, startTrial, SUPPORTED_CURRENCIES, SUPPORTED_LOCALES, SYSTEM_ROLES } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
 import { translateMessage } from './messages-ar';
-import { dbHealth } from './perf';
+import { dbHealth, dbHealthPg } from './perf';
 import { CSRF_COOKIE, DEFAULT_IDLE_MINUTES, SESSION_COOKIE, authenticate, requirePermission } from './auth';
 import { csrfFor, hashPassword, newToken, sha256 } from './security';
 import * as S from './schemas';
@@ -121,7 +121,7 @@ export function createApp(opts: AppOptions) {
 
   const api = express.Router();
   api.get('/health', (_req, res) => res.json({ data: { status: 'ok' } }));
-  api.get('/health/db', (_req, res, next) => { try { res.json({ data: dbHealth(db) }); } catch (e) { next(e); } });
+  api.get('/health/db', async (_req, res, next) => { try { res.json({ data: isPg(db) ? await dbHealthPg(db) : dbHealth(db) }); } catch (e) { next(e); } });
   // Readiness: proves the database answers (use for load-balancer / uptime checks); /health only proves the process is up.
   api.get('/ready', async (_req, res) => { try { await rawGet(db, sql`select 1 as ok`); res.json({ data: { status: 'ready' } }); } catch { res.status(503).json({ error: { code: 'NOT_READY', message: 'Database unavailable' } }); } });
 

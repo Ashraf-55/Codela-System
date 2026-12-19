@@ -1,6 +1,8 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from './client';
-import { addOns, plans, products } from './schema';
+import { addOns, plans, products } from './tables';
+import { DIALECT, withTransaction } from './query';
+import { beforeFirstQuery } from './client.pg';
 
 export const PRODUCT_NAMES: Record<string, [string, string]> = {
   medical: ['نظام إدارة العيادات', 'Medical'],
@@ -41,6 +43,7 @@ const ADD_ONS = [
 
 /** Idempotent: inserts missing products/plans/add-ons, never overwrites admin edits. `active: false` = listed in the catalogue but not offered until its feature exists (audit H-1). */
 export function seedPlatform(db: Db): void {
+  if (DIALECT === 'pg') { void beforeFirstQuery(db, () => seedRows(db)); return; } // PostgreSQL: runs before the database's first query
   db.transaction((tx) => {
     for (const [slug, [ar, en]] of Object.entries(PRODUCT_NAMES)) {
       tx.insert(products).values({ slug, nameAr: ar, nameEn: en }).onConflictDoNothing().run();
@@ -52,6 +55,22 @@ export function seedPlatform(db: Db): void {
     for (const a of ADD_ONS) {
       tx.insert(addOns).values({ key: a.key, nameAr: a.nameAr, nameEn: a.nameEn, priceMinor: a.price, billingType: a.type,
         compatibleProducts: (a.compat === '*' ? '*' : [...a.compat]) as string[] | '*', grants: { ...a.grants }, active: !('active' in a && a.active === false) }).onConflictDoNothing().run();
+    }
+  });
+}
+/** The same rows, written with awaited queries (PostgreSQL). */
+async function seedRows(db: Db): Promise<void> {
+  await withTransaction(db, async (tx) => {
+    for (const [slug, [ar, en]] of Object.entries(PRODUCT_NAMES)) {
+      await tx.insert(products).values({ slug, nameAr: ar, nameEn: en }).onConflictDoNothing();
+      for (const [tier, t] of Object.entries(DEFAULT_TIERS)) {
+        await tx.insert(plans).values({ productSlug: slug, tier, nameAr: t.nameAr, nameEn: t.nameEn, priceMonthly: t.monthly,
+          priceAnnual: t.annual, limits: { ...t.limits } }).onConflictDoNothing();
+      }
+    }
+    for (const a of ADD_ONS) {
+      await tx.insert(addOns).values({ key: a.key, nameAr: a.nameAr, nameEn: a.nameEn, priceMinor: a.price, billingType: a.type,
+        compatibleProducts: (a.compat === '*' ? '*' : [...a.compat]) as string[] | '*', grants: { ...a.grants }, active: !('active' in a && a.active === false) }).onConflictDoNothing();
     }
   });
 }

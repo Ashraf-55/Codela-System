@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { DIALECT } from '../src/query'; // SQLite-specific (PostgreSQL: query.pg.test.ts / migrations-pg)
 import { eq } from 'drizzle-orm';
 import { createDb } from '../src/client';
 import { tenants } from '../src/schema';
@@ -10,7 +11,7 @@ const fresh = () => { const db = createDb(':memory:'); return db; };
 const add = (db: ReturnType<typeof createDb>, id: string) => db.insert(tenants).values({ id, slug: id, name: id, productSlug: 'medical' });
 const count = async (db: ReturnType<typeof createDb>) => (await rawGet<{ c: number }>(db, sql`select count(*) as c from tenants`)).c;
 
-describe('async data-layer primitives', () => {
+describe.skipIf(DIALECT === 'pg')('async data-layer primitives', () => {
   it('getOne / runQuery / await give what .get() / .run() / .all() gave', async () => {
     const db = fresh(); await add(db, 'a'); await add(db, 'b');
     expect((await getOne(db.select().from(tenants).where(eq(tenants.id, 'a'))))?.slug).toBe(db.select().from(tenants).where(eq(tenants.id, 'a')).get()?.slug);

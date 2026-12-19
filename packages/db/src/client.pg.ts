@@ -5,6 +5,9 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import * as schema from './schema.pg';
 import type { Db } from './client';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { txScope, PG } from './query';
 
 /*
@@ -24,6 +27,77 @@ export async function createPgDb(url: string, opts: PgDbOptions = {}): Promise<D
   const pool = new pg.Pool({ connectionString: url, max: opts.max ?? Number(process.env.PG_POOL_MAX ?? 10) });
   const base = drizzle(pool, { schema });
   if (opts.migrate !== false) await migrate(base, { migrationsFolder: PG_MIGRATIONS_FOLDER });
+  return route(base, pool);
+}
+
+/*
+ * createDb() on PostgreSQL (DATABASE_URL=postgres://…). It stays synchronous for its callers: the pool waits for the database to be
+ * ready (created, migrated, seeded) before its first query — every query is awaited since stage 2, so callers do not notice.
+ *  - tests (VITEST): every createDb() is a fresh database copied from a migrated template (CREATE DATABASE … TEMPLATE), dropped by the
+ *    global teardown (test/pg-global.ts);
+ *  - the server: the database DATABASE_URL names, migrated.
+ */
+const setupScope = new AsyncLocalStorage<boolean>();
+const READY = Symbol.for('codela.db.pg.ready');
+type Gate = { ready: Promise<void> };
+export function createPgDbSync(url: string): Db {
+  const fresh = !!process.env.VITEST;
+  const name = fresh ? `c20t_${process.pid}_${randomBytes(5).toString('hex')}` : null;
+  const target = name ? withDb(url, name) : url;
+  const pool = new pg.Pool({ connectionString: target, max: Number(process.env.PG_POOL_MAX ?? (fresh ? 3 : 10)), idleTimeoutMillis: fresh ? 500 : 10_000, allowExitOnIdle: true });
+  const base = drizzle(pool, { schema });
+  const gate: Gate = { ready: Promise.resolve() };
+  gate.ready = setupScope.run(true, async () => {
+    if (name) { await copyTemplate(url, name); return; }
+    await migrate(base, { migrationsFolder: PG_MIGRATIONS_FOLDER });
+  });
+  const query = pool.query.bind(pool) as (...a: unknown[]) => unknown; const connect = pool.connect.bind(pool) as (...a: unknown[]) => unknown;
+  (pool as unknown as { query: unknown }).query = (...a: unknown[]) => (setupScope.getStore() ? query(...a) : gate.ready.then(() => query(...a)));
+  (pool as unknown as { connect: unknown }).connect = (...a: unknown[]) => (setupScope.getStore() ? connect(...a) : gate.ready.then(() => connect(...a)));
+  const db = route(base, pool) as Db; (db as unknown as Record<symbol, Gate>)[READY] = gate;
+  gate.ready.catch(() => { /* the first query reports it */ });
+  return db;
+}
+/** Runs setup work (the platform seed) before any other query of this database; the caller need not await it. */
+export function beforeFirstQuery(db: Db, fn: () => Promise<void>): Promise<void> {
+  const gate = (db as unknown as Record<symbol, Gate>)[READY]; if (!gate) return fn();
+  gate.ready = gate.ready.then(() => setupScope.run(true, fn)); gate.ready.catch(() => { /* the first query reports it */ });
+  return gate.ready;
+}
+const withDb = (url: string, name: string) => { const u = new URL(url); u.pathname = `/${name}`; return u.toString(); };
+/** The migrated template for test databases: one per set of migrations, built once (an advisory lock keeps parallel workers in step). */
+export const templateName = () => `c20tpl_${createHash('sha256').update(readFileSync(path.join(PG_MIGRATIONS_FOLDER, 'meta', '_journal.json'))).update(readFileSync(path.join(PG_MIGRATIONS_FOLDER, '0000_baseline.sql'))).digest('hex').slice(0, 12)}`;
+let template: Promise<string> | null = null;
+async function ensureTemplate(url: string): Promise<string> {
+  const tpl = templateName();
+  const admin = new pg.Client({ connectionString: url }); await admin.connect();
+  try {
+    await admin.query('select pg_advisory_lock(424242)');
+    const has = await admin.query('select 1 from pg_database where datname = $1', [tpl]);
+    if (!has.rowCount) { // built under another name and renamed when complete: a run that stops half-way never leaves a broken template
+      const building = `${tpl}_building`;
+      await admin.query(`drop database if exists ${building} with (force)`); await admin.query(`create database ${building}`);
+      const p = new pg.Pool({ connectionString: withDb(url, building), max: 1 });
+      try { await migrate(drizzle(p, { schema }), { migrationsFolder: PG_MIGRATIONS_FOLDER }); } finally { await p.end(); }
+      await admin.query(`alter database ${building} rename to ${tpl}`);
+    }
+  } finally { await admin.query('select pg_advisory_unlock(424242)').catch(() => {}); await admin.end(); }
+  return tpl;
+}
+async function copyTemplate(url: string, name: string) {
+  const tpl = await (template ??= ensureTemplate(url));
+  const admin = new pg.Client({ connectionString: url }); await admin.connect();
+  try {
+    for (let i = 0; ; i++) {
+      try { await admin.query(`create database ${name} template ${tpl}`); return; } catch (e) {
+        if ((e as { code?: string }).code !== '55006' || i > 50) throw e; // the template is being copied by another worker
+        await new Promise((r) => setTimeout(r, 20 + Math.random() * 40));
+      }
+    }
+  } finally { await admin.end(); }
+}
+
+function route(base: ReturnType<typeof drizzle<typeof schema>>, pool: pg.Pool): Db & { $client: pg.Pool } {
   const routed = new Proxy(base, {
     get(target, prop, receiver) {
       if (prop === PG) return true;
@@ -35,4 +109,10 @@ export async function createPgDb(url: string, opts: PgDbOptions = {}): Promise<D
     },
   });
   return routed as unknown as Db & { $client: pg.Pool };
+}
+/** Drops the databases tests made (test/pg-global.ts, at the end of the run). */
+export async function dropTestDatabases(url: string) {
+  const admin = new pg.Client({ connectionString: url }); await admin.connect();
+  try { for (const r of (await admin.query("select datname from pg_database where datname like 'c20t\\_%'")).rows as { datname: string }[]) await admin.query(`drop database if exists ${r.datname} with (force)`); }
+  finally { await admin.end(); }
 }
