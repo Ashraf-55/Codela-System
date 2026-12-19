@@ -80,3 +80,9 @@ export async function assertWithinLimit(db: Db, tenantId: string, key: 'maxEmplo
   if (key === 'maxRecords') recordEstimate.set(tenantId, { n: used + adding, at: now });
 }
 export const tenantProduct = async (db: Db, tenantId: string) => (await getOne(db.select({ p: tenants.productSlug }).from(tenants).where(eq(tenants.id, tenantId))))?.p;
+
+/** Advanced reports (scheduled exports): part of the Professional and Business plans, or the add-on once it is on sale. */
+export const advancedReportsOn = async (db: Db, tenantId: string) => (await getEntitlements(db, tenantId, new Date(), 'none')).limits.advancedReports === true;
+export async function requireAdvancedReports(db: Db, tenantId: string) {
+  if (!(await advancedReportsOn(db, tenantId))) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', 'Scheduled reports are part of Advanced reports, which your plan does not include');
+}

@@ -7,7 +7,7 @@ import type { Cell, Sheet } from '../xlsx';
    column names and list values in the chosen language, money in pounds instead of piasters, and linked records by name instead of by id. */
 
 /** "Name (CODE)" of linked records, fetched in a few bounded queries. */
-async function titles(db: Db, tenantId: string, p: ProductDef, ids: string[]): Promise<Map<string, string>> {
+export async function titles(db: Db, tenantId: string, p: ProductDef, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>(); const uniq = [...new Set(ids.filter(Boolean))];
   for (let i = 0; i < uniq.length; i += 500) for (const r of await db.select().from(records).where(and(eq(records.tenantId, tenantId), inArray(records.id, uniq.slice(i, i + 500))))) {
     const def = p.entities.find((e) => e.key === r.entityType); const tf = def?.titleField;

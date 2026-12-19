@@ -656,4 +656,20 @@ export const customReports = sqliteTable('custom_reports', {
   createdBy: text('created_by'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index('custom_reports_tenant_ix').on(t.tenantId, t.createdAt)]);
+  // Advanced reports (migration 0038): a scheduled export runs with the permissions of the person who scheduled it
+  schedule: text('schedule', { mode: 'json' }).$type<ReportSchedule>(),
+  nextRunAt: text('next_run_at'),
+}, (t) => [index('custom_reports_tenant_ix').on(t.tenantId, t.createdAt), index('custom_reports_due_ix').on(t.nextRunAt)]);
+export interface ReportSchedule { every: 'daily' | 'weekly' | 'monthly'; by: string }
+/** A scheduled report's figures at the time it ran (Advanced reports, migration 0038): kept so the business can download or compare them later. */
+export interface ReportExportRow { key: string; labelAr: string; labelEn: string; value: number }
+export const reportExports = sqliteTable('report_exports', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  reportId: text('report_id').notNull(), // no foreign key: an export stays when its report is deleted
+  name: text('name').notNull(),
+  money: integer('money', { mode: 'boolean' }).notNull().default(false),
+  rows: text('rows', { mode: 'json' }).$type<ReportExportRow[]>().notNull(),
+  createdBy: text('created_by'),
+  createdAt: createdAt(),
+}, (t) => [index('report_exports_tenant_ix').on(t.tenantId, t.createdAt), index('report_exports_report_ix').on(t.reportId, t.createdAt)]);

@@ -267,6 +267,13 @@
       "when": 1799500000002,
       "tag": "0037_custom_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1799500000003,
+      "tag": "0038_report_schedules",
+      "breakpoints": true
     }
   ]
 }

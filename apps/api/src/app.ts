@@ -42,6 +42,7 @@ import { rolesRouter } from './roles';
 import { automationRouter } from './automation/routes';
 import { customFieldsRouter } from './products/custom-fields';
 import { reportBuilderRouter } from './products/report-builder';
+import { reportScheduleRouter } from './products/report-schedule';
 import { productOf } from './products/routes';
 import { activeAnnouncements } from './platform-extra';
 import { grantAddOn } from './addon-lifecycle';
@@ -354,6 +355,7 @@ export function createApp(opts: AppOptions) {
   authed.use('/tenant', automationRouter(db));
   authed.use('/tenant', customFieldsRouter(db, productOf));
   authed.use('/tenant', reportBuilderRouter(db, productOf));
+  authed.use('/tenant', reportScheduleRouter(db)); // Advanced reports: scheduled exports of built reports
   authed.use('/tenant/auto/eta', etaRouter(db));
   // Codela AI: its tools run the routes below as the signed-in user, through the same guard and router stack as a browser request
   const inner = express.Router(); inner.use('/tenant', async (req, res, next) => await writableGuard(req, res, next)); inner.use(authed);

@@ -8,13 +8,17 @@ import { useApp, useAsync, type FieldMeta } from './AppShell';
  * The server stores it as a report definition of the same kind as the built-in ones and runs it through the same engine; "on the dashboard"
  * pins it to the home page. Built reports appear in the list above, next to the built-in ones. */
 type Def = { entity: string; groupBy: string; agg: 'count' | 'sum'; field?: string; where?: Record<string, string | number | boolean> };
-interface CR { id: string; name: string; def: Def; pinned: boolean }
+interface CR { id: string; name: string; def: Def; pinned: boolean; schedule?: { every: Every } | null }
+type Every = 'daily' | 'weekly' | 'monthly';
+interface Ex { id: string; reportId: string; createdAt: string }
 const IN = { width: 'auto', flex: '1 1 160px', maxWidth: 320, minWidth: 0 } as const;
 const groupable = (f: FieldMeta) => !['lines', 'text'].includes(f.type) && !f.hidden;
 
 export function ReportBuilder({ onChange }: { onChange: () => void }) {
   const app = useApp(); const { locale } = app; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
-  const list = useAsync(() => api<CR[]>('/tenant/custom-reports'), []);
+  const list = useAsync(() => api<CR[]>('/tenant/custom-reports'), []); const runs = useAsync(() => api<Ex[]>('/tenant/custom-reports/exports'), []);
+  const adv = !!(list.data?.meta as { advancedReports?: boolean } | undefined)?.advancedReports; // scheduled exports: Advanced reports (plan or add-on)
+  const EVERY: [Every | '', string, string][] = [['', 'بدون', 'Off'], ['daily', 'يوميًا', 'Daily'], ['weekly', 'أسبوعيًا', 'Weekly'], ['monthly', 'شهريًا', 'Monthly']];
   const entities = app.entities.filter((e) => Object.values(e.fields).some(groupable));
   const blank = (): CR & { id: string } => ({ id: '', name: '', pinned: true, def: { entity: entities[0]?.key ?? '', groupBy: '', agg: 'count' } });
   const [d, setD] = useState<(CR & { id: string }) | null>(null); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -32,6 +36,7 @@ export function ReportBuilder({ onChange }: { onChange: () => void }) {
     const name = d.name.trim() || `${app.label(e!)} — ${fieldLabel(def.groupBy, locale, e?.fields[def.groupBy])}`;
     try { await api(d.id ? `/tenant/custom-reports/${d.id}` : '/tenant/custom-reports', { method: d.id ? 'PUT' : 'POST', body: { name, def, pinned: d.pinned } }); after(t('تم حفظ التقرير', 'Report saved')); } catch (x) { fail(x); }
   }
+  async function plan(r: CR, every: Every | '') { setMsg(null); try { await api(`/tenant/custom-reports/${r.id}/schedule`, { method: 'PATCH', body: { every: every || null } }); setMsg({ ok: true, text: every ? t('هيتبعتلك التقرير في الإشعارات والبريد، وتقدر تنزّله Excel من هنا.', 'The report will reach you in notifications and by e-mail, and you can download it as Excel here.') : t('تم إيقاف الجدولة', 'Schedule switched off') }); list.reload(); } catch (x) { fail(x); } }
   async function pin(r: CR) { setMsg(null); try { await api(`/tenant/custom-reports/${r.id}/pin`, { method: 'PATCH', body: { pinned: !r.pinned } }); list.reload(); onChange(); } catch (x) { fail(x); } }
   async function remove(r: CR) { if (!window.confirm(t(`حذف التقرير «${r.name}»؟ البيانات نفسها لا تتأثر.`, `Delete the report "${r.name}"? The data itself is not affected.`))) return; setMsg(null); try { await api(`/tenant/custom-reports/${r.id}`, { method: 'DELETE' }); after(t('تم حذف التقرير', 'Report deleted')); } catch (x) { fail(x); } }
   const wField = e?.fields[wf];
@@ -56,9 +61,13 @@ export function ReportBuilder({ onChange }: { onChange: () => void }) {
         <div className="row"><button className="btn primary">{t('حفظ التقرير', 'Save report')}</button><button type="button" className="btn" onClick={() => setD(null)}>{t('إلغاء', 'Cancel')}</button></div></form>}
       {!list.data ? <div className="skeleton" style={{ height: 40 }} /> : !list.data.data.length ? <p className="muted">{t('لم تبنِ تقارير بعد.', 'You have not built any reports yet.')}</p>
         : <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0 }}>{list.data.data.map((r) => (
-          <li key={r.id} className="row between" data-testid="custom-report"><b>{r.name}</b><div className="row" style={{ gap: 6 }}>
+          <li key={r.id} className="stack" style={{ gap: 4 }} data-testid="custom-report"><div className="row between"><b>{r.name}</b><div className="row" style={{ gap: 6 }}>
             <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={r.pinned} onChange={() => pin(r)} />{t('في الرئيسية', 'On dashboard')}</label>
-            <button type="button" className="btn sm" onClick={() => { setMsg(null); setD({ ...r }); }}>{t('تعديل', 'Edit')}</button><button type="button" className="btn sm danger" onClick={() => remove(r)}>{t('حذف', 'Delete')}</button></div></li>))}</ul>}
+            <button type="button" className="btn sm" onClick={() => { setMsg(null); setD({ ...r }); }}>{t('تعديل', 'Edit')}</button><button type="button" className="btn sm danger" onClick={() => remove(r)}>{t('حذف', 'Delete')}</button></div></div>
+            <div className="row small" style={{ gap: 6 }}><span className="muted">{t('تصدير مجدول', 'Scheduled export')}</span>
+              <select style={{ ...IN, flex: '0 1 140px' }} aria-label={t('تصدير مجدول', 'Scheduled export')} value={r.schedule?.every ?? ''} disabled={!adv && !r.schedule} onChange={(x) => plan(r, x.target.value as Every | '')}>{EVERY.map(([v, ar, en]) => <option key={v} value={v} disabled={!adv && v !== ''}>{t(ar, en)}</option>)}</select>
+              {(runs.data?.data ?? []).filter((x) => x.reportId === r.id).slice(0, 3).map((x) => <a key={x.id} className="btn sm" href={`/api/v1/tenant/custom-reports/exports/${x.id}/xlsx?lang=${locale}`} data-testid="report-export">📊 {new Date(x.createdAt).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</a>)}</div></li>))}</ul>}
+      {list.data && list.data.data.length > 0 && !adv && <span className="hint" data-testid="advanced-reports-off">{t('التصدير المجدول (تقرير بيوصلك يوميًا أو أسبوعيًا أو شهريًا مع ملف Excel) جزء من التقارير المتقدمة في الباقة الاحترافية وباقة الأعمال.', 'Scheduled export (a report that reaches you daily, weekly or monthly, with an Excel file) is part of Advanced reports in the Professional and Business plans.')}</span>}
     </section>
   );
 }

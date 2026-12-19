@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { auditLogs, customReports, type CustomReportDef, type Db, withTransaction, getOne } from '@codela/db';
 import { requirePermission } from '../auth';
 import { HttpError, notFound } from '../errors';
+import { advancedReportsOn } from '../entitlements';
 import { validateData, type ProductDef, type ReportDef } from './framework';
 
 /* Report builder (CODELA 2.0 phase 4): a business builds its own grouped reports. A built report is a ReportDef - the same shape as the
@@ -80,7 +81,7 @@ const body = z.object({ name: z.string().trim().min(1).max(120), pinned: z.boole
   def: z.object({ entity: z.string().max(60), groupBy: z.string().max(60), agg: z.enum(['count', 'sum']), field: z.string().max(60).optional(), where: z.record(z.string().max(60), z.union([scalar, z.array(z.union([z.string().max(200), z.number()])).max(20)])).optional() }) });
 export function reportBuilderRouter(db: Db, productOf: (db: Db, tenantId: string) => Promise<ProductDef>) {
   const r = Router(); const guard = requirePermission('tenant.settings');
-  r.get('/custom-reports', guard, async (req, res, next) => { try { res.json({ data: await listCustomReports(db, req.auth!.tenantId), meta: { maxReports: MAX_REPORTS } }); } catch (e) { next(e); } });
+  r.get('/custom-reports', guard, async (req, res, next) => { try { res.json({ data: await listCustomReports(db, req.auth!.tenantId), meta: { maxReports: MAX_REPORTS, advancedReports: await advancedReportsOn(db, req.auth!.tenantId) } }); } catch (e) { next(e); } });
   const save = (id: string | null) => async (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {
     try {
       const t = req.auth!.tenantId; const b = body.parse(req.body); const def = validateReportDef(await productOf(db, t), b.def as CustomReportDef);
