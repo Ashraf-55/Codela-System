@@ -3,3 +3,4 @@ export * from './schema';
 export * from './scoped';
 export * from './seed';
 export * from './migration-backup';
+export * from './query';
