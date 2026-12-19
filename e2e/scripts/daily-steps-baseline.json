@@ -1,0 +1,152 @@
+{
+  "automotive: add a customer": {
+    "clicks": 3,
+    "inputs": 1,
+    "navigations": 3
+  },
+  "automotive: add a vehicle": {
+    "clicks": 3,
+    "inputs": 4,
+    "navigations": 3
+  },
+  "automotive: open a work order": {
+    "clicks": 5,
+    "inputs": 2,
+    "navigations": 3
+  },
+  "booking: add a customer": {
+    "clicks": 3,
+    "inputs": 2,
+    "navigations": 3
+  },
+  "booking: book an appointment": {
+    "clicks": 3,
+    "inputs": 5,
+    "navigations": 3
+  },
+  "booking: record a payment": {
+    "clicks": 3,
+    "inputs": 3,
+    "navigations": 3
+  },
+  "business: add a customer": {
+    "clicks": 3,
+    "inputs": 1,
+    "navigations": 3
+  },
+  "business: issue an invoice": {
+    "clicks": 4,
+    "inputs": 4,
+    "navigations": 3
+  },
+  "business: record a payment on an invoice": {
+    "clicks": 3,
+    "inputs": 0,
+    "navigations": 2
+  },
+  "construction: issue an invoice": {
+    "clicks": 4,
+    "inputs": 3,
+    "navigations": 3
+  },
+  "construction: record an expense": {
+    "clicks": 3,
+    "inputs": 4,
+    "navigations": 3
+  },
+  "construction: write a site report": {
+    "clicks": 3,
+    "inputs": 3,
+    "navigations": 3
+  },
+  "ecommerce: add a customer": {
+    "clicks": 3,
+    "inputs": 1,
+    "navigations": 3
+  },
+  "ecommerce: add a product": {
+    "clicks": 3,
+    "inputs": 2,
+    "navigations": 3
+  },
+  "ecommerce: take an order": {
+    "clicks": 4,
+    "inputs": 3,
+    "navigations": 3
+  },
+  "fleet: create a shipment": {
+    "clicks": 3,
+    "inputs": 7,
+    "navigations": 3
+  },
+  "fleet: log a shipping request": {
+    "clicks": 3,
+    "inputs": 4,
+    "navigations": 3
+  },
+  "fleet: report an incident": {
+    "clicks": 3,
+    "inputs": 1,
+    "navigations": 3
+  },
+  "learning: enrol a student": {
+    "clicks": 3,
+    "inputs": 2,
+    "navigations": 3
+  },
+  "learning: record a fee payment": {
+    "clicks": 3,
+    "inputs": 3,
+    "navigations": 3
+  },
+  "learning: register a student": {
+    "clicks": 3,
+    "inputs": 2,
+    "navigations": 3
+  },
+  "medical: book an appointment": {
+    "clicks": 5,
+    "inputs": 4,
+    "navigations": 3
+  },
+  "medical: issue an invoice": {
+    "clicks": 4,
+    "inputs": 3,
+    "navigations": 3
+  },
+  "medical: register a patient": {
+    "clicks": 3,
+    "inputs": 1,
+    "navigations": 3
+  },
+  "realestate: add a client": {
+    "clicks": 3,
+    "inputs": 1,
+    "navigations": 3
+  },
+  "realestate: list a property": {
+    "clicks": 3,
+    "inputs": 6,
+    "navigations": 3
+  },
+  "realestate: schedule a viewing": {
+    "clicks": 5,
+    "inputs": 3,
+    "navigations": 3
+  },
+  "restaurant: add a menu item": {
+    "clicks": 3,
+    "inputs": 3,
+    "navigations": 3
+  },
+  "restaurant: record a purchase": {
+    "clicks": 4,
+    "inputs": 4,
+    "navigations": 3
+  },
+  "restaurant: take a reservation": {
+    "clicks": 3,
+    "inputs": 5,
+    "navigations": 3
+  }
+}
