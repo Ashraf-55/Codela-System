@@ -14,22 +14,22 @@ const RULES: Record<string, Rule[]> = {
 
 /** Tells the person a record is about where it stands now: e-mail when they have one, else SMS to their phone. The one way a record event
  *  messages a customer (the rules below and the businesses' own automation rules). Returns the channel used, or null when there is no address. */
-export function messageAboutRecord(ctx: HookCtx, record: RecordRow, person: Record<string, unknown>, opts: { status: string; template?: string; phoneField?: string; emailField?: string; title?: unknown }): 'email' | 'sms' | null {
+export async function messageAboutRecord(ctx: HookCtx, record: RecordRow, person: Record<string, unknown>, opts: { status: string; template?: string; phoneField?: string; emailField?: string; title?: unknown }): Promise<'email' | 'sms' | null> {
   const email = typeof person[opts.emailField ?? 'email'] === 'string' ? String(person[opts.emailField ?? 'email']) : '';
   const phone = toE164(String(person[opts.phoneField ?? 'phone'] ?? ''));
   const payload = { code: record.code, name: person.name ?? person.customerName ?? '', status: opts.status, date: record.data.date, time: record.data.startTime, ...(opts.title ? { title: opts.title } : {}) };
   const template = opts.template ?? 'status_update';
-  if (email) { enqueue(ctx.db, ctx.tenantId, 'email', email, template, payload); return 'email'; }
-  if (phone) { enqueue(ctx.db, ctx.tenantId, 'sms', phone, template, payload); return 'sms'; }
+  if (email) { await enqueue(ctx.db, ctx.tenantId, 'email', email, template, payload); return 'email'; }
+  if (phone) { await enqueue(ctx.db, ctx.tenantId, 'sms', phone, template, payload); return 'sms'; }
   return null;
 }
 
-function notify(ctx: HookCtx, rule: Rule, record: RecordRow, previous?: RecordRow) {
+async function notify(ctx: HookCtx, rule: Rule, record: RecordRow, previous?: RecordRow) {
   const status = String(record.data[rule.field ?? 'status'] ?? '');
   if (!previous || previous.data[rule.field ?? 'status'] === status || !rule.statuses.includes(status)) return;
-  const person = rule.viaRef ? ctx.get(String(record.data[rule.viaRef]))?.data : record.data;
+  const person = rule.viaRef ? (await ctx.get(String(record.data[rule.viaRef])))?.data : record.data;
   if (!person) return;
-  messageAboutRecord(ctx, record, person, { status, phoneField: rule.phoneField, emailField: rule.emailField, template: rule.entity === 'appointment' && status === 'confirmed' ? 'appointment_confirmed' : 'status_update' });
+  await messageAboutRecord(ctx, record, person, { status, phoneField: rule.phoneField, emailField: rule.emailField, template: rule.entity === 'appointment' && status === 'confirmed' ? 'appointment_confirmed' : 'status_update' });
 }
 
 /** Returns the product with the status-notification hooks composed onto its entities' own afterSave hooks. */
@@ -37,7 +37,7 @@ export function withStatusNotifications(p: ProductDef): ProductDef {
   const rules = RULES[p.slug]; if (!rules) return p;
   const entities = p.entities.map((e): EntityDef => {
     const mine = rules.filter((r) => r.entity === e.key); if (!mine.length) return e;
-    return { ...e, afterSave: (ctx, op) => { e.afterSave?.(ctx, op); if (op.action === 'update') for (const rule of mine) notify(ctx, rule, op.record, op.previous); } };
+    return { ...e, afterSave: async (ctx, op) => { await e.afterSave?.(ctx, op); if (op.action === 'update') for (const rule of mine) await notify(ctx, rule, op.record, op.previous); } };
   });
   return { ...p, entities };
 }

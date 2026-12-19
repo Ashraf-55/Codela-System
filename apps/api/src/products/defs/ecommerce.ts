@@ -1,7 +1,7 @@
 import { applyBasisPoints } from '@codela/shared';
 import { enqueue } from '../../outbox';
 import { eq } from 'drizzle-orm';
-import { tenants } from '@codela/db';
+import { tenants, getOne } from '@codela/db';
 import { notifyTenant } from '../../notify';
 import { latinDigits, productSetting, validateData, type EntityDef, type HookCtx, type ProductDef, type ProductSetting, type RecordRow } from '../framework';
 
@@ -33,11 +33,11 @@ const product: EntityDef = { key: 'product', module: 'products', labelEn: 'Produ
     // a simple product (no sizes / colours) is ready to sell in one step: its single variant and opening stock are created with it
     openingStock: { type: 'int', min: 0, max: 1_000_000, essential: true } },
   beforeSave: (_c, { action, data }) => ({ ...data, openingStock: action === 'create' ? data.openingStock : undefined, onSale: data.compareAtPrice != null && Number(data.compareAtPrice) > Number(data.basePrice) }), // "Offers" on the site = products shown with a crossed-out price
-  afterSave: (ctx, { action, record }) => {
+  afterSave: async (ctx, { action, record }) => {
     if (action !== 'create' || record.data.openingStock == null) return;
-    const v = ctx.createFull('variant', { productId: record.id, sku: record.code ?? record.id.slice(0, 8) });
-    if (Number(record.data.openingStock) > 0) ctx.createFull('stockMovement', { variantId: v.id, type: 'in', qty: Number(record.data.openingStock), reason: 'opening stock' });
-    ctx.patch(record.id, { openingStock: null });
+    const v = await ctx.createFull('variant', { productId: record.id, sku: record.code ?? record.id.slice(0, 8) });
+    if (Number(record.data.openingStock) > 0) await ctx.createFull('stockMovement', { variantId: v.id, type: 'in', qty: Number(record.data.openingStock), reason: 'opening stock' });
+    await ctx.patch(record.id, { openingStock: null });
   },
   public: { fields: ['name', 'categoryId', 'description', 'basePrice', 'compareAtPrice', 'featured', 'images', 'onSale'], filter: { status: 'active' }, filterable: ['categoryId', 'basePrice', 'featured', 'onSale'] } };
 
@@ -52,23 +52,23 @@ const variant: EntityDef = { key: 'variant', module: 'variants', labelEn: 'Varia
 /** What can still be sold: physical stock minus what unpaid orders hold. */
 const availableOf = (v: RecordRow) => Number(v.data.stock ?? 0) - Number(v.data.reserved ?? 0);
 /** The one place a variant's stock numbers change; tells the team once when it drops to its reorder level. */
-function setStock(ctx: HookCtx, v: RecordRow, stock: number, reserved: number) {
+async function setStock(ctx: HookCtx, v: RecordRow, stock: number, reserved: number) {
   const low = v.data.reorderLevel != null && stock - reserved <= Number(v.data.reorderLevel);
-  ctx.patch(v.id, { stock, reserved, available: stock - reserved, lowStock: low });
-  if (low && !v.data.lowStock) notifyTenant(ctx.db, ctx.tenantId, 'stock', `مخزون منخفض: ${v.data.sku} / Low stock: ${v.data.sku}`, `${stock - reserved}`);
+  await ctx.patch(v.id, { stock, reserved, available: stock - reserved, lowStock: low });
+  if (low && !v.data.lowStock) await notifyTenant(ctx.db, ctx.tenantId, 'stock', `مخزون منخفض: ${v.data.sku} / Low stock: ${v.data.sku}`, `${stock - reserved}`);
 }
 
 const PLUS = ['in', 'return', 'adjust_up'];
 const stockMovement: EntityDef = { key: 'stockMovement', module: 'inventory', labelEn: 'Stock movement', labelAr: 'حركة مخزون', titleField: '$code', subtitleField: 'type', autoCode: 'SM-', noUpdate: true, noDelete: true, filterable: ['variantId', 'type'],
   fields: { variantId: { type: 'ref', entity: 'variant', required: true }, type: { type: 'enum', values: ['in', 'out', 'return', 'damaged', 'adjust_up', 'adjust_down'], required: true },
     qty: { type: 'int', min: 1, required: true }, reason: { type: 'string' }, orderId: { type: 'ref', entity: 'order' } },
-  beforeSave: (ctx, { data }) => {
-    const v = ctx.get(String(data.variantId))!; const cur = data.orderId ? Number(v.data.stock ?? 0) : availableOf(v); // a manual removal cannot take stock that unpaid orders hold
+  beforeSave: async (ctx, { data }) => {
+    const v = (await ctx.get(String(data.variantId)))!; const cur = data.orderId ? Number(v.data.stock ?? 0) : availableOf(v); // a manual removal cannot take stock that unpaid orders hold
     if (!PLUS.includes(String(data.type)) && Number(data.qty) > cur) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${cur} in stock for ${v.data.sku}`);
   },
-  afterSave: (ctx, { record }) => {
-    const v = ctx.get(String(record.data.variantId))!; const delta = PLUS.includes(String(record.data.type)) ? Number(record.data.qty) : -Number(record.data.qty);
-    setStock(ctx, v, Number(v.data.stock ?? 0) + delta, Number(v.data.reserved ?? 0));
+  afterSave: async (ctx, { record }) => {
+    const v = (await ctx.get(String(record.data.variantId)))!; const delta = PLUS.includes(String(record.data.type)) ? Number(record.data.qty) : -Number(record.data.qty);
+    await setStock(ctx, v, Number(v.data.stock ?? 0) + delta, Number(v.data.reserved ?? 0));
   } };
 
 const customer: EntityDef = { key: 'customer', module: 'shopCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email'],
@@ -85,14 +85,14 @@ const coupon: EntityDef = { key: 'coupon', module: 'coupons', labelEn: 'Coupon',
 type Reader = Pick<HookCtx, 'get' | 'find' | 'fail' | 'now'>;
 interface Item { variantId: string; sku: string; name: string; unitPrice: number; unitCost?: number; qty: number; lineTotal: number }
 /** Shared by order creation and the public quote: prices are always taken from the catalog, never from the client. */
-export function computeOrder(ctx: Reader, input: { lines: { variantId: string; qty: number }[]; couponCode?: unknown; shippingMethodId?: unknown; taxBp?: unknown; city?: unknown; shipCity?: unknown }) {
+export async function computeOrder(ctx: Reader, input: { lines: { variantId: string; qty: number }[]; couponCode?: unknown; shippingMethodId?: unknown; taxBp?: unknown; city?: unknown; shipCity?: unknown }) {
   const merged = new Map<string, number>();
   for (const l of input.lines ?? []) merged.set(l.variantId, (merged.get(l.variantId) ?? 0) + Number(l.qty));
   if (!merged.size) ctx.fail(400, 'VALIDATION_ERROR', 'lines are required');
   const items: Item[] = [];
   for (const [id, qty] of merged) {
-    const v = ctx.get(id); if (!v || v.entityType !== 'variant') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown variant');
-    const p = ctx.get(String(v!.data.productId))!;
+    const v = await ctx.get(id); if (!v || v.entityType !== 'variant') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown variant');
+    const p = (await ctx.get(String(v!.data.productId)))!;
     if (v!.data.status !== 'active' || p.data.status !== 'active') ctx.fail(409, 'NOT_AVAILABLE', `${p.data.name} is not available`);
     if (qty > availableOf(v!)) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${Math.max(0, availableOf(v!))} in stock for ${v!.data.sku}`); // never sell more than is free
     const unitPrice = Number(v!.data.price ?? p.data.basePrice);
@@ -103,7 +103,7 @@ export function computeOrder(ctx: Reader, input: { lines: { variantId: string; q
   let discount = 0; let couponId: string | null = null; let code: string | null = null;
   if (input.couponCode) {
     code = String(input.couponCode).toUpperCase().trim();
-    const c = ctx.find('coupon', { code })[0]; const bad = (m: string) => ctx.fail(409, 'COUPON_INVALID', m);
+    const c = (await ctx.find('coupon', { code }))[0]; const bad = (m: string) => ctx.fail(409, 'COUPON_INVALID', m);
     if (!c || c.data.active === false) bad('Coupon is not valid');
     const today = ctx.now.toISOString().slice(0, 10);
     if (c!.data.startsAt && today < String(c!.data.startsAt)) bad('Coupon is not active yet');
@@ -115,7 +115,7 @@ export function computeOrder(ctx: Reader, input: { lines: { variantId: string; q
   }
   let shippingFee = 0;
   if (input.shippingMethodId) {
-    const m = ctx.get(String(input.shippingMethodId)); if (!m || m.entityType !== 'shippingMethod') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown shipping method');
+    const m = await ctx.get(String(input.shippingMethodId)); if (!m || m.entityType !== 'shippingMethod') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown shipping method');
     shippingFee = m!.data.freeOver != null && subtotal >= Number(m!.data.freeOver) ? 0 : zoneFee(m!, input.city ?? input.shipCity);
   }
   const tax = applyBasisPoints(subtotal - discount, Number(input.taxBp ?? 0));
@@ -127,23 +127,23 @@ export function computeOrder(ctx: Reader, input: { lines: { variantId: string; q
 export const ORDER_NEXT: Record<string, string[]> = { pending: ['awaiting_payment', 'confirmed', 'cancelled'], awaiting_payment: ['paid', 'cancelled'], paid: ['processing'], confirmed: ['processing', 'cancelled'], processing: ['shipped', 'cancelled'], shipped: ['delivered'], delivered: [] };
 const MANUAL_PAY = ['transfer', 'wallet', 'card']; // paid outside the site (InstaPay / Vodafone Cash / bank) and proven with a receipt on the order page
 /** Takes the held stock out of the store (once). Orders placed before stock holding existed are already 'deducted'. */
-function deductStock(ctx: HookCtx, o: RecordRow) {
+async function deductStock(ctx: HookCtx, o: RecordRow) {
   if (o.data.stockState !== 'reserved') return;
   for (const it of o.data.items as Item[]) {
-    const v = ctx.get(it.variantId)!; setStock(ctx, v, Number(v.data.stock ?? 0), Math.max(0, Number(v.data.reserved ?? 0) - it.qty));
-    ctx.createFull('stockMovement', { variantId: it.variantId, type: 'out', qty: it.qty, reason: `order ${o.code}`, orderId: o.id });
+    const v = (await ctx.get(it.variantId))!; await setStock(ctx, v, Number(v.data.stock ?? 0), Math.max(0, Number(v.data.reserved ?? 0) - it.qty));
+    await ctx.createFull('stockMovement', { variantId: it.variantId, type: 'out', qty: it.qty, reason: `order ${o.code}`, orderId: o.id });
   }
-  ctx.patch(o.id, { stockState: 'deducted', reservedUntil: null });
+  await ctx.patch(o.id, { stockState: 'deducted', reservedUntil: null });
 }
-function releaseStock(ctx: HookCtx, o: RecordRow) {
-  for (const it of o.data.items as Item[]) { const v = ctx.get(it.variantId); if (v) setStock(ctx, v, Number(v.data.stock ?? 0), Math.max(0, Number(v.data.reserved ?? 0) - it.qty)); }
-  ctx.patch(o.id, { stockState: 'released', reservedUntil: null });
+async function releaseStock(ctx: HookCtx, o: RecordRow) {
+  for (const it of o.data.items as Item[]) { const v = await ctx.get(it.variantId); if (v) await setStock(ctx, v, Number(v.data.stock ?? 0), Math.max(0, Number(v.data.reserved ?? 0) - it.qty)); }
+  await ctx.patch(o.id, { stockState: 'released', reservedUntil: null });
 }
 /** Fully paid: the order says so, an order still waiting moves on to "paid", and its stock is taken out. */
-function markPaid(ctx: HookCtx, o: RecordRow) {
-  ctx.patch(o.id, { paymentStatus: 'paid', ...(['pending', 'awaiting_payment'].includes(String(o.data.status)) ? { status: 'paid' } : {}) });
-  deductStock(ctx, ctx.get(o.id)!);
-  if (!ctx.find('invoice', { orderId: o.id }).length) ctx.create('invoice', { orderId: o.id, total: o.data.total, issuedAt: ctx.now.toISOString() });
+async function markPaid(ctx: HookCtx, o: RecordRow) {
+  await ctx.patch(o.id, { paymentStatus: 'paid', ...(['pending', 'awaiting_payment'].includes(String(o.data.status)) ? { status: 'paid' } : {}) });
+  await deductStock(ctx, (await ctx.get(o.id))!);
+  if (!(await ctx.find('invoice', { orderId: o.id })).length) await ctx.create('invoice', { orderId: o.id, total: o.data.total, issuedAt: ctx.now.toISOString() });
 }
 const EDITABLE = ['status', 'paymentStatus', 'trackingNumber', 'carrier', 'notes', 'shipName', 'shipPhone', 'shipAddress', 'shipCity'];
 const order: EntityDef = { key: 'order', module: 'orders', flow: ORDER_NEXT, labelEn: 'Order', labelAr: 'طلب', titleField: '$code', subtitleField: 'status', autoCode: 'ORD-', searchFields: ['shipName', 'shipPhone'],
@@ -157,12 +157,12 @@ const order: EntityDef = { key: 'order', module: 'orders', flow: ORDER_NEXT, lab
     paymentStatus: { type: 'enum', values: ['unpaid', 'paid', 'refunded'], default: 'unpaid' },
     items: { type: 'lines', readonly: true, fields: {} }, subtotal: { type: 'money', readonly: true }, discount: { type: 'money', readonly: true }, shippingFee: { type: 'money', readonly: true },
     tax: { type: 'money', readonly: true }, total: { type: 'money', readonly: true }, netSales: { type: 'money', readonly: true }, cogs: { type: 'money', readonly: true }, placedAt: { type: 'datetime', readonly: true }, placedDay: { type: 'date', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') {
-      const c = computeOrder(ctx, data as never); const pm = data.paymentMethodId ? ctx.get(String(data.paymentMethodId)) : undefined;
+      const c = await computeOrder(ctx, data as never); const pm = data.paymentMethodId ? await ctx.get(String(data.paymentMethodId)) : undefined;
       const waits = !!pm && MANUAL_PAY.includes(String(pm.data.type));
       return { ...data, status: waits ? 'awaiting_payment' : 'pending', paymentStatus: 'unpaid', stockState: 'reserved', manualPay: waits,
-        reservedUntil: waits ? new Date(ctx.now.getTime() + productSetting(ctx, STORE_SETTINGS, 'orderHoldHours') * 3_600_000).toISOString() : null, items: c.items, subtotal: c.subtotal, discount: c.discount, shippingFee: c.shippingFee, tax: c.tax, total: c.total, couponCode: c.couponCode, netSales: c.subtotal - c.discount, cogs: c.items.reduce((a, i) => a + Number(i.unitCost ?? 0) * i.qty, 0), placedAt: ctx.now.toISOString(), placedDay: ctx.now.toISOString().slice(0, 10) };
+        reservedUntil: waits ? new Date(ctx.now.getTime() + await productSetting(ctx, STORE_SETTINGS, 'orderHoldHours') * 3_600_000).toISOString() : null, items: c.items, subtotal: c.subtotal, discount: c.discount, shippingFee: c.shippingFee, tax: c.tax, total: c.total, couponCode: c.couponCode, netSales: c.subtotal - c.discount, cogs: c.items.reduce((a, i) => a + Number(i.unitCost ?? 0) * i.qty, 0), placedAt: ctx.now.toISOString(), placedDay: ctx.now.toISOString().slice(0, 10) };
     }
     const out: Record<string, unknown> = { ...existing!.data };
     for (const k of EDITABLE) if (k in data) out[k] = data[k];
@@ -176,25 +176,25 @@ const order: EntityDef = { key: 'order', module: 'orders', flow: ORDER_NEXT, lab
     if (pn !== pp && !(pp === 'unpaid' && pn === 'paid')) ctx.fail(409, 'INVALID_TRANSITION', 'Payment status can only change from unpaid to paid (refunds go through returns)');
     return out;
   },
-  afterSave: (ctx, { action, record, previous }) => {
+  afterSave: async (ctx, { action, record, previous }) => {
     if (action === 'create') {
-      for (const it of record.data.items as Item[]) { const v = ctx.get(it.variantId)!; setStock(ctx, v, Number(v.data.stock ?? 0), Number(v.data.reserved ?? 0) + it.qty); } // held, not yet taken out
-      if (record.data.couponCode) { const c = ctx.find('coupon', { code: record.data.couponCode })[0]; if (c) ctx.patch(c.id, { usedCount: Number(c.data.usedCount ?? 0) + 1 }); }
+      for (const it of record.data.items as Item[]) { const v = (await ctx.get(it.variantId))!; await setStock(ctx, v, Number(v.data.stock ?? 0), Number(v.data.reserved ?? 0) + it.qty); } // held, not yet taken out
+      if (record.data.couponCode) { const c = (await ctx.find('coupon', { code: record.data.couponCode }))[0]; if (c) await ctx.patch(c.id, { usedCount: Number(c.data.usedCount ?? 0) + 1 }); }
       return;
     }
     if (record.data.status === previous!.data.status) return;
     { // customer e-mail on meaningful status changes (queued in the outbox; "no_provider" when e-mail is not configured)
-      const to = ctx.get(String(record.data.customerId))?.data.email;
+      const to = (await ctx.get(String(record.data.customerId)))?.data.email;
       if (typeof to === 'string' && to && ['confirmed', 'shipped', 'delivered', 'cancelled'].includes(String(record.data.status)))
-        enqueue(ctx.db, ctx.tenantId, 'email', to, 'order_update', { code: record.code, status: record.data.status });
+        await enqueue(ctx.db, ctx.tenantId, 'email', to, 'order_update', { code: record.code, status: record.data.status });
     }
-    if (['confirmed', 'paid', 'processing'].includes(String(record.data.status))) deductStock(ctx, record);
-    if (record.data.status === 'confirmed' && !ctx.find('invoice', { orderId: record.id }).length)
-      ctx.create('invoice', { orderId: record.id, total: record.data.total, issuedAt: ctx.now.toISOString() });
+    if (['confirmed', 'paid', 'processing'].includes(String(record.data.status))) await deductStock(ctx, record);
+    if (record.data.status === 'confirmed' && !(await ctx.find('invoice', { orderId: record.id })).length)
+      await ctx.create('invoice', { orderId: record.id, total: record.data.total, issuedAt: ctx.now.toISOString() });
     if (record.data.status === 'cancelled') { // a cancelled order no longer counts as sales or cost; held stock is freed, taken stock comes back
-      if (record.data.stockState === 'reserved') releaseStock(ctx, record);
-      else if (record.data.stockState !== 'released') for (const it of record.data.items as Item[]) ctx.createFull('stockMovement', { variantId: it.variantId, type: 'in', qty: it.qty, reason: `cancelled ${record.code}`, orderId: record.id });
-      ctx.patch(record.id, { netSales: 0, cogs: 0 });
+      if (record.data.stockState === 'reserved') await releaseStock(ctx, record);
+      else if (record.data.stockState !== 'released') for (const it of record.data.items as Item[]) await ctx.createFull('stockMovement', { variantId: it.variantId, type: 'in', qty: it.qty, reason: `cancelled ${record.code}`, orderId: record.id });
+      await ctx.patch(record.id, { netSales: 0, cogs: 0 });
     }
   } };
 
@@ -202,16 +202,16 @@ const invoice: EntityDef = { key: 'invoice', module: 'invoices', labelEn: 'Invoi
   fields: { orderId: { type: 'ref', entity: 'order', readonly: true }, total: { type: 'money', readonly: true }, issuedAt: { type: 'datetime', readonly: true } } };
 
 const RET_NEXT: Record<string, string[]> = { requested: ['approved', 'rejected'], approved: ['received'], received: ['refunded', 'exchanged'] };
-const sumRefunds = (ctx: HookCtx, orderId: string) => ctx.find('refund', { orderId }).reduce((a, r) => a + Number(r.data.amount), 0);
+const sumRefunds = async (ctx: HookCtx, orderId: string) => (await ctx.find('refund', { orderId })).reduce((a, r) => a + Number(r.data.amount), 0);
 const returnRequest: EntityDef = { key: 'returnRequest', module: 'returns', labelEn: 'Return request', labelAr: 'طلب مرتجع', titleField: '$code', subtitleField: 'status', autoCode: 'RT-', filterable: ['status', 'orderId'],
   immutableWhen: { field: 'status', values: ['rejected', 'refunded', 'exchanged'] },
   fields: { orderId: { type: 'ref', entity: 'order', required: true }, reason: { type: 'text', required: true },
     lines: { type: 'lines', required: true, max: 50, fields: { variantId: { type: 'ref', entity: 'variant', required: true }, qty: { type: 'int', min: 1, required: true } } },
     kind: { type: 'enum', values: ['return', 'exchange'], default: 'return' }, replacementOrderId: { type: 'ref', entity: 'order' },
     status: { type: 'enum', values: ['requested', 'approved', 'rejected', 'received', 'refunded', 'exchanged'], default: 'requested' }, refundAmount: { type: 'money' } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') {
-      const o = ctx.get(String(data.orderId))!;
+      const o = (await ctx.get(String(data.orderId)))!;
       if (o.data.status !== 'delivered') ctx.fail(409, 'ORDER_NOT_DELIVERED', 'Only delivered orders can be returned');
       const ordered = new Map<string, number>(); for (const i of o.data.items as Item[]) ordered.set(i.variantId, i.qty);
       for (const l of data.lines as { variantId: string; qty: number }[]) if (l.qty > (ordered.get(l.variantId) ?? 0)) ctx.fail(409, 'RETURN_EXCEEDS_ORDER', 'Returned quantity exceeds the ordered quantity');
@@ -222,32 +222,32 @@ const returnRequest: EntityDef = { key: 'returnRequest', module: 'returns', labe
       if (!RET_NEXT[prev]?.includes(next)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change return from ${prev} to ${next}`);
       if (next === 'exchanged') { // an exchange ends with a replacement order for the same customer, never with money going out
         if (existing!.data.kind !== 'exchange') ctx.fail(409, 'INVALID_TRANSITION', 'Only an exchange request can be completed as exchanged');
-        const rep = data.replacementOrderId ? ctx.get(String(data.replacementOrderId)) : undefined; const orig = ctx.get(String(existing!.data.orderId))!;
+        const rep = data.replacementOrderId ? await ctx.get(String(data.replacementOrderId)) : undefined; const orig = (await ctx.get(String(existing!.data.orderId)))!;
         if (!rep || rep.entityType !== 'order' || rep.data.customerId !== orig.data.customerId || rep.id === orig.id) ctx.fail(400, 'VALIDATION_ERROR', "replacementOrderId must be another order of the same customer");
         return { ...existing!.data, status: 'exchanged', replacementOrderId: rep!.id };
       }
       if (next === 'refunded') {
         if (existing!.data.kind === 'exchange') ctx.fail(409, 'INVALID_TRANSITION', 'An exchange is not refunded');
         if (data.refundAmount === undefined) ctx.fail(400, 'VALIDATION_ERROR', 'refundAmount is required to refund');
-        const o = ctx.get(String(data.orderId))!;
-        if (Number(data.refundAmount) > Number(o.data.total) - sumRefunds(ctx, o.id)) ctx.fail(409, 'OVER_REFUND', 'Refund exceeds the amount paid');
+        const o = (await ctx.get(String(data.orderId)))!;
+        if (Number(data.refundAmount) > Number(o.data.total) - await sumRefunds(ctx, o.id)) ctx.fail(409, 'OVER_REFUND', 'Refund exceeds the amount paid');
       }
     }
     return { ...existing!.data, status: data.status, reason: data.reason, refundAmount: data.refundAmount ?? existing!.data.refundAmount };
   },
-  afterSave: (ctx, { action, record, previous }) => {
+  afterSave: async (ctx, { action, record, previous }) => {
     if (action === 'create' || record.data.status === previous!.data.status) return;
-    if (record.data.status === 'received') for (const l of record.data.lines as { variantId: string; qty: number }[]) ctx.createFull('stockMovement', { variantId: l.variantId, type: 'return', qty: l.qty, reason: `return ${record.code}`, orderId: String(record.data.orderId) });
+    if (record.data.status === 'received') for (const l of record.data.lines as { variantId: string; qty: number }[]) await ctx.createFull('stockMovement', { variantId: l.variantId, type: 'return', qty: l.qty, reason: `return ${record.code}`, orderId: String(record.data.orderId) });
     if (record.data.status === 'refunded') {
-      ctx.create('refund', { returnId: record.id, orderId: record.data.orderId, amount: record.data.refundAmount });
-      const o = ctx.get(String(record.data.orderId))!;
-      if (sumRefunds(ctx, o.id) >= Number(o.data.total)) ctx.patch(o.id, { paymentStatus: 'refunded', status: 'returned' });
+      await ctx.create('refund', { returnId: record.id, orderId: record.data.orderId, amount: record.data.refundAmount });
+      const o = (await ctx.get(String(record.data.orderId)))!;
+      if (await sumRefunds(ctx, o.id) >= Number(o.data.total)) await ctx.patch(o.id, { paymentStatus: 'refunded', status: 'returned' });
     }
   } };
 const refund: EntityDef = { key: 'refund', module: 'refunds', labelEn: 'Refund', labelAr: 'استرداد', titleField: '$code', autoCode: 'RF-', noCreate: true, noUpdate: true, noDelete: true, filterable: ['orderId'],
   fields: { returnId: { type: 'ref', entity: 'returnRequest', readonly: true }, orderId: { type: 'ref', entity: 'order', readonly: true }, amount: { type: 'money', readonly: true } } };
 
-const tenantTaxBp = (ctx: HookCtx) => ctx.db.select({ t: tenants.taxBp }).from(tenants).where(eq(tenants.id, ctx.tenantId)).get()?.t ?? 0;
+const tenantTaxBp = async (ctx: HookCtx) => (await getOne(ctx.db.select({ t: tenants.taxBp }).from(tenants).where(eq(tenants.id, ctx.tenantId))))?.t ?? 0;
 const normPhone = (p: unknown) => latinDigits(String(p ?? '')).replace(/[\s\-().]/g, '');
 const customerFields = (c: HookCtx, def: EntityDef, input: unknown) => {
   const r = validateData(def, input, { partial: false });
@@ -257,12 +257,12 @@ const customerFields = (c: HookCtx, def: EntityDef, input: unknown) => {
 /** Payment records for an order (cash on delivery, transfer, card...). When they add up to the total the order becomes paid. */
 const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payment', labelAr: 'دفعة', titleField: '$code', subtitleField: 'method', autoCode: 'PAY-', noUpdate: true, noDelete: true, filterable: ['orderId', 'method'],
   fields: { orderId: { type: 'ref', entity: 'order', required: true }, amount: { type: 'money', required: true }, method: { type: 'enum', values: ['cash', 'cod', 'card', 'transfer', 'wallet'], required: true }, reference: { type: 'string', max: 80 } },
-  beforeSave: (ctx, { data }) => {
-    const o = ctx.get(String(data.orderId))!; if (['cancelled', 'returned'].includes(String(o.data.status)) || o.data.paymentStatus === 'refunded') ctx.fail(409, 'NOT_PAYABLE', 'This order cannot take payments');
-    const paid = ctx.find('payment', { orderId: o.id }).reduce((a, x) => a + Number(x.data.amount), 0); const rest = Number(o.data.total) - paid;
+  beforeSave: async (ctx, { data }) => {
+    const o = (await ctx.get(String(data.orderId)))!; if (['cancelled', 'returned'].includes(String(o.data.status)) || o.data.paymentStatus === 'refunded') ctx.fail(409, 'NOT_PAYABLE', 'This order cannot take payments');
+    const paid = (await ctx.find('payment', { orderId: o.id })).reduce((a, x) => a + Number(x.data.amount), 0); const rest = Number(o.data.total) - paid;
     if (Number(data.amount) <= 0) ctx.fail(400, 'VALIDATION_ERROR', 'amount must be positive'); if (Number(data.amount) > rest) ctx.fail(409, 'OVERPAYMENT', `Only ${rest} is outstanding`);
   },
-  afterSave: (ctx, { record }) => { const o = ctx.get(String(record.data.orderId))!; const paid = ctx.find('payment', { orderId: o.id }).reduce((a, x) => a + Number(x.data.amount), 0); if (paid >= Number(o.data.total) && o.data.paymentStatus === 'unpaid') markPaid(ctx, o); } };
+  afterSave: async (ctx, { record }) => { const o = (await ctx.get(String(record.data.orderId)))!; const paid = (await ctx.find('payment', { orderId: o.id })).reduce((a, x) => a + Number(x.data.amount), 0); if (paid >= Number(o.data.total) && o.data.paymentStatus === 'unpaid') await markPaid(ctx, o); } };
 const policy: EntityDef = { key: 'policy', module: 'policies', labelEn: 'Store policy', labelAr: 'سياسة المتجر', titleField: 'title', searchFields: ['title'], filterable: ['kind', 'active'], defaultSort: { field: 'position', dir: 'asc' },
   fields: { title: { type: 'string', required: true, max: 120 }, kind: { type: 'enum', values: ['shipping', 'returns', 'privacy', 'terms', 'other'], default: 'other' }, body: { type: 'text', required: true }, position: { type: 'int', min: 0, max: 9999, default: 100 }, active: { type: 'bool', default: true } },
   public: { fields: ['title', 'kind', 'body', 'position'], filter: { active: true } } };
@@ -291,19 +291,19 @@ export const ecommerce: ProductDef = {
   ],
   publicForms: [],
   publicActions: [
-    { key: 'quote', method: 'POST', write: false, handler: (ctx, b) => { const { couponId: _c, ...q } = computeOrder(ctx, { ...(b as object), taxBp: tenantTaxBp(ctx) } as never); return q; } },
-    { key: 'checkout', method: 'POST', write: true, status: 201, handler: (ctx, b) => {
+    { key: 'quote', method: 'POST', write: false, handler: async (ctx, b) => { const { couponId: _c, ...q } = await computeOrder(ctx, { ...(b as object), taxBp: await tenantTaxBp(ctx) } as never); return q; } },
+    { key: 'checkout', method: 'POST', write: true, status: 201, handler: async (ctx, b) => {
       const custDef = customer; const c = customerFields(ctx, custDef, b.customer);
-      const existing = c.phone ? ctx.find('customer', { phone: normPhone(c.phone) })[0] : undefined;
-      const cust = existing ?? ctx.createFull('customer', c);
+      const existing = c.phone ? (await ctx.find('customer', { phone: normPhone(c.phone) }))[0] : undefined;
+      const cust = existing ?? await ctx.createFull('customer', c);
       const a = (b.address ?? {}) as Record<string, unknown>;
-      const o = ctx.createFull('order', { customerId: cust.id, shippingMethodId: b.shippingMethodId, paymentMethodId: b.paymentMethodId, lines: b.lines, couponCode: b.couponCode, taxBp: tenantTaxBp(ctx), ...addr(a) });
+      const o = await ctx.createFull('order', { customerId: cust.id, shippingMethodId: b.shippingMethodId, paymentMethodId: b.paymentMethodId, lines: b.lines, couponCode: b.couponCode, taxBp: await tenantTaxBp(ctx), ...addr(a) });
       return { orderCode: o.code, total: o.data.total, status: o.data.status };
     } },
-    { key: 'track', method: 'GET', write: false, handler: (ctx, q) => {
-      const o = ctx.byCode('order', String(q.code ?? '').toUpperCase()); const cust = o && ctx.get(String(o.data.customerId));
+    { key: 'track', method: 'GET', write: false, handler: async (ctx, q) => {
+      const o = await ctx.byCode('order', String(q.code ?? '').toUpperCase()); const cust = o && await ctx.get(String(o.data.customerId));
       if (!o || !cust || !cust.data.phone || cust.data.phone !== normPhone(q.phone)) ctx.fail(404, 'NOT_FOUND', 'Order not found');
-      const pm = o!.data.paymentMethodId ? ctx.get(String(o!.data.paymentMethodId)) : undefined;
+      const pm = o!.data.paymentMethodId ? await ctx.get(String(o!.data.paymentMethodId)) : undefined;
       return { code: o!.code, status: o!.data.status, paymentStatus: o!.data.paymentStatus, paymentMethod: pm ? { name: pm.data.name, type: pm.data.type } : null, trackingNumber: o!.data.trackingNumber ?? null, carrier: o!.data.carrier ?? null, placedAt: o!.data.placedAt, total: o!.data.total, reservedUntil: o!.data.reservedUntil ?? null,
         subtotal: o!.data.subtotal, discount: o!.data.discount, shippingFee: o!.data.shippingFee, tax: o!.data.tax,
         items: (o!.data.items as Item[]).map((i) => ({ name: i.name, qty: i.qty, lineTotal: i.lineTotal })) };

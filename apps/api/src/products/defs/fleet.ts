@@ -5,6 +5,7 @@ import { DISPATCH_SETTINGS, currentPool, dispatchEnv, evaluate } from './fleet-d
 import { OR_SETTINGS, PLACE_FIELDS, deliveryRoute, placeAndWindow } from './fleet-or';
 import { cashCollection, cashHandover, invoice, invoiceShipment, merchantSettlement, payment } from './fleet-finance';
 import { boardNextTrip, event, hubOf, lineTrip, planRoute, transportLine, type RouteRow } from './fleet-network';
+import { forEachSeq, reduceSeq } from '../../async-seq';
 
 const normPhone = (p: unknown) => latinDigits(String(p ?? '')).replace(/[\s\-().]/g, '');
 const today = (ctx: HookCtx) => ctx.now.toISOString().slice(0, 10);
@@ -13,10 +14,10 @@ const today = (ctx: HookCtx) => ctx.now.toISOString().slice(0, 10);
 const branch: EntityDef = { key: 'branch', module: 'branches', labelEn: 'Branch', labelAr: 'فرع', titleField: 'name', subtitleField: 'kind', searchFields: ['name', 'address'], filterable: ['active', 'kind', 'hubId'],
   fields: { name: { type: 'string', required: true }, kind: { type: 'enum', values: ['branch', 'hub'], default: 'branch' }, hubId: { type: 'ref', entity: 'branch' }, dailyCapacity: { type: 'int', min: 1, max: 1_000_000 },
     address: { type: 'string' }, phone: { type: 'phone' }, active: { type: 'bool', default: true }, ...PLACE_FIELDS },
-  beforeSave: (ctx, { data: input, existing }) => {
+  beforeSave: async (ctx, { data: input, existing }) => {
     const data = 'lat' in input || 'lng' in input ? placeAndWindow(ctx, { ...existing?.data, ...input }) : input; const d = { ...(existing?.data ?? {}), ...data };
     if (d.kind === 'hub') return { ...data, hubId: null }; // a hub sorts its own parcels
-    if (d.hubId) { const h = ctx.get(String(d.hubId)); if (!h || h.entityType !== 'branch' || h.data.kind !== 'hub' || h.id === existing?.id) ctx.fail(400, 'NOT_A_HUB', 'Lines run between sorting hubs: choose a branch whose type is sorting hub'); }
+    if (d.hubId) { const h = await ctx.get(String(d.hubId)); if (!h || h.entityType !== 'branch' || h.data.kind !== 'hub' || h.id === existing?.id) ctx.fail(400, 'NOT_A_HUB', 'Lines run between sorting hubs: choose a branch whose type is sorting hub'); }
     return data;
   },
   public: { fields: ['name', 'address', 'phone'], filter: { active: true }, title: ['فروعنا ومراكز الفرز', 'Our branches and hubs'] } };
@@ -36,21 +37,21 @@ const fleetVehicle: EntityDef = { key: 'fleetVehicle', module: 'fleetVehicles', 
 const shippingFeeRule: EntityDef = { key: 'shippingFeeRule', module: 'rates', labelEn: 'Shipping rate', labelAr: 'تعرفة شحن', titleField: 'name', searchFields: ['name'], filterable: ['serviceType', 'active'],
   fields: { name: { type: 'string', required: true }, serviceType: { type: 'enum', values: ['standard', 'express', 'same_day'], required: true }, baseFee: { type: 'money', required: true }, perKgFee: { type: 'money', required: true },
     includedKg: { type: 'int', min: 1, max: 1000, default: 1 }, codFeeBp: { type: 'int', min: 0, max: 10000, default: 0 }, targetDays: { type: 'int', min: 0, max: 60 }, active: { type: 'bool', default: true } },
-  beforeSave: (ctx, { data, existing }) => {
-    if (data.active !== false && ctx.find('shippingFeeRule', { serviceType: data.serviceType, active: true }).some((r) => r.id !== existing?.id)) ctx.fail(409, 'RATE_EXISTS', 'An active rate already exists for this service type');
+  beforeSave: async (ctx, { data, existing }) => {
+    if (data.active !== false && (await ctx.find('shippingFeeRule', { serviceType: data.serviceType, active: true })).some((r) => r.id !== existing?.id)) ctx.fail(409, 'RATE_EXISTS', 'An active rate already exists for this service type');
   },
   public: { fields: ['name', 'serviceType', 'baseFee', 'perKgFee', 'includedKg'], filter: { active: true }, title: ['أسعار الشحن', 'Shipping rates'] } };
 /** Plan 8.2: each service has a target time. A rate without its own target uses these. */
 const TARGET_DAYS: Record<string, number> = { same_day: 0, express: 1, standard: 3 };
 const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 /** Expected delivery date: the service's target time, or the delivery area's own time when that is longer. */
-function expectedDate(ctx: HookCtx, from: string, serviceType: unknown, areaId: unknown) {
-  const r = ctx.find('shippingFeeRule', { serviceType, active: true })[0]; const area = areaId ? ctx.get(String(areaId)) : undefined;
+async function expectedDate(ctx: HookCtx, from: string, serviceType: unknown, areaId: unknown) {
+  const r = (await ctx.find('shippingFeeRule', { serviceType, active: true }))[0]; const area = areaId ? await ctx.get(String(areaId)) : undefined;
   const days = Math.max(Number(r?.data.targetDays ?? TARGET_DAYS[String(serviceType)] ?? 3), Number(area?.data.estimatedDays ?? 0));
   return addDays(from, days);
 }
-function computeFee(ctx: HookCtx, d: { serviceType: unknown; weightGrams: unknown; codAmount?: unknown }) {
-  const r = ctx.find('shippingFeeRule', { serviceType: d.serviceType, active: true })[0]; if (!r) ctx.fail(409, 'NO_RATE', 'No active rate for this service type');
+async function computeFee(ctx: HookCtx, d: { serviceType: unknown; weightGrams: unknown; codAmount?: unknown }) {
+  const r = (await ctx.find('shippingFeeRule', { serviceType: d.serviceType, active: true }))[0]; if (!r) ctx.fail(409, 'NO_RATE', 'No active rate for this service type');
   const kg = Math.ceil(Number(d.weightGrams) / 1000); const extra = Math.max(0, kg - Number(r!.data.includedKg ?? 1));
   const fee = Number(r!.data.baseFee) + extra * Number(r!.data.perKgFee); const cod = Number(d.codAmount ?? 0);
   const codFee = cod > 0 ? applyBasisPoints(cod, Number(r!.data.codFeeBp ?? 0)) : 0;
@@ -60,13 +61,13 @@ function computeFee(ctx: HookCtx, d: { serviceType: unknown; weightGrams: unknow
 const trackingEvent: EntityDef = { key: 'trackingEvent', module: 'tracking', labelEn: 'Tracking event', labelAr: 'حدث تتبع', titleField: 'status', noCreate: true, noUpdate: true, noDelete: true, filterable: ['shipmentId', 'status'],
   fields: { shipmentId: { type: 'ref', entity: 'shipment', readonly: true }, status: { type: 'string', readonly: true }, note: { type: 'string', readonly: true }, at: { type: 'datetime', readonly: true }, seq: { type: 'int', readonly: true } } };
 const ACTIVE_A = ['assigned', 'accepted'];
-const activeAssignments = (ctx: HookCtx, shipmentId: string) => ctx.find('assignment', { shipmentId }).filter((a) => ACTIVE_A.includes(String(a.data.status)));
+const activeAssignments = async (ctx: HookCtx, shipmentId: string) => (await ctx.find('assignment', { shipmentId })).filter((a) => ACTIVE_A.includes(String(a.data.status)));
 
 // in_transit is set by the line trip only (departed -> in_transit, arrived -> at_hub at the next hub)
 const S_NEXT: Record<string, string[]> = { created: ['picked_up', 'cancelled'], picked_up: ['at_hub', 'out_for_delivery'], at_hub: ['out_for_delivery', 'returned'], out_for_delivery: ['delivered', 'failed_attempt'], failed_attempt: ['out_for_delivery', 'returned'] };
 const EDITABLE = ['status', 'branchId', 'recipientName', 'recipientPhone', 'recipientAddress', 'recipientCity', 'areaId', 'priority', 'notes', 'failureReason', 'lat', 'lng', 'windowFrom', 'windowTo'];
 /** Route, delivery branch and next line from the network; the date from the route when there is one, else the service target. */
-const routed = (ctx: HookCtx, d: Record<string, unknown>, base: string) => { const { expectedDate: eta, ...p } = planRoute(ctx, d); return { ...d, ...p, expectedDate: eta ?? base }; };
+const routed = async (ctx: HookCtx, d: Record<string, unknown>, base: string) => { const { expectedDate: eta, ...p } = await planRoute(ctx, d); return { ...d, ...p, expectedDate: eta ?? base }; };
 const shipment: EntityDef = { key: 'shipment', module: 'shipments', labelEn: 'Shipment', labelAr: 'شحنة', titleField: '$code', subtitleField: 'status', autoCode: 'SH-', noDelete: true,
   searchFields: ['recipientName', 'recipientPhone', 'recipientCity', 'description'], filterable: ['status', 'serviceType', 'priority', 'areaId', 'senderId', 'branchId', 'destBranchId', 'currentHubId', 'nextLineId', 'tripId', 'driverId', 'createdDate', 'expectedDate'],
   immutableWhen: { field: 'status', values: ['delivered', 'returned', 'cancelled'] }, flow: S_NEXT,
@@ -83,44 +84,44 @@ const shipment: EntityDef = { key: 'shipment', module: 'shipments', labelEn: 'Sh
     route: { type: 'lines', readonly: true, fields: { hubId: { type: 'ref', entity: 'branch' }, lineId: { type: 'ref', entity: 'transportLine' }, eta: { type: 'date' }, etaTime: { type: 'time' } } }, deliveredAt: { type: 'datetime', readonly: true }, deliveredDate: { type: 'date', readonly: true }, onTime: { type: 'bool', readonly: true },
     // proof of delivery, written by the driver portal only
     proofName: { type: 'string', readonly: true }, proofNote: { type: 'text', readonly: true }, proofFileId: { type: 'string', readonly: true }, collectedAmount: { type: 'money', readonly: true }, lastLocation: { type: 'string', readonly: true, max: 40 }, lastLocationAt: { type: 'datetime', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     // the delivery area names the city when no city is typed (the old free-text city keeps working)
-    const city = (d: Record<string, unknown>) => { if (!d.recipientCity && d.areaId) d.recipientCity = ctx.get(String(d.areaId))?.data.name; if (!d.recipientCity) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the delivery area or type the city'); return d; };
+    const city = async (d: Record<string, unknown>) => { if (!d.recipientCity && d.areaId) d.recipientCity = (await ctx.get(String(d.areaId)))?.data.name; if (!d.recipientCity) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the delivery area or type the city'); return d; };
     if (action === 'create') {
-      if (data.requestId) { const rq = ctx.get(String(data.requestId)); if (!rq || rq.entityType !== 'shippingRequest' || rq.data.status !== 'new') ctx.fail(409, 'REQUEST_HANDLED', 'This shipping request was already converted or rejected'); }
-      const f = computeFee(ctx, data as { serviceType: unknown; weightGrams: unknown; codAmount?: unknown });
+      if (data.requestId) { const rq = await ctx.get(String(data.requestId)); if (!rq || rq.entityType !== 'shippingRequest' || rq.data.status !== 'new') ctx.fail(409, 'REQUEST_HANDLED', 'This shipping request was already converted or rejected'); }
+      const f = await computeFee(ctx, data as { serviceType: unknown; weightGrams: unknown; codAmount?: unknown });
       data = placeAndWindow(ctx, data);
-      return city(routed(ctx, { ...data, status: 'created', fee: f.fee, codFee: f.codFee, attempts: 0, createdDate: today(ctx) }, expectedDate(ctx, today(ctx), data.serviceType, data.areaId)));
+      return await city(await routed(ctx, { ...data, status: 'created', fee: f.fee, codFee: f.codFee, attempts: 0, createdDate: today(ctx) }, await expectedDate(ctx, today(ctx), data.serviceType, data.areaId)));
     }
     let out: Record<string, unknown> = { ...existing!.data }; for (const k of EDITABLE) if (k in data) out[k] = data[k];
     if (['lat', 'lng', 'windowFrom', 'windowTo'].some((k) => k in data)) out = placeAndWindow(ctx, out);
-    if (out.areaId !== existing!.data.areaId) { const was = existing!.data.areaId ? ctx.get(String(existing!.data.areaId))?.data.name : undefined; if (out.areaId && (!out.recipientCity || out.recipientCity === was)) out.recipientCity = null; out.expectedDate = expectedDate(ctx, String(existing!.data.createdDate), out.serviceType, out.areaId); }
-    if (existing!.data.status === 'created' && (out.areaId !== existing!.data.areaId || out.branchId !== existing!.data.branchId)) Object.assign(out, routed(ctx, out, String(out.expectedDate))); // not moved yet: plan again
-    city(out);
+    if (out.areaId !== existing!.data.areaId) { const was = existing!.data.areaId ? (await ctx.get(String(existing!.data.areaId)))?.data.name : undefined; if (out.areaId && (!out.recipientCity || out.recipientCity === was)) out.recipientCity = null; out.expectedDate = await expectedDate(ctx, String(existing!.data.createdDate), out.serviceType, out.areaId); }
+    if (existing!.data.status === 'created' && (out.areaId !== existing!.data.areaId || out.branchId !== existing!.data.branchId)) Object.assign(out, await routed(ctx, out, String(out.expectedDate))); // not moved yet: plan again
+    await city(out);
     const prev = String(existing!.data.status), next = String(out.status);
     if (next !== prev) {
       if (!S_NEXT[prev]?.includes(next)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change shipment from ${prev} to ${next}`);
       if (next === 'out_for_delivery' && !existing!.data.driverId) ctx.fail(409, 'NOT_DISPATCHED', 'Assign a driver before sending the shipment out for delivery');
       if (next === 'out_for_delivery' && out.nextLineId) ctx.fail(409, 'ROUTE_PENDING', 'The shipment has not reached its delivery hub yet');
-      if (next === 'at_hub' && !out.currentHubId) out.currentHubId = (out.route as RouteRow[] | undefined)?.[0]?.hubId ?? hubOf(ctx, out.branchId) ?? null; // received at the first hub
+      if (next === 'at_hub' && !out.currentHubId) out.currentHubId = (out.route as RouteRow[] | undefined)?.[0]?.hubId ?? await hubOf(ctx, out.branchId) ?? null; // received at the first hub
       if (next === 'failed_attempt') out.attempts = Number(existing!.data.attempts ?? 0) + 1;
       if (next === 'delivered') { out.deliveredAt = ctx.now.toISOString(); out.deliveredDate = today(ctx); out.onTime = !out.expectedDate || String(out.deliveredDate) <= String(out.expectedDate); }
     }
     return out;
   },
-  afterSave: (ctx, { action, record, previous }) => {
-    if (action === 'create') { if (record.data.requestId) ctx.patch(String(record.data.requestId), { status: 'converted', shipmentId: record.id, customerId: record.data.senderId }); return void event(ctx, record.id, 'created'); } // the web request becomes this shipment
+  afterSave: async (ctx, { action, record, previous }) => {
+    if (action === 'create') { if (record.data.requestId) await ctx.patch(String(record.data.requestId), { status: 'converted', shipmentId: record.id, customerId: record.data.senderId }); return void event(ctx, record.id, 'created'); } // the web request becomes this shipment
     const d = record.data; if (d.status === previous!.data.status) return;
-    event(ctx, record.id, String(d.status), d.status === 'failed_attempt' && d.failureReason ? String(d.failureReason) : undefined);
-    if (d.status === 'at_hub') boardNextTrip(ctx, record); // sorted: it waits for the next trip of its line
-    const closeAssignments = (to: string) => activeAssignments(ctx, record.id).forEach((a) => ctx.patch(a.id, { status: to }));
+    await event(ctx, record.id, String(d.status), d.status === 'failed_attempt' && d.failureReason ? String(d.failureReason) : undefined);
+    if (d.status === 'at_hub') await boardNextTrip(ctx, record); // sorted: it waits for the next trip of its line
+    const closeAssignments = async (to: string) => await forEachSeq(await activeAssignments(ctx, record.id), async (a) => await ctx.patch(a.id, { status: to }));
     if (d.status === 'delivered') {
-      closeAssignments('completed');
-      if (Number(d.codAmount) > 0) ctx.create('cashCollection', { shipmentId: record.id, driverId: d.driverId, senderId: d.senderId, amount: d.codAmount, status: 'collected', collectedAt: ctx.now.toISOString() });
-      invoiceShipment(ctx, ctx.get(record.id)!);
-    } else if (d.status === 'returned') { closeAssignments('completed'); invoiceShipment(ctx, ctx.get(record.id)!); }
-    else if (d.status === 'cancelled') closeAssignments('cancelled');
-    else if (d.status === 'failed_attempt' && Number(d.attempts) >= 3) { ctx.patch(record.id, { status: 'returned' }); event(ctx, record.id, 'returned', 'Maximum delivery attempts reached'); closeAssignments('completed'); invoiceShipment(ctx, ctx.get(record.id)!); }
+      await closeAssignments('completed');
+      if (Number(d.codAmount) > 0) await ctx.create('cashCollection', { shipmentId: record.id, driverId: d.driverId, senderId: d.senderId, amount: d.codAmount, status: 'collected', collectedAt: ctx.now.toISOString() });
+      await invoiceShipment(ctx, (await ctx.get(record.id))!);
+    } else if (d.status === 'returned') { await closeAssignments('completed'); await invoiceShipment(ctx, (await ctx.get(record.id))!); }
+    else if (d.status === 'cancelled') await closeAssignments('cancelled');
+    else if (d.status === 'failed_attempt' && Number(d.attempts) >= 3) { await ctx.patch(record.id, { status: 'returned' }); await event(ctx, record.id, 'returned', 'Maximum delivery attempts reached'); await closeAssignments('completed'); await invoiceShipment(ctx, (await ctx.get(record.id))!); }
   } };
 
 const A_NEXT: Record<string, string[]> = { assigned: ['accepted', 'cancelled'], accepted: ['cancelled'] };
@@ -129,32 +130,32 @@ const assignment: EntityDef = { key: 'assignment', module: 'dispatch', labelEn: 
   fields: { shipmentId: { type: 'ref', entity: 'shipment', required: true }, driverId: { type: 'ref', entity: 'driver', required: true }, vehicleId: { type: 'ref', entity: 'fleetVehicle' },
     status: { type: 'enum', values: ['assigned', 'accepted', 'completed', 'cancelled'], default: 'assigned' },
     score: { type: 'int', readonly: true }, reason: { type: 'string', readonly: true }, routeId: { type: 'ref', entity: 'deliveryRoute', readonly: true }, seq: { type: 'int', readonly: true } }, // how well the chosen driver fits (0-100) and why, written when assigned
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') {
-      const s = ctx.get(String(data.shipmentId))!;
+      const s = (await ctx.get(String(data.shipmentId)))!;
       if (!['created', 'picked_up', 'at_hub', 'failed_attempt'].includes(String(s.data.status))) ctx.fail(409, 'NOT_DISPATCHABLE', 'This shipment cannot be dispatched in its current state');
-      if (activeAssignments(ctx, s.id).length) ctx.fail(409, 'ALREADY_ASSIGNED', 'The shipment already has an active assignment');
-      const d = ctx.get(String(data.driverId))!; if (!data.vehicleId && d.data.vehicleId) data = { ...data, vehicleId: d.data.vehicleId }; // the driver's usual vehicle
+      if ((await activeAssignments(ctx, s.id)).length) ctx.fail(409, 'ALREADY_ASSIGNED', 'The shipment already has an active assignment');
+      const d = (await ctx.get(String(data.driverId)))!; if (!data.vehicleId && d.data.vehicleId) data = { ...data, vehicleId: d.data.vehicleId }; // the driver's usual vehicle
       if (d.data.active === false) ctx.fail(409, 'DRIVER_INACTIVE', 'The driver is not active');
       if (d.data.licenseExpiry && String(d.data.licenseExpiry) < today(ctx)) ctx.fail(409, 'LICENSE_EXPIRED', "The driver's licence has expired");
       if (data.vehicleId) {
-        const v = ctx.get(String(data.vehicleId))!; if (v.data.status !== 'active') ctx.fail(409, 'VEHICLE_UNAVAILABLE', 'The vehicle is not available');
-        const load = ctx.find('assignment', { vehicleId: v.id }).filter((a) => ACTIVE_A.includes(String(a.data.status))).reduce((t, a) => t + Number(ctx.get(String(a.data.shipmentId))!.data.weightGrams), 0);
+        const v = (await ctx.get(String(data.vehicleId)))!; if (v.data.status !== 'active') ctx.fail(409, 'VEHICLE_UNAVAILABLE', 'The vehicle is not available');
+        const load = await reduceSeq((await ctx.find('assignment', { vehicleId: v.id })).filter((a) => ACTIVE_A.includes(String(a.data.status))), async (t, a) => t + Number((await ctx.get(String(a.data.shipmentId)))!.data.weightGrams), 0);
         if (load + Number(s.data.weightGrams) > Number(v.data.capacityKg) * 1000) ctx.fail(409, 'OVER_CAPACITY', 'The vehicle capacity would be exceeded');
       }
-      const fit = evaluate(ctx, dispatchEnv(ctx), s, d, currentPool(ctx));
+      const fit = await evaluate(ctx, await dispatchEnv(ctx), s, d, await currentPool(ctx));
       return { ...data, status: 'assigned', ...(fit.ok ? { score: fit.score, reason: fit.reason } : { score: 0, reason: fit.why }) };
     }
     const next = String(data.status); const prev = String(existing!.data.status);
     if (next !== prev) {
       if (!A_NEXT[prev]?.includes(next)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change assignment from ${prev} to ${next}`);
-      if (next === 'cancelled' && ctx.get(String(existing!.data.shipmentId))!.data.status === 'out_for_delivery') ctx.fail(409, 'CANNOT_CANCEL_IN_TRANSIT', 'The shipment is already out for delivery');
+      if (next === 'cancelled' && (await ctx.get(String(existing!.data.shipmentId)))!.data.status === 'out_for_delivery') ctx.fail(409, 'CANNOT_CANCEL_IN_TRANSIT', 'The shipment is already out for delivery');
     }
     return { ...existing!.data, status: next };
   },
-  afterSave: (ctx, { action, record, previous }) => {
-    if (action === 'create') { ctx.patch(String(record.data.shipmentId), { driverId: record.data.driverId, vehicleId: record.data.vehicleId ?? null }); return void event(ctx, String(record.data.shipmentId), 'assigned'); }
-    if (record.data.status === 'cancelled' && previous!.data.status !== 'cancelled') { ctx.patch(String(record.data.shipmentId), { driverId: null, vehicleId: null }); event(ctx, String(record.data.shipmentId), 'unassigned'); }
+  afterSave: async (ctx, { action, record, previous }) => {
+    if (action === 'create') { await ctx.patch(String(record.data.shipmentId), { driverId: record.data.driverId, vehicleId: record.data.vehicleId ?? null }); return void event(ctx, String(record.data.shipmentId), 'assigned'); }
+    if (record.data.status === 'cancelled' && previous!.data.status !== 'cancelled') { await ctx.patch(String(record.data.shipmentId), { driverId: null, vehicleId: null }); await event(ctx, String(record.data.shipmentId), 'unassigned'); }
   } };
 
 const fleetExpense: EntityDef = { key: 'fleetExpense', module: 'fleetExpenses', labelEn: 'Fleet expense', labelAr: 'مصروف أسطول', titleField: '$code', subtitleField: 'type', autoCode: 'FX-', noUpdate: true, noDelete: true, filterable: ['vehicleId', 'driverId', 'type', 'date'],
@@ -212,11 +213,11 @@ export const fleet: ProductDef = {
   ],
   publicForms: [{ key: 'shippingRequest', entity: 'shippingRequest', fields: ['name', 'phone', 'pickupAddress', 'dropAddress', 'weightGrams', 'serviceType', 'description'] }, { key: 'inquiry', entity: 'inquiry', fields: ['name', 'phone', 'email', 'message'] }],
   publicActions: [
-    { key: 'quote', method: 'POST', write: false, handler: (ctx, b) => computeFee(ctx, { serviceType: b.serviceType, weightGrams: b.weightGrams, codAmount: b.codAmount }) },
-    { key: 'track', method: 'GET', write: false, handler: (ctx, q) => {
-      const s = ctx.byCode('shipment', String(q.code ?? '').toUpperCase()); const phone = normPhone(q.phone); const sender = s && ctx.get(String(s.data.senderId));
+    { key: 'quote', method: 'POST', write: false, handler: async (ctx, b) => await computeFee(ctx, { serviceType: b.serviceType, weightGrams: b.weightGrams, codAmount: b.codAmount }) },
+    { key: 'track', method: 'GET', write: false, handler: async (ctx, q) => {
+      const s = await ctx.byCode('shipment', String(q.code ?? '').toUpperCase()); const phone = normPhone(q.phone); const sender = s && await ctx.get(String(s.data.senderId));
       if (!s || !phone || (s.data.recipientPhone !== phone && sender?.data.phone !== phone)) ctx.fail(404, 'NOT_FOUND', 'Shipment not found');
-      const timeline = ctx.find('trackingEvent', { shipmentId: s!.id }).sort((a, b) => Number(a.data.seq) - Number(b.data.seq)).filter((e) => !['assigned', 'unassigned'].includes(String(e.data.status))).map((e) => ({ status: e.data.status, at: e.data.at }));
+      const timeline = (await ctx.find('trackingEvent', { shipmentId: s!.id })).sort((a, b) => Number(a.data.seq) - Number(b.data.seq)).filter((e) => !['assigned', 'unassigned'].includes(String(e.data.status))).map((e) => ({ status: e.data.status, at: e.data.at }));
       return { code: s!.code, status: s!.data.status, serviceType: s!.data.serviceType, recipientCity: s!.data.recipientCity, createdDate: s!.data.createdDate, expectedDate: s!.data.expectedDate ?? null, deliveredAt: s!.data.deliveredAt ?? null, timeline };
     } },
   ],

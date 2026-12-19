@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { auditLogs, customFields, type CustomFieldOption, type Db } from '@codela/db';
+import { auditLogs, customFields, type CustomFieldOption, type Db, withTransaction, getOne } from '@codela/db';
 import { requirePermission } from '../auth';
 import { HttpError, notFound } from '../errors';
 import type { EntityDef, FieldDef, FieldType, ProductDef } from './framework';
@@ -15,25 +15,25 @@ export const CUSTOM_TYPES = ['string', 'text', 'int', 'money', 'date', 'bool', '
 export const MAX_FIELDS_PER_ENTITY = 30;
 
 // ---------- data functions (async: the routes do not change when the data layer moves) ----------
-const rowsNow = (db: Db, tenantId: string) => db.select().from(customFields).where(eq(customFields.tenantId, tenantId)).orderBy(customFields.createdAt, customFields.key).all();
-export async function listCustomFields(db: Db, tenantId: string): Promise<CustomFieldRow[]> { return rowsNow(db, tenantId); }
+const rowsNow = async (db: Db, tenantId: string) => await db.select().from(customFields).where(eq(customFields.tenantId, tenantId)).orderBy(customFields.createdAt, customFields.key);
+export async function listCustomFields(db: Db, tenantId: string): Promise<CustomFieldRow[]> { return await rowsNow(db, tenantId); }
 export async function addCustomField(db: Db, tenantId: string, actorId: string, f: { entity: string; labelAr: string; labelEn: string; type: string; options: CustomFieldOption[]; inList: boolean }): Promise<CustomFieldRow> {
-  return db.transaction((tx) => {
-    const mine = tx.select({ key: customFields.key }).from(customFields).where(and(eq(customFields.tenantId, tenantId), eq(customFields.entity, f.entity))).all();
+  return await withTransaction(db, async (tx) => {
+    const mine = await tx.select({ key: customFields.key }).from(customFields).where(and(eq(customFields.tenantId, tenantId), eq(customFields.entity, f.entity)));
     if (mine.length >= MAX_FIELDS_PER_ENTITY) throw new HttpError(409, 'CONFLICT', 'This record type has reached the maximum number of extra fields');
     const n = mine.reduce((m, x) => Math.max(m, Number(x.key.slice(3)) || 0), 0) + 1; // keys are never reused: old values of a hidden field stay its own
-    const row = tx.insert(customFields).values({ tenantId, ...f, key: `cf_${n}` }).returning().get();
-    tx.insert(auditLogs).values({ action: 'custom_field.created', tenantId, actorId, entity: f.entity, entityId: row.id, meta: { key: row.key, type: row.type } }).run();
+    const row = await getOne(tx.insert(customFields).values({ tenantId, ...f, key: `cf_${n}` }).returning());
+    await tx.insert(auditLogs).values({ action: 'custom_field.created', tenantId, actorId, entity: f.entity, entityId: row.id, meta: { key: row.key, type: row.type } });
     bump(tenantId); return row;
   });
 }
 /** Labels, list values (added, renamed - never taken away, records may hold them), "show in list" and hidden. The type never changes. */
 export async function updateCustomField(db: Db, tenantId: string, actorId: string, id: string, patch: { labelAr?: string; labelEn?: string; options?: CustomFieldOption[]; inList?: boolean; hidden?: boolean }): Promise<CustomFieldRow | undefined> {
-  return db.transaction((tx) => {
-    const cur = tx.select().from(customFields).where(and(eq(customFields.id, id), eq(customFields.tenantId, tenantId))).get(); if (!cur) return undefined;
+  return await withTransaction(db, async (tx) => {
+    const cur = await getOne(tx.select().from(customFields).where(and(eq(customFields.id, id), eq(customFields.tenantId, tenantId)))); if (!cur) return undefined;
     if (patch.options && cur.options.some((o) => !patch.options!.some((x) => x.value === o.value))) throw new HttpError(409, 'CONFLICT', 'A list value in use cannot be removed; rename it instead');
-    const row = tx.update(customFields).set({ ...patch, updatedAt: new Date().toISOString() }).where(eq(customFields.id, id)).returning().get();
-    tx.insert(auditLogs).values({ action: patch.hidden === true ? 'custom_field.hidden' : 'custom_field.updated', tenantId, actorId, entity: cur.entity, entityId: id, meta: { key: cur.key } }).run();
+    const row = await getOne(tx.update(customFields).set({ ...patch, updatedAt: new Date().toISOString() }).where(eq(customFields.id, id)).returning());
+    await tx.insert(auditLogs).values({ action: patch.hidden === true ? 'custom_field.hidden' : 'custom_field.updated', tenantId, actorId, entity: cur.entity, entityId: id, meta: { key: cur.key } });
     bump(tenantId); return row;
   });
 }
@@ -48,11 +48,11 @@ export function fieldDefOf(r: Pick<CustomFieldRow, 'type' | 'labelAr' | 'labelEn
 }
 /** The shared product with this business's extra fields added to its record types (same object when it has none). */
 const BASE = Symbol('customFieldsBase');
-export function withCustomFields(db: Db, tenantId: string, given: ProductDef): ProductDef {
+export async function withCustomFields(db: Db, tenantId: string, given: ProductDef): Promise<ProductDef> {
   const p = (given as unknown as Record<symbol, ProductDef | undefined>)[BASE] ?? given; // a product that already has them is extended from its base, not twice
   const ver = versions.get(tenantId) ?? 0; const hit = cache.get(tenantId); const now = Date.now();
   if (hit && hit.ver === ver && hit.base === p && now - hit.at < TTL_MS) return hit.product;
-  const rows = rowsNow(db, tenantId); let product = p;
+  const rows = await rowsNow(db, tenantId); let product = p;
   if (rows.length) {
     const by = new Map<string, CustomFieldRow[]>(); for (const r of rows) by.set(r.entity, [...(by.get(r.entity) ?? []), r]);
     product = { ...p, entities: p.entities.map((e): EntityDef => {
@@ -70,13 +70,13 @@ export function withCustomFields(db: Db, tenantId: string, given: ProductDef): P
 // ---------- routes (Settings -> extra fields) ----------
 const label = z.string().trim().min(1).max(80);
 const option = z.object({ value: z.string().regex(/^[a-z0-9_]{1,40}$/), ar: label, en: label });
-export function customFieldsRouter(db: Db, productOf: (db: Db, tenantId: string) => ProductDef) {
+export function customFieldsRouter(db: Db, productOf: (db: Db, tenantId: string) => Promise<ProductDef>) {
   const r = Router(); const guard = requirePermission('tenant.settings');
   r.get('/custom-fields', guard, async (req, res, next) => { try { res.json({ data: await listCustomFields(db, req.auth!.tenantId) }); } catch (e) { next(e); } });
   r.post('/custom-fields', guard, async (req, res, next) => {
     try {
       const b = z.object({ entity: z.string().max(60), labelAr: label, labelEn: label, type: z.enum(CUSTOM_TYPES), options: z.array(option).max(50).default([]), inList: z.boolean().default(false) }).parse(req.body);
-      const def = productOf(db, req.auth!.tenantId).entities.find((e) => e.key === b.entity); if (!def) throw new HttpError(400, 'VALIDATION_ERROR', 'Unknown entity');
+      const def = (await productOf(db, req.auth!.tenantId)).entities.find((e) => e.key === b.entity); if (!def) throw new HttpError(400, 'VALIDATION_ERROR', 'Unknown entity');
       if (b.type === 'enum' ? b.options.length < 2 : b.options.length) throw new HttpError(400, 'VALIDATION_ERROR', 'A list field needs at least two values');
       if (new Set(b.options.map((o) => o.value)).size !== b.options.length) throw new HttpError(400, 'VALIDATION_ERROR', 'Each list value must be different');
       res.status(201).json({ data: await addCustomField(db, req.auth!.tenantId, req.auth!.userId, b) });

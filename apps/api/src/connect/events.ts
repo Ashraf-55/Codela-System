@@ -34,17 +34,17 @@ export function eventData(def: EntityDef, rec: RecordRow) {
  * Queues the webhook deliveries for one record change, inside the change's own transaction (so a rolled-back change sends nothing).
  * Costs one indexed read when the business has no active endpoint.
  */
-export function emitRecordEvent(db: Db, tenantId: string, def: EntityDef, action: 'created' | 'updated' | 'deleted', rec: RecordRow, previous?: RecordRow) {
-  const eps = db.select({ id: webhookEndpoints.id, events: webhookEndpoints.events, createdBy: webhookEndpoints.createdBy }).from(webhookEndpoints)
-    .where(and(eq(webhookEndpoints.tenantId, tenantId), eq(webhookEndpoints.status, 'active'))).all();
+export async function emitRecordEvent(db: Db, tenantId: string, def: EntityDef, action: 'created' | 'updated' | 'deleted', rec: RecordRow, previous?: RecordRow) {
+  const eps = await db.select({ id: webhookEndpoints.id, events: webhookEndpoints.events, createdBy: webhookEndpoints.createdBy }).from(webhookEndpoints)
+    .where(and(eq(webhookEndpoints.tenantId, tenantId), eq(webhookEndpoints.status, 'active')));
   if (!eps.length) return;
   const types: string[] = [`${def.key}.${action}`];
   const prevStatus = previous?.data.status; const status = rec.data.status;
   if (action === 'updated' && previous && typeof status === 'string' && status !== prevStatus) types.push(`${def.key}.status_changed`);
-  const perms = new Map<string, string[]>(); const can = (userId: string) => { if (!perms.has(userId)) perms.set(userId, activeRole(db, userId, tenantId)?.permissions ?? []); return hasPermission(perms.get(userId)!, `${def.module}.read`); };
+  const perms = new Map<string, string[]>(); const can = async (userId: string) => { if (!perms.has(userId)) perms.set(userId, (await activeRole(db, userId, tenantId))?.permissions ?? []); return hasPermission(perms.get(userId)!, `${def.module}.read`); };
   const data = eventData(def, rec);
   for (const type of types) {
     const body = { id: randomUUID(), type, createdAt: new Date().toISOString(), data: type.endsWith('.status_changed') ? { ...data, previousStatus: prevStatus ?? null } : data };
-    for (const ep of eps) if (subscribed(ep.events, type) && can(ep.createdBy)) enqueueWebhook(db, tenantId, ep.id, type, body);
+    for (const ep of eps) if (subscribed(ep.events, type) && await can(ep.createdBy)) await enqueueWebhook(db, tenantId, ep.id, type, body);
   }
 }

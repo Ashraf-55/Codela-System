@@ -33,7 +33,7 @@ describe("routes use the business's local day, not the UTC date", () => {
   });
 
   // audit M-8: the client portals took "today" from the UTC clock too
-  const portalUser = async (app: ReturnType<typeof build>, slug: string, email: string) => {
+  const portalUser = async (app: Awaited<ReturnType<typeof build>>, slug: string, email: string) => {
     const agent = request.agent(app); const H = `${slug}.codela.test`;
     const r = await agent.post('/api/v1/public/portal/register').set('Host', H).send({ name: 'Client', email, password: 'Str0ng-Pass!1' }); expect(r.status).toBe(201);
     return { get: (u: string) => agent.get(u).set('Host', H), post: (u: string, b: object = {}) => agent.post(u).set('Host', H).set('x-csrf-token', r.body.data.csrfToken as string).send(b) };

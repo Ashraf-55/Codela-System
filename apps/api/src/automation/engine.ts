@@ -9,6 +9,8 @@ import { validateData, type EntityDef, type FieldDef, type HookCtx, type Product
 import { messageAboutRecord } from '../products/status-notify';
 import { withCustomFields } from '../products/custom-fields';
 import { enabledRulesNow, recordRunNow, workRunsSinceNow, type RuleInput, type RuleRow } from './store';
+import { withTransaction } from '@codela/db';
+import { mapSeq } from '../async-seq';
 
 /* Automation rules ("when X happens, do Y") written by a business. They run on the one record-event point, products/store.ts `recordEvent`,
  * which also queues the webhooks (Codela Connect): every create and update, inside the record's own transaction. Each rule's actions run in a savepoint, so a failing rule is logged and rolled back alone
@@ -25,7 +27,7 @@ const OPS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains', 'empty', 'not_em
 type Op = { action: 'create' | 'update'; record: RecordRow; previous?: RecordRow };
 type Ctx = { db: Db; tenantId: string; userId: string | null; product: ProductDef };
 /** The normal create / update paths (products/store.ts), handed in by the event point so this module never imports the store back. */
-export interface Writes { create: (c: Ctx, def: EntityDef, input: unknown) => RecordRow; update: (c: Ctx, def: EntityDef, id: string, input: unknown) => RecordRow }
+export interface Writes { create: (c: Ctx, def: EntityDef, input: unknown) => Promise<RecordRow>; update: (c: Ctx, def: EntityDef, id: string, input: unknown) => Promise<RecordRow> }
 interface Chain { depth: number; fired: Set<string> }
 const chain = new AsyncLocalStorage<Chain>();
 
@@ -71,11 +73,11 @@ const fill = (text: string, def: EntityDef, r: RecordRow) => text.replace(/\{(co
 const valueOf = (v: AutomationValue, r: RecordRow) => ('from' in v ? (v.from === '$id' ? r.id : v.from === '$code' ? r.code : r.data[v.from]) : v.value);
 const entityOf = (p: ProductDef, key: string) => p.entities.find((e) => e.key === key);
 /** The person a record is about: the record itself when it carries an e-mail or phone, else the first linked record that does (or the one named by `via`). */
-function contactOf(ctx: HookCtx, def: EntityDef, r: RecordRow, via?: string): Record<string, unknown> | undefined {
+async function contactOf(ctx: HookCtx, def: EntityDef, r: RecordRow, via?: string): Promise<Record<string, unknown> | undefined> {
   const has = (d?: Record<string, unknown>) => !!d && (typeof d.email === 'string' || typeof d.phone === 'string');
-  if (via) return def.fields[via]?.type === 'ref' && typeof r.data[via] === 'string' ? ctx.get(String(r.data[via]))?.data : undefined;
+  if (via) return def.fields[via]?.type === 'ref' && typeof r.data[via] === 'string' ? (await ctx.get(String(r.data[via])))?.data : undefined;
   if (has(r.data)) return r.data;
-  for (const [k, f] of Object.entries(def.fields)) if (f.type === 'ref' && typeof r.data[k] === 'string') { const d = ctx.get(String(r.data[k]))?.data; if (has(d)) return d; }
+  for (const [k, f] of Object.entries(def.fields)) if (f.type === 'ref' && typeof r.data[k] === 'string') { const d = (await ctx.get(String(r.data[k])))?.data; if (has(d)) return d; }
   return undefined;
 }
 
@@ -87,19 +89,19 @@ function permissionFor(p: ProductDef, def: EntityDef, a: AutomationAction): stri
   const target = entityOf(p, a.entity); return target ? `${target.module}.create` : '-';
 }
 
-function runAction(ctx: HookCtx, w: Writes, p: ProductDef, def: EntityDef, rec: RecordRow, ownerId: string, a: AutomationAction): Record<string, unknown> {
+async function runAction(ctx: HookCtx, w: Writes, p: ProductDef, def: EntityDef, rec: RecordRow, ownerId: string, a: AutomationAction): Promise<Record<string, unknown>> {
   const c: Ctx = { db: ctx.db, tenantId: ctx.tenantId, userId: ownerId, product: p };
   switch (a.type) {
-    case 'notify_team': notifyTenant(ctx.db, ctx.tenantId, 'automation', fill(a.title, def, rec).slice(0, 200), fill(a.body ?? '', def, rec).slice(0, 1000)); return { type: a.type };
+    case 'notify_team': await notifyTenant(ctx.db, ctx.tenantId, 'automation', fill(a.title, def, rec).slice(0, 200), fill(a.body ?? '', def, rec).slice(0, 1000)); return { type: a.type };
     case 'notify_customer': {
-      const person = contactOf(ctx, def, rec, a.via); const channel = person ? messageAboutRecord(ctx, rec, person, { status: String(rec.data.status ?? ''), title: titleOf(def, rec) }) : null;
+      const person = await contactOf(ctx, def, rec, a.via); const channel = person ? await messageAboutRecord(ctx, rec, person, { status: String(rec.data.status ?? ''), title: titleOf(def, rec) }) : null;
       if (!channel) throw new HttpError(422, 'NO_CONTACT', 'This record has no customer e-mail or phone to message');
       return { type: a.type, channel };
     }
-    case 'set_field': { w.update(c, def, rec.id, { [a.field]: a.value }); return { type: a.type, field: a.field }; }
+    case 'set_field': { await w.update(c, def, rec.id, { [a.field]: a.value }); return { type: a.type, field: a.field }; }
     case 'create_record': {
-      const target = entityOf(p, a.entity)!; assertWithinLimit(ctx.db, ctx.tenantId, 'maxRecords');
-      const made = w.create(c, target, Object.fromEntries(Object.entries(a.data).map(([k, v]) => [k, valueOf(v, rec)])));
+      const target = entityOf(p, a.entity)!; await assertWithinLimit(ctx.db, ctx.tenantId, 'maxRecords');
+      const made = await w.create(c, target, Object.fromEntries(Object.entries(a.data).map(([k, v]) => [k, valueOf(v, rec)])));
       return { type: a.type, entity: a.entity, recordId: made.id, code: made.code };
     }
   }
@@ -109,32 +111,32 @@ const errorOf = (e: unknown) => (e instanceof HttpError ? { code: e.code, messag
 /** Rules already run in a top-level transaction: a hook that patches the record it is saving makes a second event in the same save, and a rule acts once. */
 const firedIn = new WeakMap<object, Set<string>>();
 /** Runs the business's enabled rules of this entity that match this record event; true when any rule was considered. Called from store.ts `recordEvent` only. */
-export function runAutomations(ctx: HookCtx, w: Writes, shared: ProductDef, sharedDef: EntityDef, op: Op): boolean {
+export async function runAutomations(ctx: HookCtx, w: Writes, shared: ProductDef, sharedDef: EntityDef, op: Op): Promise<boolean> {
   if (!ctx?.db || !ctx.tenantId) return false;
-  const found = enabledRulesNow(ctx.db, ctx.tenantId, sharedDef.key); if (!found.length) return false; // one indexed read when the business has no rule here
-  const p = withCustomFields(ctx.db, ctx.tenantId, shared); const def = p.entities.find((e) => e.key === sharedDef.key) ?? sharedDef; // the business's own fields count too
+  const found = await enabledRulesNow(ctx.db, ctx.tenantId, sharedDef.key); if (!found.length) return false; // one indexed read when the business has no rule here
+  const p = await withCustomFields(ctx.db, ctx.tenantId, shared); const def = p.entities.find((e) => e.key === sharedDef.key) ?? sharedDef; // the business's own fields count too
   const rules = found.filter((r) => ruleMatches(def, r, op));
   if (!rules.length) return false;
   let cur = chain.getStore();
   if (!cur) { let fired = firedIn.get(ctx.db); if (!fired) { fired = new Set(); firedIn.set(ctx.db, fired); } cur = { depth: 0, fired }; }
   const event = op.action === 'create' ? 'created' : 'updated'; const rec = op.record;
   for (const rule of rules) {
-    const log = (status: string, detail: Record<string, unknown> = {}) => recordRunNow(ctx.db, { tenantId: ctx.tenantId, ruleId: rule.id, ownerId: rule.ownerId, entity: def.key, recordId: rec.id, event, status, depth: cur.depth, detail });
+    const log = async (status: string, detail: Record<string, unknown> = {}) => await recordRunNow(ctx.db, { tenantId: ctx.tenantId, ruleId: rule.id, ownerId: rule.ownerId, entity: def.key, recordId: rec.id, event, status, depth: cur.depth, detail });
     const key = `${rule.id}:${rec.id}`;
-    if (cur.fired.has(key)) { log('skipped_loop'); continue; } // a rule acts at most once on a record per chain of events: no ping-pong between rules
-    if (cur.depth >= MAX_DEPTH) { log('skipped_depth'); continue; }
-    if (workRunsSinceNow(ctx.db, ctx.tenantId, new Date(Date.now() - 3_600_000).toISOString()) >= runsPerHour()) { log('rate_limited'); continue; }
+    if (cur.fired.has(key)) { await log('skipped_loop'); continue; } // a rule acts at most once on a record per chain of events: no ping-pong between rules
+    if (cur.depth >= MAX_DEPTH) { await log('skipped_depth'); continue; }
+    if (await workRunsSinceNow(ctx.db, ctx.tenantId, new Date(Date.now() - 3_600_000).toISOString()) >= runsPerHour()) { await log('rate_limited'); continue; }
     cur.fired.add(key);
-    const access = activeRole(ctx.db, rule.ownerId, ctx.tenantId);
+    const access = await activeRole(ctx.db, rule.ownerId, ctx.tenantId);
     const missing = !access ? 'owner_inactive' : rule.actions.map((a) => permissionFor(p, def, a)).find((perm) => perm && !hasPermission(access.permissions, perm));
-    if (missing) { log('no_permission', { missing }); continue; }
+    if (missing) { await log('no_permission', { missing }); continue; }
     try {
-      const done = chain.run({ depth: cur.depth + 1, fired: cur.fired }, () => ctx.db.transaction((tx) => {
+      const done = await chain.run({ depth: cur.depth + 1, fired: cur.fired }, async () => await withTransaction(ctx.db, async (tx) => {
         const inner: HookCtx = { ...ctx, db: tx as unknown as Db };
-        return rule.actions.map((a) => runAction(inner, w, p, def, rec, rule.ownerId, a));
+        return await mapSeq(rule.actions, async (a) => await runAction(inner, w, p, def, rec, rule.ownerId, a));
       }));
-      log('ok', { actions: done });
-    } catch (e) { log('failed', { error: errorOf(e) }); }
+      await log('ok', { actions: done });
+    } catch (e) { await log('failed', { error: errorOf(e) }); }
   }
   return true;
 }

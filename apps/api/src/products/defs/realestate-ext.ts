@@ -6,9 +6,9 @@ export const AMENITIES = ['elevator', 'parking', 'garden', 'security', 'pool', '
 
 const INST_OPEN = ['pending', 'partial'];
 /** The deal or contract an instalment belongs to must still be alive (not cancelled / ended). */
-function owner(ctx: HookCtx, d: Record<string, unknown>) {
+async function owner(ctx: HookCtx, d: Record<string, unknown>) {
   if (!!d.dealId === !!d.contractId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of dealId or contractId');
-  const o = ctx.get(String(d.dealId ?? d.contractId));
+  const o = await ctx.get(String(d.dealId ?? d.contractId));
   if (!o || o.entityType !== (d.dealId ? 'saleDeal' : 'rentalContract')) ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown deal or contract');
   return o!;
 }
@@ -19,9 +19,9 @@ export const installment: EntityDef = { key: 'installment', module: 'installment
     seq: { type: 'int', min: 1, max: 1000, default: 1 }, dueDate: { type: 'date', required: true }, amount: { type: 'money', min: 1, required: true },
     status: { type: 'enum', values: ['pending', 'partial', 'paid', 'cancelled'], default: 'pending' }, note: { type: 'string', max: 200 },
     paidAmount: { type: 'money', readonly: true }, clientId: { type: 'ref', entity: 'client', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') {
-      const o = owner(ctx, data); if (['cancelled', 'ended', 'terminated'].includes(String(o.data.status))) ctx.fail(409, 'NOT_AVAILABLE', 'This deal or contract is closed');
+      const o = await owner(ctx, data); if (['cancelled', 'ended', 'terminated'].includes(String(o.data.status))) ctx.fail(409, 'NOT_AVAILABLE', 'This deal or contract is closed');
       if (String(data.status ?? 'pending') !== 'pending') ctx.fail(409, 'INVALID_TRANSITION', 'New instalments start as pending');
       return { ...data, status: 'pending', paidAmount: 0, clientId: o.data.clientId };
     }
@@ -37,14 +37,14 @@ export const installmentPayment: EntityDef = { key: 'installmentPayment', module
   fields: { installmentId: { type: 'ref', entity: 'installment', required: true }, amount: { type: 'money', min: 1, required: true },
     method: { type: 'enum', values: ['cash', 'bank_transfer', 'cheque', 'card', 'instapay'], default: 'cash' }, paidOn: { type: 'date' }, note: { type: 'string', max: 200 } },
   // A collection is a ledger line: it is never edited or deleted (a mistake is corrected by the office, not rewritten). The instalment total moves in the same transaction.
-  beforeSave: (ctx, { data }) => {
-    const i = ctx.get(String(data.installmentId))!; if (!INST_OPEN.includes(String(i.data.status))) ctx.fail(409, 'NOT_PAYABLE', 'This instalment is already paid or cancelled');
+  beforeSave: async (ctx, { data }) => {
+    const i = (await ctx.get(String(data.installmentId)))!; if (!INST_OPEN.includes(String(i.data.status))) ctx.fail(409, 'NOT_PAYABLE', 'This instalment is already paid or cancelled');
     const left = Number(i.data.amount) - Number(i.data.paidAmount ?? 0); if (Number(data.amount) > left) ctx.fail(409, 'OVERPAYMENT', 'The payment is more than the remaining amount of the instalment');
-    return { ...data, paidOn: data.paidOn ?? tenantLocalNow(ctx).date };
+    return { ...data, paidOn: data.paidOn ?? (await tenantLocalNow(ctx)).date };
   },
-  afterSave: (ctx, { record }) => {
-    const i = ctx.get(String(record.data.installmentId))!; const paid = Number(i.data.paidAmount ?? 0) + Number(record.data.amount);
-    ctx.patch(i.id, { paidAmount: paid, status: paid >= Number(i.data.amount) ? 'paid' : 'partial' });
+  afterSave: async (ctx, { record }) => {
+    const i = (await ctx.get(String(record.data.installmentId)))!; const paid = Number(i.data.paidAmount ?? 0) + Number(record.data.amount);
+    await ctx.patch(i.id, { paidAmount: paid, status: paid >= Number(i.data.amount) ? 'paid' : 'partial' });
   } };
 
 const MT_NEXT: Record<string, string[]> = { open: ['assigned', 'closed'], assigned: ['in_progress', 'open', 'closed'], in_progress: ['done'], done: ['closed', 'in_progress'], closed: [] };
@@ -53,19 +53,19 @@ export const maintenanceRequest: EntityDef = { key: 'maintenanceRequest', module
   fields: { propertyId: { type: 'ref', entity: 'property' }, unitId: { type: 'ref', entity: 'unit' }, clientId: { type: 'ref', entity: 'client' }, title: { type: 'string', required: true, max: 160 }, description: { type: 'text', max: 2000 },
     priority: { type: 'enum', values: ['low', 'normal', 'high', 'urgent'], default: 'normal' }, status: { type: 'enum', values: ['open', 'assigned', 'in_progress', 'done', 'closed'], default: 'open' },
     technician: { type: 'string', max: 120 }, cost: { type: 'money' }, reportedOn: { type: 'date' }, completedAt: { type: 'datetime', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     if (!!data.propertyId === !!data.unitId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of propertyId or unitId');
     const st = String(data.status ?? 'open');
-    if (action === 'create') { if (st !== 'open') ctx.fail(409, 'INVALID_TRANSITION', 'New maintenance requests start open'); return { ...data, reportedOn: data.reportedOn ?? tenantLocalNow(ctx).date }; }
+    if (action === 'create') { if (st !== 'open') ctx.fail(409, 'INVALID_TRANSITION', 'New maintenance requests start open'); return { ...data, reportedOn: data.reportedOn ?? (await tenantLocalNow(ctx)).date }; }
     if (data.propertyId !== existing!.data.propertyId || data.unitId !== existing!.data.unitId) ctx.fail(409, 'IMMUTABLE', 'The property of a request cannot change');
     if (st === existing!.data.status) return;
     if (!MT_NEXT[String(existing!.data.status)]?.includes(st)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change maintenance request from ${existing!.data.status} to ${st}`);
     if (['assigned', 'in_progress', 'done'].includes(st) && !String(data.technician ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Assign a technician first');
     if (st === 'done') return { ...data, completedAt: ctx.now.toISOString() };
   },
-  afterSave: (ctx, { record, previous }) => { // the repair's cost is an office expense, written once when the work is done
-    if (record.data.status === 'done' && previous?.data.status !== 'done' && Number(record.data.cost) > 0 && !ctx.find('expense', { maintenanceId: record.id }).length)
-      ctx.createFull('expense', { category: 'maintenance', amount: record.data.cost, maintenanceId: record.id, propertyId: record.data.propertyId, paidTo: record.data.technician, note: record.code });
+  afterSave: async (ctx, { record, previous }) => { // the repair's cost is an office expense, written once when the work is done
+    if (record.data.status === 'done' && previous?.data.status !== 'done' && Number(record.data.cost) > 0 && !(await ctx.find('expense', { maintenanceId: record.id })).length)
+      await ctx.createFull('expense', { category: 'maintenance', amount: record.data.cost, maintenanceId: record.id, propertyId: record.data.propertyId, paidTo: record.data.technician, note: record.code });
   } };
 
 export const REALESTATE_EXT_ENTITIES: EntityDef[] = [installment, installmentPayment, maintenanceRequest];

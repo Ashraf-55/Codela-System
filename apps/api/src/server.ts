@@ -29,4 +29,7 @@ startAddOnScheduler(db);     // monthly add-on renewals / expiry (hourly, idempo
 startHoldSweeper(db);        // real estate: unit holds whose time is up go back on sale (every 5 minutes)
 // E2E / load-test only: raise the per-IP auth + public-form limiters (ignored in production, so the real protection can never be loosened there)
 const relax = process.env.NODE_ENV !== 'production' && process.env.E2E_RELAX_RATE_LIMITS === '1' ? { authRateLimitMax: 10_000, publicFormRateLimitMax: 10_000, globalRateLimitMax: 100_000 } : {};
-createApp({ db, providers, ...relax }).listen(port, () => logLine({ level: 'info', msg: 'listening', port, db: file }));
+const app = createApp({ db, providers, ...relax });
+(app.locals.ready as Promise<void>).then(() => app.listen(port, () => logLine({ level: 'info', msg: 'listening', port, db: file })), (e: unknown) => {
+  logLine({ level: 'error', msg: 'startup failed', error: String(e instanceof Error ? e.message : e).slice(0, 300) }); process.exit(1);
+});

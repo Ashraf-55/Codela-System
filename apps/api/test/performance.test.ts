@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { createDb, seedPlatform, records } from '@codela/db';
+import { createDb, seedPlatform, records, withTransaction } from '@codela/db';
 import { createApp } from '../src/app';
 import { ensurePerfIndexes, wantedIndexes, dbHealth } from '../src/perf';
 import { indexEntity } from '../src/search';
@@ -65,10 +65,10 @@ describe('FTS5 search (substring, Arabic) replaces LIKE %x%', () => {
   });
   it('a specific search starts from its hits, a broad one walks the list: same answers either way, and never another tenant', async () => {
     const a = await clinic('few-a'); const b = await clinic('few-b'); await b.post('/p/patient', patient('Rare Person', '01055555555'));
-    const add = (tenantId: string, n: number, name: (i: number) => string) => db.transaction(() => { for (let i = 0; i < n; i++) {
+    const add = async (tenantId: string, n: number, name: (i: number) => string) => await withTransaction(db, async () => { for (let i = 0; i < n; i++) {
       const id = db.insert(records).values({ tenantId, entityType: 'patient', code: `PAT-${i}`, data: patient(name(i)), createdAt: new Date(Date.UTC(2025, 0, 1) + i * 1000).toISOString() }).returning({ id: records.id }).get().id;
-      indexEntity(db, tenantId, { entityType: 'patient', entityId: id, title: name(i), terms: [`PAT-${i}`], permissionKey: 'patients.read' }); } });
-    add(a.tenantId, 2100, (i) => (i === 7 || i === 2050 ? `Rare Person ${i}` : `Broad Name ${i}`));
+      await indexEntity(db, tenantId, { entityType: 'patient', entityId: id, title: name(i), terms: [`PAT-${i}`], permissionKey: 'patients.read' }); } });
+    await add(a.tenantId, 2100, (i) => (i === 7 || i === 2050 ? `Rare Person ${i}` : `Broad Name ${i}`));
     const few = (await a.get('/p/patient?q=rare&pageSize=25')).body; // 2 hits: the primary-key path
     expect(few.data.map((r: { data: { name: string } }) => r.data.name)).toEqual(['Rare Person 2050', 'Rare Person 7']); expect(few.meta.total).toBe(2);
     const broad = (await a.get('/p/patient?q=broad&pageSize=25')).body; // 2098 hits: the list walk, newest first
@@ -141,8 +141,8 @@ describe('data-access isolation (ratchet)', () => {
   it('the repository exposes list, walk, KPI, report and stock balance for a business', async () => {
     const { repoFor } = await import('../src/products/repo'); const c = await clinic('repo-biz'); bulk(c.tenantId, 'patient', 3, (i) => ({ name: `R${i}` }));
     const repo = repoFor(db, c.tenantId); const { PRODUCTS } = await import('../src/products/registry'); const def = PRODUCTS.medical.entities.find((e) => e.key === 'patient')!;
-    expect(repo.list(def, { page: 1, pageSize: 10, params: {} }).rows).toHaveLength(3); expect(repo.each(def, {}, 100)).toHaveLength(3);
-    expect(repo.kpi(PRODUCTS.medical.kpis.find((k) => k.key === 'patients')!)).toBe(3); expect(Array.isArray(repo.report(PRODUCTS.medical.reports[0]))).toBe(true);
+    expect((await repo.list(def, { page: 1, pageSize: 10, params: {} })).rows).toHaveLength(3); expect(await repo.each(def, {}, 100)).toHaveLength(3);
+    expect(await repo.kpi(PRODUCTS.medical.kpis.find((k) => k.key === 'patients')!)).toBe(3); expect(Array.isArray(await repo.report(PRODUCTS.medical.reports[0]))).toBe(true);
   });
 });
 

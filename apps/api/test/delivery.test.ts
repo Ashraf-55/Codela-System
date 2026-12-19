@@ -16,7 +16,7 @@ function build() {
 describe('delivery tracking', () => {
   it('stores the provider message id on send', async () => {
     const { db, app } = build(); const t = await tenantClient(app, 'dlv', 'medical');
-    enqueue(db, t.tenantId, 'email', 'a@b.co', 'status_update', { code: 'X' }); await dispatchQueued(db, { email: { send: async () => ({ id: 'msg_1' }) } }, t.tenantId);
+    await enqueue(db, t.tenantId, 'email', 'a@b.co', 'status_update', { code: 'X' }); await dispatchQueued(db, { email: { send: async () => ({ id: 'msg_1' }) } }, t.tenantId);
     const row = db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.tenantId)).get()!; expect(row).toMatchObject({ status: 'sent', providerId: 'msg_1' });
   });
   it('Twilio callback: signature required; delivered moves forward and cannot be downgraded', async () => {

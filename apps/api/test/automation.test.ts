@@ -122,7 +122,7 @@ describe('automation: permissions', () => {
     db.update(memberships).set({ status: 'active' }).where(eq(memberships.userId, owner.id)).run();
     db.update(users).set({ status: 'disabled' }).where(eq(users.id, owner.id)).run();
     const { createRecord } = await import('../src/products/store');
-    createRecord({ db, tenantId: t.tenantId, userId: null, product: PRODUCTS.business }, PRODUCTS.business.entities.find((e) => e.key === 'task')!, { title: 'T3' });
+    await createRecord({ db, tenantId: t.tenantId, userId: null, product: PRODUCTS.business }, PRODUCTS.business.entities.find((e) => e.key === 'task')!, { title: 'T3' });
     expect(runs(db, t).map((x) => [x.status, (x.detail as { missing?: string }).missing])).toEqual([['no_permission', 'projects.create'], ['no_permission', 'owner_inactive']]);
   });
   it('one save with a rule and a webhook: both hear the same event in the same transaction; a failing rule rolls back alone, never the save or the webhook', async () => {
@@ -146,9 +146,9 @@ describe('automation: permissions', () => {
     const r = await rule(t, { entity: 'task', trigger: { on: 'created' }, actions: [{ type: 'notify_team', title: 'x' }] });
     const owner = db.select().from(users).where(eq(users.email, 'o@ap3.test')).get()!;
     const { createRecord } = await import('../src/products/store'); const task = PRODUCTS.business.entities.find((e) => e.key === 'task')!;
-    const save = (title: string) => createRecord({ db, tenantId: t.tenantId, userId: null, product: PRODUCTS.business }, task, { title });
-    save('A'); db.update(users).set({ status: 'suspended' }).where(eq(users.id, owner.id)).run(); save('B');
-    db.update(users).set({ status: 'active' }).where(eq(users.id, owner.id)).run(); save('C');
+    const save = async (title: string) => await createRecord({ db, tenantId: t.tenantId, userId: null, product: PRODUCTS.business }, task, { title });
+    await save('A'); db.update(users).set({ status: 'suspended' }).where(eq(users.id, owner.id)).run(); await save('B');
+    db.update(users).set({ status: 'active' }).where(eq(users.id, owner.id)).run(); await save('C');
     expect(runs(db, t).map((x) => [x.ruleId, x.status, (x.detail as { missing?: string }).missing ?? null])).toEqual([[r.id, 'ok', null], [r.id, 'no_permission', 'owner_inactive'], [r.id, 'ok', null]]);
     expect(notes(db, t)).toHaveLength(2);
   });

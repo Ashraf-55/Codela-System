@@ -69,13 +69,13 @@ describe('through the outbox', () => {
     const { app, db } = setup(); const t = await tenantClient(app, 'msg-a', 'medical'); const providers = providersFromEnv(env, fake);
     db.$client.prepare("update plans set limits = json_set(limits, '$.sms', json('true'), '$.whatsapp', json('true'))").run();
     const payload = { code: 'X-1', name: 'Ali', status: 'ready' };
-    enqueue(db, t.tenantId, 'whatsapp', '+201012345678', 'status_update', payload);
-    enqueue(db, t.tenantId, 'sms', '01-bad', 'status_update', payload);
+    await enqueue(db, t.tenantId, 'whatsapp', '+201012345678', 'status_update', payload);
+    await enqueue(db, t.tenantId, 'sms', '01-bad', 'status_update', payload);
     await retryDue(db, providers);
     const rows = db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.tenantId)).all().filter((r) => r.channel !== 'email');
     expect(rows.find((r) => r.channel === 'whatsapp')).toMatchObject({ status: 'sent', providerId: 'wamid.ABC', attempts: 1 });
     expect(rows.find((r) => r.channel === 'sms')).toMatchObject({ status: 'failed', attempts: MAX_ATTEMPTS, lastError: 'Recipient must be in E.164 format (+20...)' });
-    reply = () => json(503, {}); enqueue(db, t.tenantId, 'sms', '+201012345678', 'status_update', payload); await retryDue(db, providers);
+    reply = () => json(503, {}); await enqueue(db, t.tenantId, 'sms', '+201012345678', 'status_update', payload); await retryDue(db, providers);
     const tmp = db.select().from(notificationOutbox).where(eq(notificationOutbox.toAddr, '+201012345678')).all().find((r) => r.channel === 'sms')!;
     expect(tmp).toMatchObject({ status: 'failed', attempts: 1 }); expect(tmp.lastError).not.toContain('TW-SECRET');
   });
@@ -90,8 +90,8 @@ describe('send, then the provider\'s signed delivery receipt (fake provider, rea
     const { app, db } = setup(); const t = await tenantClient(app, 'msg-wa', 'medical'); const providers = providersFromEnv(process.env, fake);
     db.$client.prepare("update plans set limits = json_set(limits, '$.whatsapp', json('true'))").run();
     let n = 0; reply = () => json(200, { messages: [{ id: `wamid.E2E${++n}` }] });
-    enqueue(db, t.tenantId, 'whatsapp', '+201012345678', 'status_update', { code: 'X-1', name: 'Ali', status: 'ready' });
-    enqueue(db, t.tenantId, 'whatsapp', '+201098765432', 'status_update', { code: 'X-2', name: 'Mona', status: 'ready' });
+    await enqueue(db, t.tenantId, 'whatsapp', '+201012345678', 'status_update', { code: 'X-1', name: 'Ali', status: 'ready' });
+    await enqueue(db, t.tenantId, 'whatsapp', '+201098765432', 'status_update', { code: 'X-2', name: 'Mona', status: 'ready' });
     await retryDue(db, providers);
     expect(calls.filter((c) => c.url.includes('graph.facebook.com'))).toHaveLength(2);
     expect(JSON.parse(calls[0]!.body)).toMatchObject({ type: 'template', template: { name: 'codela_update', language: { code: 'ar' } } });
@@ -113,8 +113,8 @@ describe('send, then the provider\'s signed delivery receipt (fake provider, rea
     const { app, db } = setup(); const t = await tenantClient(app, 'msg-sms', 'medical'); const providers = providersFromEnv(process.env, fake);
     db.$client.prepare("update plans set limits = json_set(limits, '$.sms', json('true'))").run();
     let n = 0; reply = () => json(201, { sid: `SME2E${++n}` });
-    enqueue(db, t.tenantId, 'sms', '+201012345678', 'status_update', { code: 'X-1', name: 'Ali', status: 'ready' });
-    enqueue(db, t.tenantId, 'sms', '+201098765432', 'status_update', { code: 'X-2', name: 'Mona', status: 'ready' });
+    await enqueue(db, t.tenantId, 'sms', '+201012345678', 'status_update', { code: 'X-1', name: 'Ali', status: 'ready' });
+    await enqueue(db, t.tenantId, 'sms', '+201098765432', 'status_update', { code: 'X-2', name: 'Mona', status: 'ready' });
     await retryDue(db, providers);
     const callback = new URLSearchParams(calls[0]!.body).get('StatusCallback')!; expect(callback).toBe('https://api.example.com/api/v1/webhooks/twilio-status');
     const cb = (p: Record<string, string>, token = 'TW-SECRET') => request(app).post('/api/v1/webhooks/twilio-status').set('x-twilio-signature', twilioSignature(token, callback, p)).type('form').send(p);

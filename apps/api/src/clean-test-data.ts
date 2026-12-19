@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { auditLogs, createDb, records } from '@codela/db';
+import { auditLogs, createDb, records, withTransaction } from '@codela/db';
 import { backupDatabase } from './backup';
 import { databaseFile, loadEnv, REPO_ROOT } from './env';
 import { removeFromIndex } from './search';
@@ -19,7 +19,7 @@ const looksLikeMash = (s: string) => /^[a-z]{6,}$/i.test(s) && !/[aeiouy]/i.test
 
 async function main() {
   const file = databaseFile(); const db = createDb(file);
-  const all = db.select().from(records).all();
+  const all = await db.select().from(records);
   const title = (r: typeof all[number]) => String((r.data as Record<string, unknown>).name ?? (r.data as Record<string, unknown>).title ?? '').trim();
   const hits = all.filter((r) => names.includes(title(r).toLowerCase()));
   const suspected = arg('--suspected') ? all.filter((r) => !hits.includes(r) && looksLikeMash(title(r))) : [];
@@ -34,10 +34,10 @@ async function main() {
   const stamp = new Date().toISOString().slice(0, 10);
   const backup = await backupDatabase(file, path.join(REPO_ROOT, 'backups', `phase-0A-${stamp}`));
   console.log(`[clean] backup: ${backup}`);
-  db.transaction((tx) => {
+  await withTransaction(db, async (tx) => {
     for (const r of del) {
-      tx.delete(records).where(eq(records.id, r.id)).run(); removeFromIndex(tx as unknown as typeof db, r.tenantId, r.entityType, r.id);
-      tx.insert(auditLogs).values({ tenantId: r.tenantId, action: 'record.cleanup', entity: r.entityType, entityId: r.id, meta: { reason: 'test data removed', name: title(r), backup: path.basename(backup) } }).run();
+      await tx.delete(records).where(eq(records.id, r.id)); await removeFromIndex(tx as unknown as typeof db, r.tenantId, r.entityType, r.id);
+      await tx.insert(auditLogs).values({ tenantId: r.tenantId, action: 'record.cleanup', entity: r.entityType, entityId: r.id, meta: { reason: 'test data removed', name: title(r), backup: path.basename(backup) } });
     }
   });
   console.log(`[clean] deleted ${del.length}. Restore by copying the backup file over ${file} (stop the API first).`);

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import path from 'node:path';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { files, auditLogs, records, type Db } from '@codela/db';
+import { files, auditLogs, records, type Db, rawGet, getOne } from '@codela/db';
 import { HttpError, badRequest, forbidden, notFound } from './errors';
 import { assertWritable, getEntitlements } from './entitlements';
 import { requirePermission } from './auth';
@@ -16,6 +16,7 @@ import { createWriteStream, statSync } from 'node:fs';
 import { hasPermission } from '@codela/shared';
 import { productOf } from './products/routes';
 import { deleteObject, getObject, putObject, S3Error, s3ConfigFromEnv, type S3Config } from './s3';
+import { filterSeq } from './async-seq';
 
 /** Which permission may upload each purpose (staff side). Reading a private file needs customers.read; logos need tenant.settings. */
 const RECORD_PURPOSES: string[] = ['document', 'medical'];
@@ -23,14 +24,14 @@ const UPLOAD_PERMISSION: Record<Purpose, string> = { logo: 'tenant.settings', si
 const SAFE_KEY = /^[a-f0-9]{32}\.(png|jpg|gif|webp|pdf|docx|xlsx|pptx|txt|csv|mp4|webm)$/;
 
 /** Attachments inherit the access rules of the record they belong to (e.g. a front-desk user who cannot read medical records cannot read their attachments). */
-const entityAllows = (db: Db, perms: string[], tenantId: string, entityType: string | null, action: 'read' | 'update' | 'attach'): boolean => {
+const entityAllows = async (db: Db, perms: string[], tenantId: string, entityType: string | null, action: 'read' | 'update' | 'attach'): Promise<boolean> => {
   if (!entityType) return true;
-  const def = productOf(db, tenantId).entities.find((e) => e.key === entityType); if (!def) return false;
+  const def = (await productOf(db, tenantId)).entities.find((e) => e.key === entityType); if (!def) return false;
   // attaching to a history-only record (a tooth entry, never edited) needs the right to add such records; anything else needs the right to edit it
   return hasPermission(perms, `${def.module}.${action === 'attach' ? (def.noUpdate ? 'create' : 'update') : action}`);
 };
 
-export const storedBytes = (db: Db, tenantId: string) => (db.get(sql`select coalesce(sum(size),0) as n from files where tenant_id = ${tenantId}`) as { n: number }).n;
+export const storedBytes = async (db: Db, tenantId: string) => (await rawGet(db, sql`select coalesce(sum(size),0) as n from files where tenant_id = ${tenantId}`) as { n: number }).n;
 
 /** Range of a byte-range request for a video (lets <video> seek and resume): null = whole file, 'bad' = not satisfiable. */
 function videoRange(res: express.Response, f: typeof files.$inferSelect): { start: number; end: number } | null | 'bad' {
@@ -41,7 +42,7 @@ function videoRange(res: express.Response, f: typeof files.$inferSelect): { star
   return { start, end: Math.min(end, size - 1) };
 }
 /** Headers that stop the browser from ever executing a stored file as a page; then the status for a whole file or a range. Returns false when the range cannot be served. */
-function sendHeaders(res: express.Response, f: typeof files.$inferSelect, disposition: 'inline' | 'attachment', cache: string, range: ReturnType<typeof videoRange>): boolean {
+function sendHeaders(res: express.Response, f: typeof files.$inferSelect, disposition: 'inline' | 'attachment', cache: string, range: Awaited<ReturnType<typeof videoRange>>): boolean {
   res.setHeader('content-type', f.mime); res.setHeader('content-length', String(f.size));
   res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('content-security-policy', "default-src 'none'; sandbox"); res.setHeader('cross-origin-resource-policy', 'same-site');
   res.setHeader('cache-control', cache); res.setHeader('accept-ranges', 'bytes');
@@ -134,15 +135,15 @@ export function filesRouters(db: Db, opts: { uploadDir: string }) {
     let target = ''; let stored: { tenantId: string; key: string } | null = null;
     try {
       const a = req.auth!; const entityId = String(req.query.entityId ?? '');
-      if (!entityAllows(db, a.permissions, a.tenantId, 'lesson', 'update')) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
-      assertWritable(db, a.tenantId);
-      const lesson = db.select({ id: records.id }).from(records).where(and(eq(records.id, entityId), eq(records.entityType, 'lesson'), eq(records.tenantId, a.tenantId))).get(); if (!lesson) throw notFound('Lesson not found'); // never attach to another tenant
+      if (!await entityAllows(db, a.permissions, a.tenantId, 'lesson', 'update')) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
+      await assertWritable(db, a.tenantId);
+      const lesson = await getOne(db.select({ id: records.id }).from(records).where(and(eq(records.id, entityId), eq(records.entityType, 'lesson'), eq(records.tenantId, a.tenantId)))); if (!lesson) throw notFound('Lesson not found'); // never attach to another tenant
       const declared = Number(req.get('content-length') ?? NaN); if (!Number.isFinite(declared) || declared <= 0) throw new HttpError(411, 'LENGTH_REQUIRED', 'Content-Length is required');
       if (declared > MAX_VIDEO_BYTES) throw new HttpError(413, 'FILE_TOO_LARGE', `Video exceeds the ${Math.floor(MAX_VIDEO_BYTES / 1048576)} MB limit`);
-      const limitMb = getEntitlements(db, a.tenantId).limits.storageMb;
-      if (typeof limitMb === 'number' && storedBytes(db, a.tenantId) + declared > limitMb * 1024 * 1024) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', `Storage limit reached (${limitMb} MB). Delete files, upgrade your plan or add storage.`);
+      const limitMb = (await getEntitlements(db, a.tenantId)).limits.storageMb;
+      if (typeof limitMb === 'number' && await storedBytes(db, a.tenantId) + declared > limitMb * 1024 * 1024) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', `Storage limit reached (${limitMb} MB). Delete files, upgrade your plan or add storage.`);
       let name = 'video'; try { name = decodeURIComponent(String(req.get('x-file-name') ?? 'video')); } catch { /* keep default */ }
-      const hash = createHash('sha256'); let size = 0; let head = Buffer.alloc(0); let detected: ReturnType<typeof detectVideoHead> = null; let key = '';
+      const hash = createHash('sha256'); let size = 0; let head = Buffer.alloc(0); let detected: Awaited<ReturnType<typeof detectVideoHead>> = null; let key = '';
       const gate = new Transform({ transform(chunk: Buffer, _enc, cb) {
         size += chunk.length; if (size > MAX_VIDEO_BYTES || size > declared) return cb(new HttpError(413, 'FILE_TOO_LARGE', 'Video exceeds the allowed size'));
         if (!detected) { head = Buffer.concat([head, chunk]).subarray(0, 64); if (head.length < 12) { hash.update(chunk); return cb(null, chunk); } detected = detectVideoHead(head); if (!detected) return cb(new HttpError(415, 'UNSUPPORTED_FILE_TYPE', 'Only MP4 and WebM videos are allowed')); }
@@ -154,9 +155,9 @@ export function filesRouters(db: Db, opts: { uploadDir: string }) {
       if (!detected || size === 0) throw new HttpError(415, 'UNSUPPORTED_FILE_TYPE', 'Only MP4 and WebM videos are allowed');
       key = `${randomBytes(16).toString('hex')}.${(detected as { ext: string }).ext}`; const bytes = statSync(target).size;
       await store().commit(a.tenantId, key, target); target = ''; stored = { tenantId: a.tenantId, key };
-      const row = db.insert(files).values({ tenantId: a.tenantId, ownerUserId: a.userId, purpose: 'video', originalName: sanitizeName(name, (detected as { ext: string }).ext), mime: (detected as { mime: string }).mime, size: bytes, sha256: hash.digest('hex'), storageKey: key, visibility: 'private', entityType: 'lesson', entityId }).returning().get();
+      const row = await getOne(db.insert(files).values({ tenantId: a.tenantId, ownerUserId: a.userId, purpose: 'video', originalName: sanitizeName(name, (detected as { ext: string }).ext), mime: (detected as { mime: string }).mime, size: bytes, sha256: hash.digest('hex'), storageKey: key, visibility: 'private', entityType: 'lesson', entityId }).returning());
       stored = null;
-      db.insert(auditLogs).values({ action: 'file.uploaded', tenantId: a.tenantId, actorId: a.userId, entity: 'file', entityId: row.id }).run();
+      await db.insert(auditLogs).values({ action: 'file.uploaded', tenantId: a.tenantId, actorId: a.userId, entity: 'file', entityId: row.id });
       res.status(201).json({ data: view(row) });
     } catch (e) { // never leave a partial / rejected upload behind
       if (target) rmSync(target, { force: true });
@@ -173,22 +174,22 @@ export function filesRouters(db: Db, opts: { uploadDir: string }) {
       const onRecord = typeof req.query.entityType === 'string' && RECORD_PURPOSES.includes(purpose); // a file kept on a record is allowed by that record's own permission (a dentist adds an X-ray to a tooth)
       if (!onRecord && !hasPermission(a.permissions, UPLOAD_PERMISSION[purpose as Purpose])) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
       if (purpose === 'video') throw badRequest('Videos are uploaded through /tenant/files/video');
-      assertWritable(db, a.tenantId);
+      await assertWritable(db, a.tenantId);
       const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       let name = 'file'; try { name = decodeURIComponent(String(req.get('x-file-name') ?? 'file')); } catch { /* keep default */ }
       const v = validateUpload(purpose, buf, name); if (!v.ok) throw new HttpError(v.status, v.code, v.message);
       const entityType = typeof req.query.entityType === 'string' ? req.query.entityType : null; const entityId = typeof req.query.entityId === 'string' ? req.query.entityId : null;
       if ((entityType === null) !== (entityId === null)) throw badRequest('entityType and entityId go together');
-      if (entityType && !entityAllows(db, a.permissions, a.tenantId, entityType, 'attach')) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
-      if (entityId !== null && !db.select({ id: records.id }).from(records).where(and(eq(records.id, entityId), eq(records.entityType, entityType!), eq(records.tenantId, a.tenantId))).get()) throw notFound('Record not found'); // never attach to another tenant's record
-      const limitMb = getEntitlements(db, a.tenantId).limits.storageMb;
-      if (typeof limitMb === 'number' && storedBytes(db, a.tenantId) + buf.length > limitMb * 1024 * 1024) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', `Storage limit reached (${limitMb} MB). Delete files, upgrade your plan or add storage.`);
+      if (entityType && !await entityAllows(db, a.permissions, a.tenantId, entityType, 'attach')) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
+      if (entityId !== null && !await getOne(db.select({ id: records.id }).from(records).where(and(eq(records.id, entityId), eq(records.entityType, entityType!), eq(records.tenantId, a.tenantId))))) throw notFound('Record not found'); // never attach to another tenant's record
+      const limitMb = (await getEntitlements(db, a.tenantId)).limits.storageMb;
+      if (typeof limitMb === 'number' && await storedBytes(db, a.tenantId) + buf.length > limitMb * 1024 * 1024) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', `Storage limit reached (${limitMb} MB). Delete files, upgrade your plan or add storage.`);
       const key = `${randomBytes(16).toString('hex')}.${v.detected.ext}`;
       await store().write(a.tenantId, key, buf);
       let row: typeof files.$inferSelect;
-      try { row = db.insert(files).values({ tenantId: a.tenantId, ownerUserId: a.userId, purpose, originalName: v.safeName, mime: v.detected.mime, size: buf.length, sha256: createHash('sha256').update(buf).digest('hex'), storageKey: key, visibility: RULES[purpose as Purpose].visibility, entityType, entityId }).returning().get(); }
+      try { row = await getOne(db.insert(files).values({ tenantId: a.tenantId, ownerUserId: a.userId, purpose, originalName: v.safeName, mime: v.detected.mime, size: buf.length, sha256: createHash('sha256').update(buf).digest('hex'), storageKey: key, visibility: RULES[purpose as Purpose].visibility, entityType, entityId }).returning()); }
       catch (e) { await store().remove(a.tenantId, key).catch(() => undefined); throw e; } // never leave orphan bytes behind
-      db.insert(auditLogs).values({ action: 'file.uploaded', tenantId: a.tenantId, actorId: a.userId, entity: 'file', entityId: row.id }).run();
+      await db.insert(auditLogs).values({ action: 'file.uploaded', tenantId: a.tenantId, actorId: a.userId, entity: 'file', entityId: row.id });
       res.status(201).json({ data: view(row) });
     } catch (e) { next(e); }
   });
@@ -196,32 +197,32 @@ export function filesRouters(db: Db, opts: { uploadDir: string }) {
   // reads are checked per file against the record it belongs to (a fleet accountant sees a settlement's files without any customers permission);
   // a login with no dashboard access at all (a driver, a teacher) has no file surface
   const staffOnly = (req: express.Request, _res: express.Response, next: express.NextFunction) => next(req.auth!.permissions.some((p) => p === '*' || p.endsWith('.read') || p.endsWith('.*')) ? undefined : forbidden());
-  authed.get('/tenant/files', staffOnly, (req, res) => {
+  authed.get('/tenant/files', staffOnly, async (req, res) => {
     const purpose = typeof req.query.purpose === 'string' ? req.query.purpose : null; const entityIds = typeof req.query.entityId === 'string' ? req.query.entityId.split(',').filter(Boolean).slice(0, 50) : []; // one record, or the entries of one history (a tooth)
     const where = and(eq(files.tenantId, req.auth!.tenantId), sql`${files.purpose} not in ('receipt', 'proof')`, purpose ? eq(files.purpose, purpose) : undefined, entityIds.length ? inArray(files.entityId, entityIds) : undefined);
-    const rows = db.select().from(files).where(where).orderBy(desc(files.createdAt)).limit(200).all();
-    const a = req.auth!; const ok = new Map<string, boolean>(); const can = (t: string | null) => { const k = t ?? ''; if (!ok.has(k)) ok.set(k, entityAllows(db, a.permissions, a.tenantId, t, 'read')); return ok.get(k)!; };
-    res.json({ data: rows.filter((f) => can(f.entityType)).map(view), meta: { usedBytes: storedBytes(db, req.auth!.tenantId) } });
+    const rows = await db.select().from(files).where(where).orderBy(desc(files.createdAt)).limit(200);
+    const a = req.auth!; const ok = new Map<string, boolean>(); const can = async (t: string | null) => { const k = t ?? ''; if (!ok.has(k)) ok.set(k, await entityAllows(db, a.permissions, a.tenantId, t, 'read')); return ok.get(k)!; };
+    res.json({ data: (await filterSeq(rows, async (f) => await can(f.entityType))).map(view), meta: { usedBytes: await storedBytes(db, req.auth!.tenantId) } });
   });
 
   // Private download: tenant-scoped lookup, so another tenant's id is indistinguishable from a missing one (404).
   authed.get('/tenant/files/:id', staffOnly, async (req, res, next) => {
     try {
-      const f = db.select().from(files).where(and(eq(files.id, String(req.params.id)), eq(files.tenantId, req.auth!.tenantId))).get(); if (!f || ['receipt', 'proof'].includes(f.purpose)) throw notFound('File not found'); // payment receipts / delivery proofs are served only by their own routes
-      if (!entityAllows(db, req.auth!.permissions, f.tenantId, f.entityType, 'read')) throw notFound('File not found');
-      if (f.purpose === 'medical') db.insert(auditLogs).values({ action: 'file.read.medical', tenantId: req.auth!.tenantId, actorId: req.auth!.userId, entity: 'file', entityId: f.id }).run();
+      const f = await getOne(db.select().from(files).where(and(eq(files.id, String(req.params.id)), eq(files.tenantId, req.auth!.tenantId)))); if (!f || ['receipt', 'proof'].includes(f.purpose)) throw notFound('File not found'); // payment receipts / delivery proofs are served only by their own routes
+      if (!await entityAllows(db, req.auth!.permissions, f.tenantId, f.entityType, 'read')) throw notFound('File not found');
+      if (f.purpose === 'medical') await db.insert(auditLogs).values({ action: 'file.read.medical', tenantId: req.auth!.tenantId, actorId: req.auth!.userId, entity: 'file', entityId: f.id });
       await store().serve(res, f, f.mime.startsWith('image/') ? 'inline' : 'attachment', 'private, no-store');
     } catch (e) { next(e); }
   });
 
   authed.delete('/tenant/files/:id', requirePermission('customers.update'), async (req, res, next) => {
     try {
-      const a = req.auth!; const f = db.select().from(files).where(and(eq(files.id, String(req.params.id)), eq(files.tenantId, a.tenantId))).get(); if (!f || ['receipt', 'proof'].includes(f.purpose)) throw notFound('File not found');
+      const a = req.auth!; const f = await getOne(db.select().from(files).where(and(eq(files.id, String(req.params.id)), eq(files.tenantId, a.tenantId)))); if (!f || ['receipt', 'proof'].includes(f.purpose)) throw notFound('File not found');
       if (['logo', 'site'].includes(f.purpose) && !hasPermission(a.permissions, 'tenant.settings')) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
-      if (!entityAllows(db, a.permissions, a.tenantId, f.entityType, 'update')) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
-      assertWritable(db, a.tenantId);
-      db.delete(files).where(eq(files.id, f.id)).run(); await store().remove(f.tenantId, f.storageKey);
-      db.insert(auditLogs).values({ action: 'file.deleted', tenantId: a.tenantId, actorId: a.userId, entity: 'file', entityId: f.id }).run();
+      if (!await entityAllows(db, a.permissions, a.tenantId, f.entityType, 'update')) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
+      await assertWritable(db, a.tenantId);
+      await db.delete(files).where(eq(files.id, f.id)); await store().remove(f.tenantId, f.storageKey);
+      await db.insert(auditLogs).values({ action: 'file.deleted', tenantId: a.tenantId, actorId: a.userId, entity: 'file', entityId: f.id });
       res.json({ data: { ok: true } });
     } catch (e) { next(e); }
   });
@@ -229,7 +230,7 @@ export function filesRouters(db: Db, opts: { uploadDir: string }) {
   // Public (logos, product images ONLY: visibility is fixed by purpose at upload time and re-checked here). Ids are random UUIDs.
   pub.get('/files/:id', async (req, res, next) => {
     try {
-      const f = db.select().from(files).where(eq(files.id, String(req.params.id))).get();
+      const f = await getOne(db.select().from(files).where(eq(files.id, String(req.params.id))));
       if (!f || f.visibility !== 'public' || !f.mime.startsWith('image/')) throw notFound('File not found');
       await store().serve(res, f, 'inline', 'public, max-age=3600');
     } catch (e) { next(e); }

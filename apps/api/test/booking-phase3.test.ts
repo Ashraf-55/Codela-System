@@ -134,7 +134,7 @@ describe('database-level slot locks (no double booking even if an app check is b
     const { getProduct } = await import('../src/products/registry');
     const k = { db: ctx.db, tenantId: s.tenantId, userId: 'x', product: getProduct('booking') };
     const rec = ctx.db.select().from(records).where(eq(records.id, legacy.id)).get()!;
-    expect(() => syncClaims(makeHookCtx(k, ctx.db), { id: rec.id, tenantId: rec.tenantId, entityType: 'appointment', code: rec.code, data: rec.data, createdAt: rec.createdAt, updatedAt: rec.updatedAt })).toThrow(/already booked/);
+    await expect(syncClaims(makeHookCtx(k, ctx.db), { id: rec.id, tenantId: rec.tenantId, entityType: 'appointment', code: rec.code, data: rec.data, createdAt: rec.createdAt, updatedAt: rec.updatedAt })).rejects.toThrow(/already booked/);
   });
   it('reschedule moves the lock with the booking', async () => {
     const s = await salon(); const x = await seed(s);

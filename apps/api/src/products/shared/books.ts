@@ -1,4 +1,5 @@
 import type { EntityDef, HookCtx, RecordRow } from '../framework';
+import { mapSeq } from '../../async-seq';
 
 /* Phase 5 (plan 7.3), batch 3: the books. A small chart of accounts, a journal that never changes (a mistake is fixed by a reversing entry),
    expenses, and `post()` which the sales, purchasing and stock hooks use so every money movement lands in the journal in the same transaction. */
@@ -12,29 +13,29 @@ export const CHART: readonly [code: string, ar: string, en: string, type: 'asset
 /** Cash goes to the till, everything else (card, transfer, wallet) to the bank. */
 export const cashCode = (method: unknown) => (method === 'cash' ? '1000' : '1010');
 
-function account(ctx: HookCtx, code: string): RecordRow {
-  const have = ctx.find('ledgerAccount', { code })[0]; if (have) return have;
+async function account(ctx: HookCtx, code: string): Promise<RecordRow> {
+  const have = (await ctx.find('ledgerAccount', { code }))[0]; if (have) return have;
   if (!CHART.some((x) => x[0] === code)) ctx.fail(400, 'VALIDATION_ERROR', `Unknown account ${code}`);
   // the first time the books are used the whole standard chart is created, so manual entries can use every account
-  for (const [c, ar, en, type] of CHART) if (!ctx.find('ledgerAccount', { code: c })[0]) ctx.create('ledgerAccount', { code: c, name: ar, nameEn: en, type, active: true, system: true, debitTotal: 0, creditTotal: 0 });
-  return ctx.find('ledgerAccount', { code })[0];
+  for (const [c, ar, en, type] of CHART) if (!(await ctx.find('ledgerAccount', { code: c }))[0]) await ctx.create('ledgerAccount', { code: c, name: ar, nameEn: en, type, active: true, system: true, debitTotal: 0, creditTotal: 0 });
+  return (await ctx.find('ledgerAccount', { code }))[0];
 }
 /** Makes sure an account exists (the standard chart is created first), e.g. a till or bank account of its own. */
-export function openAccount(ctx: HookCtx, code: string, name: string, nameEn: string, type: 'asset' | 'liability' | 'equity' | 'revenue' | 'expense' = 'asset') {
-  account(ctx, '1000'); const have = ctx.find('ledgerAccount', { code })[0]; return have ?? ctx.create('ledgerAccount', { code, name, nameEn, type, active: true, system: false, debitTotal: 0, creditTotal: 0 });
+export async function openAccount(ctx: HookCtx, code: string, name: string, nameEn: string, type: 'asset' | 'liability' | 'equity' | 'revenue' | 'expense' = 'asset') {
+  await account(ctx, '1000'); const have = (await ctx.find('ledgerAccount', { code }))[0]; return have ?? await ctx.create('ledgerAccount', { code, name, nameEn, type, active: true, system: false, debitTotal: 0, creditTotal: 0 });
 }
 type PostLine = { code: string; debit?: number; credit?: number };
 const today = (ctx: HookCtx) => ctx.now.toISOString().slice(0, 10);
-function addTotals(ctx: HookCtx, accountId: string, debit: number, credit: number) { const a = ctx.get(accountId)!; ctx.patch(accountId, { debitTotal: Number(a.data.debitTotal ?? 0) + debit, creditTotal: Number(a.data.creditTotal ?? 0) + credit }); }
+async function addTotals(ctx: HookCtx, accountId: string, debit: number, credit: number) { const a = (await ctx.get(accountId))!; await ctx.patch(accountId, { debitTotal: Number(a.data.debitTotal ?? 0) + debit, creditTotal: Number(a.data.creditTotal ?? 0) + credit }); }
 
 /** Writes one balanced entry. Lines with no amount are skipped; an entry that does not balance is a bug and stops the whole transaction. */
-export function post(ctx: HookCtx, e: { memo: string; source: string; refId: string; lines: PostLine[]; date?: string }) {
+export async function post(ctx: HookCtx, e: { memo: string; source: string; refId: string; lines: PostLine[]; date?: string }) {
   const lines = e.lines.filter((l) => Number(l.debit ?? 0) > 0 || Number(l.credit ?? 0) > 0); if (!lines.length) return;
   const dr = lines.reduce((a, l) => a + Number(l.debit ?? 0), 0), cr = lines.reduce((a, l) => a + Number(l.credit ?? 0), 0);
   if (dr !== cr) ctx.fail(500, 'UNBALANCED_JOURNAL', `Journal for ${e.source} does not balance (${dr} vs ${cr})`);
-  const rows = lines.map((l) => ({ accountId: account(ctx, l.code).id, debit: Number(l.debit ?? 0), credit: Number(l.credit ?? 0) }));
-  ctx.create('journalEntry', { date: e.date ?? today(ctx), memo: e.memo, source: e.source, refId: e.refId, lines: rows, totalDebit: dr, totalCredit: cr });
-  for (const r of rows) addTotals(ctx, r.accountId, r.debit, r.credit);
+  const rows = await mapSeq(lines, async (l) => ({ accountId: (await account(ctx, l.code)).id, debit: Number(l.debit ?? 0), credit: Number(l.credit ?? 0) }));
+  await ctx.create('journalEntry', { date: e.date ?? today(ctx), memo: e.memo, source: e.source, refId: e.refId, lines: rows, totalDebit: dr, totalCredit: cr });
+  for (const r of rows) await addTotals(ctx, r.accountId, r.debit, r.credit);
 }
 
 export const ledgerAccount: EntityDef = { key: 'ledgerAccount', module: 'ledgerAccounts', labelEn: 'Account', labelAr: 'حساب', titleField: 'name', subtitleField: 'code', searchFields: ['code', 'name', 'nameEn'], filterable: ['type', 'active'], noDelete: true, defaultSort: { field: 'code', dir: 'asc' },
@@ -48,30 +49,30 @@ export const journalEntry: EntityDef = { key: 'journalEntry', module: 'journal',
   fields: { date: { type: 'date' }, memo: { type: 'string', required: true, max: 200 }, reversesId: { type: 'ref', entity: 'journalEntry' },
     lines: { type: 'lines', max: 50, fields: { accountId: { type: 'ref', entity: 'ledgerAccount', required: true }, debit: { type: 'money', min: 0, default: 0 }, credit: { type: 'money', min: 0, default: 0 } } },
     source: { type: 'string', readonly: true }, refId: { type: 'string', readonly: true }, totalDebit: { type: 'money', readonly: true }, totalCredit: { type: 'money', readonly: true } },
-  beforeSave: (ctx, { data }) => {
+  beforeSave: async (ctx, { data }) => {
     const date = String(data.date ?? today(ctx));
     if (data.reversesId) {
-      const o = ctx.get(String(data.reversesId))!; if (o.data.source === 'reversal') ctx.fail(409, 'CANNOT_REVERSE', 'A reversing entry cannot be reversed');
-      if (ctx.find('journalEntry', { reversesId: o.id }).length) ctx.fail(409, 'ALREADY_REVERSED', 'This entry was already reversed');
+      const o = (await ctx.get(String(data.reversesId)))!; if (o.data.source === 'reversal') ctx.fail(409, 'CANNOT_REVERSE', 'A reversing entry cannot be reversed');
+      if ((await ctx.find('journalEntry', { reversesId: o.id })).length) ctx.fail(409, 'ALREADY_REVERSED', 'This entry was already reversed');
       const lines = (o.data.lines as JLine[]).map((l) => ({ accountId: l.accountId, debit: l.credit, credit: l.debit }));
       return { ...data, date, lines, source: 'reversal', refId: o.id, totalDebit: o.data.totalCredit, totalCredit: o.data.totalDebit };
     }
     const lines = (data.lines as JLine[] | undefined) ?? []; if (lines.length < 2) ctx.fail(400, 'VALIDATION_ERROR', 'An entry needs at least two lines');
     for (const l of lines) {
       if ((Number(l.debit) > 0) === (Number(l.credit) > 0)) ctx.fail(400, 'VALIDATION_ERROR', 'Each line must have either a debit or a credit');
-      const a = ctx.get(l.accountId); if (a?.data.active === false) ctx.fail(409, 'ACCOUNT_INACTIVE', 'This account is not in use');
+      const a = await ctx.get(l.accountId); if (a?.data.active === false) ctx.fail(409, 'ACCOUNT_INACTIVE', 'This account is not in use');
     }
     const dr = lines.reduce((a, l) => a + Number(l.debit), 0), cr = lines.reduce((a, l) => a + Number(l.credit), 0); if (dr !== cr) ctx.fail(409, 'UNBALANCED', `Debits (${dr}) must equal credits (${cr})`);
     return { ...data, date, source: 'manual', refId: '', totalDebit: dr, totalCredit: cr };
   },
-  afterSave: (ctx, { record }) => { for (const l of record.data.lines as JLine[]) addTotals(ctx, l.accountId, Number(l.debit), Number(l.credit)); } };
+  afterSave: async (ctx, { record }) => { for (const l of record.data.lines as JLine[]) await addTotals(ctx, l.accountId, Number(l.debit), Number(l.credit)); } };
 
 /** Money spent by the shop (rent, salaries, utilities...). Paid from the till or the bank; recorded in the journal at once. Permanent. */
 export const expense: EntityDef = { key: 'expense', module: 'expenses', labelEn: 'Expense', labelAr: 'مصروف', titleField: '$code', subtitleField: 'category', autoCode: 'EX-', noUpdate: true, noDelete: true, searchFields: ['note'], filterable: ['category', 'branchId', 'date'], defaultSort: { field: 'date', dir: 'desc' },
   fields: { category: { type: 'enum', values: ['rent', 'salaries', 'utilities', 'shipping', 'maintenance', 'marketing', 'other'], default: 'other' }, amount: { type: 'money', min: 1, required: true }, method: { type: 'enum', values: ['cash', 'bank'], default: 'cash' },
     date: { type: 'date' }, branchId: { type: 'ref', entity: 'branch' }, note: { type: 'string', max: 300 } },
   beforeSave: (ctx, { data }) => ({ ...data, date: data.date ?? today(ctx) }),
-  afterSave: (ctx, { record }) => post(ctx, { memo: `expense ${record.code}`, source: 'expense', refId: record.id, date: String(record.data.date), lines: [{ code: '6000', debit: Number(record.data.amount) }, { code: record.data.method === 'cash' ? '1000' : '1010', credit: Number(record.data.amount) }] }) };
+  afterSave: async (ctx, { record }) => await post(ctx, { memo: `expense ${record.code}`, source: 'expense', refId: record.id, date: String(record.data.date), lines: [{ code: '6000', debit: Number(record.data.amount) }, { code: record.data.method === 'cash' ? '1000' : '1010', credit: Number(record.data.amount) }] }) };
 
 /** Trial balance, profit and loss for [from, to], and the balance sheet as of `to`, worked out from the journal. */
 export function accountingSummary(accounts: RecordRow[], entries: RecordRow[], from?: string, to?: string) {

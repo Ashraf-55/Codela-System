@@ -9,7 +9,7 @@ import { tenantClient, type TC } from './_helpers';
 const PW = 'Str0ng-Pass!1';
 function build() { const db = createDb(':memory:'); seedPlatform(db); return createApp({ db, secureCookies: false, authRateLimitMax: 1000, publicFormRateLimitMax: 1000, rootDomain: 'codela.test', portalEmailVerification: false }); }
 const host = (slug: string) => `${slug}.codela.test`;
-async function portal(app: ReturnType<typeof build>, email: string, name: string) {
+async function portal(app: Awaited<ReturnType<typeof build>>, email: string, name: string) {
   const agent = request.agent(app); const r = await agent.post('/api/v1/public/portal/register').set('Host', host('alpha')).send({ name, email, password: PW }); expect(r.status).toBe(201);
   const csrf = r.body.data.csrfToken as string; const u = (p: string) => `/api/v1/public/portal/learning${p}`;
   return { get: (p: string) => agent.get(u(p)).set('Host', host('alpha')), post: (p: string, b: object = {}) => agent.post(u(p)).set('Host', host('alpha')).set('x-csrf-token', csrf).send(b) };

@@ -1,7 +1,7 @@
 import express, { Router } from 'express';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import { billingInvoices, paymentTransactions, plans, subscriptions, tenants, users, type Db } from '@codela/db';
+import { billingInvoices, paymentTransactions, plans, subscriptions, tenants, users, type Db, rawGet, getOne, withTransaction } from '@codela/db';
 import { applyEvent } from '@codela/shared';
 import { z } from 'zod';
 import { HttpError, notFound } from './errors';
@@ -64,57 +64,57 @@ export function resolveGateways(choice: ProviderChoice, secrets: Record<string, 
 }
 
 const pad = (n: number) => String(n).padStart(4, '0');
-export function nextInvoiceNumber(db: Db, tenantId: string, slug: string) {
-  const r = db.get(sql`insert into counters (tenant_id, key, value) values (${tenantId}, 'billing_invoice', 1) on conflict (tenant_id, key) do update set value = value + 1 returning value`) as { value: number };
+export async function nextInvoiceNumber(db: Db, tenantId: string, slug: string) {
+  const r = await rawGet(db, sql`insert into counters (tenant_id, key, value) values (${tenantId}, 'billing_invoice', 1) on conflict (tenant_id, key) do update set value = value + 1 returning value`) as { value: number };
   return `${slug.toUpperCase()}-${pad(r.value)}`;
 }
 
 export async function startCheckout(db: Db, gw: PaymentGateway, tenantId: string, billingPeriod: 'monthly' | 'annual', clientKey?: string, contact?: { name: string; email: string; phone?: string }) {
   const idem = `${tenantId}:${clientKey ?? randomBytes(12).toString('hex')}`;
-  const existing = db.select().from(paymentTransactions).where(eq(paymentTransactions.idempotencyKey, idem)).get();
-  if (existing) return { tx: existing, invoice: db.select().from(billingInvoices).where(eq(billingInvoices.id, existing.invoiceId)).get()!, replay: true };
-  const e = getEntitlements(db, tenantId); const t = db.select().from(tenants).where(eq(tenants.id, tenantId)).get()!;
+  const existing = await getOne(db.select().from(paymentTransactions).where(eq(paymentTransactions.idempotencyKey, idem)));
+  if (existing) return { tx: existing, invoice: (await getOne(db.select().from(billingInvoices).where(eq(billingInvoices.id, existing.invoiceId))))!, replay: true };
+  const e = await getEntitlements(db, tenantId); const t = (await getOne(db.select().from(tenants).where(eq(tenants.id, tenantId))))!;
   const amount = billingPeriod === 'annual' ? e.plan.priceAnnual : e.plan.priceMonthly;
   const init = await gw.initiate({ amount, currency: e.plan.currency, reference: idem, description: `${e.plan.tier} ${billingPeriod}`, contact }); // may throw 501: nothing is stored then
-  return db.transaction((tx) => {
+  return await withTransaction(db, async (tx) => {
     const now = new Date().toISOString(); const d = tx as unknown as Db;
-    const invoice = d.insert(billingInvoices).values({ tenantId, number: nextInvoiceNumber(d, tenantId, t.slug), subscriptionId: e.subscriptionId, planId: e.plan.id, billingPeriod, description: `${e.plan.nameEn} — ${billingPeriod}`, amount, currency: e.plan.currency, issuedAt: now }).returning().get();
-    const row = d.insert(paymentTransactions).values({ tenantId, invoiceId: invoice.id, gateway: gw.name, providerRef: init.providerRef, idempotencyKey: idem, amount, currency: e.plan.currency, simulated: gw.simulated }).returning().get();
+    const invoice = await getOne(d.insert(billingInvoices).values({ tenantId, number: await nextInvoiceNumber(d, tenantId, t.slug), subscriptionId: e.subscriptionId, planId: e.plan.id, billingPeriod, description: `${e.plan.nameEn} — ${billingPeriod}`, amount, currency: e.plan.currency, issuedAt: now }).returning());
+    const row = await getOne(d.insert(paymentTransactions).values({ tenantId, invoiceId: invoice.id, gateway: gw.name, providerRef: init.providerRef, idempotencyKey: idem, amount, currency: e.plan.currency, simulated: gw.simulated }).returning());
     return { tx: row, invoice, replay: false, redirectUrl: init.redirectUrl };
   });
 }
 
 /** Idempotent: only a pending transaction changes state. */
-export function applyPaymentResult(db: Db, txId: string, result: 'succeeded' | 'failed'): { changed: boolean } {
-  return db.transaction((trx) => {
-    const d = trx as unknown as Db; const row = d.select().from(paymentTransactions).where(eq(paymentTransactions.id, txId)).get();
+export async function applyPaymentResult(db: Db, txId: string, result: 'succeeded' | 'failed'): Promise<{ changed: boolean }> {
+  return await withTransaction(db, async (trx) => {
+    const d = trx as unknown as Db; const row = await getOne(d.select().from(paymentTransactions).where(eq(paymentTransactions.id, txId)));
     if (!row || row.status !== 'pending') return { changed: false };
-    const now = new Date(); const inv = d.select().from(billingInvoices).where(eq(billingInvoices.id, row.invoiceId)).get()!;
-    d.update(paymentTransactions).set({ status: result }).where(eq(paymentTransactions.id, row.id)).run();
-    const e = getEntitlements(d, row.tenantId, now); const before = e.sub.status;
+    const now = new Date(); const inv = (await getOne(d.select().from(billingInvoices).where(eq(billingInvoices.id, row.invoiceId))))!;
+    await d.update(paymentTransactions).set({ status: result }).where(eq(paymentTransactions.id, row.id));
+    const e = await getEntitlements(d, row.tenantId, now); const before = e.sub.status;
     if (result === 'succeeded') {
-      d.update(billingInvoices).set({ status: 'paid', paidAt: now.toISOString() }).where(eq(billingInvoices.id, inv.id)).run();
-      saveSub(d, e.subscriptionId, row.tenantId, applyEvent({ ...e.sub, billingPeriod: inv.billingPeriod as 'monthly' | 'annual' }, { type: 'payment_succeeded' }, now, GRACE_DAYS), 'payment_succeeded', before, { simulated: row.simulated, invoice: inv.number });
-      notifyTenant(d, row.tenantId, 'payment_succeeded', 'Payment received', `Invoice ${inv.number} was paid.`);
-      { const to = ownerEmail(d, row.tenantId); if (to && !row.simulated) enqueue(d, row.tenantId, 'email', to, 'payment_confirmation', { invoice: inv.number, amount: (row.amount / 100).toFixed(2), currency: row.currency }); }
+      await d.update(billingInvoices).set({ status: 'paid', paidAt: now.toISOString() }).where(eq(billingInvoices.id, inv.id));
+      await saveSub(d, e.subscriptionId, row.tenantId, applyEvent({ ...e.sub, billingPeriod: inv.billingPeriod as 'monthly' | 'annual' }, { type: 'payment_succeeded' }, now, GRACE_DAYS), 'payment_succeeded', before, { simulated: row.simulated, invoice: inv.number });
+      await notifyTenant(d, row.tenantId, 'payment_succeeded', 'Payment received', `Invoice ${inv.number} was paid.`);
+      { const to = await ownerEmail(d, row.tenantId); if (to && !row.simulated) await enqueue(d, row.tenantId, 'email', to, 'payment_confirmation', { invoice: inv.number, amount: (row.amount / 100).toFixed(2), currency: row.currency }); }
     } else {
-      if (before === 'active') saveSub(d, e.subscriptionId, row.tenantId, applyEvent(e.sub, { type: 'payment_failed' }, now, GRACE_DAYS), 'payment_failed', before, { simulated: row.simulated, invoice: inv.number });
-      notifyTenant(d, row.tenantId, 'payment_failed', 'Payment failed', `Invoice ${inv.number} could not be charged.`);
-      { const to = ownerEmail(d, row.tenantId); if (to && !row.simulated) enqueue(d, row.tenantId, 'email', to, 'subscription_notice', { messageEn: `Payment for invoice ${inv.number} failed. Please update your payment and retry.`, messageAr: `فشلت عملية الدفع للفاتورة ${inv.number}. يرجى المحاولة مرة أخرى.` }); }
+      if (before === 'active') await saveSub(d, e.subscriptionId, row.tenantId, applyEvent(e.sub, { type: 'payment_failed' }, now, GRACE_DAYS), 'payment_failed', before, { simulated: row.simulated, invoice: inv.number });
+      await notifyTenant(d, row.tenantId, 'payment_failed', 'Payment failed', `Invoice ${inv.number} could not be charged.`);
+      { const to = await ownerEmail(d, row.tenantId); if (to && !row.simulated) await enqueue(d, row.tenantId, 'email', to, 'subscription_notice', { messageEn: `Payment for invoice ${inv.number} failed. Please update your payment and retry.`, messageAr: `فشلت عملية الدفع للفاتورة ${inv.number}. يرجى المحاولة مرة أخرى.` }); }
     }
     return { changed: true };
   });
 }
 
 /** Idempotent: only a succeeded transaction can be refunded. The subscription is NOT auto-cancelled (an operator decision). */
-export function applyRefund(db: Db, txId: string): { changed: boolean } {
-  return db.transaction((trx) => {
-    const d = trx as unknown as Db; const row = d.select().from(paymentTransactions).where(eq(paymentTransactions.id, txId)).get();
+export async function applyRefund(db: Db, txId: string): Promise<{ changed: boolean }> {
+  return await withTransaction(db, async (trx) => {
+    const d = trx as unknown as Db; const row = await getOne(d.select().from(paymentTransactions).where(eq(paymentTransactions.id, txId)));
     if (!row || row.status !== 'succeeded') return { changed: false };
-    d.update(paymentTransactions).set({ status: 'refunded' }).where(eq(paymentTransactions.id, row.id)).run();
-    const inv = d.select().from(billingInvoices).where(eq(billingInvoices.id, row.invoiceId)).get()!;
-    d.update(billingInvoices).set({ status: 'refunded' }).where(eq(billingInvoices.id, inv.id)).run();
-    notifyTenant(d, row.tenantId, 'payment_refunded', 'Payment refunded', `Invoice ${inv.number} was refunded.`);
+    await d.update(paymentTransactions).set({ status: 'refunded' }).where(eq(paymentTransactions.id, row.id));
+    const inv = (await getOne(d.select().from(billingInvoices).where(eq(billingInvoices.id, row.invoiceId))))!;
+    await d.update(billingInvoices).set({ status: 'refunded' }).where(eq(billingInvoices.id, inv.id));
+    await notifyTenant(d, row.tenantId, 'payment_refunded', 'Payment refunded', `Invoice ${inv.number} was refunded.`);
     return { changed: true };
   });
 }
@@ -127,57 +127,57 @@ export function billingRouters(db: Db, gateways: ReturnType<typeof resolveGatewa
     try {
       if (!gateways.active) throw new HttpError(501, 'PAYMENT_NOT_CONFIGURED', 'No payment gateway is configured');
       const b = z.object({ billingPeriod: z.enum(['monthly', 'annual']) }).parse(req.body);
-      const u = db.select({ name: users.name, email: users.email, phone: users.phone }).from(users).where(eq(users.id, req.auth!.userId)).get();
+      const u = await getOne(db.select({ name: users.name, email: users.email, phone: users.phone }).from(users).where(eq(users.id, req.auth!.userId)));
       const r = await startCheckout(db, gateways.active, req.auth!.tenantId, b.billingPeriod, req.get('idempotency-key') ?? undefined, u ? { name: u.name, email: u.email, phone: u.phone ?? undefined } : undefined);
       res.status(201).json({ data: { invoice: { id: r.invoice.id, number: r.invoice.number, amount: r.invoice.amount, currency: r.invoice.currency, status: r.invoice.status, description: r.invoice.description }, transaction: view(r.tx), redirectUrl: (r as { redirectUrl?: string }).redirectUrl ?? null } });
     } catch (e) { next(e); }
   });
-  authed.post('/tenant/subscription/checkout/:txId/sandbox-confirm', requirePermission('subscription.manage'), (req, res, next) => {
+  authed.post('/tenant/subscription/checkout/:txId/sandbox-confirm', requirePermission('subscription.manage'), async (req, res, next) => {
     try {
       if (gateways.active?.name !== 'sandbox') throw new HttpError(501, 'PAYMENT_NOT_CONFIGURED', 'Sandbox confirmation is not available');
-      const row = db.select().from(paymentTransactions).where(and(eq(paymentTransactions.id, String(req.params.txId)), eq(paymentTransactions.tenantId, req.auth!.tenantId))).get();
+      const row = await getOne(db.select().from(paymentTransactions).where(and(eq(paymentTransactions.id, String(req.params.txId)), eq(paymentTransactions.tenantId, req.auth!.tenantId))));
       if (!row) throw notFound('Transaction not found');
-      applyPaymentResult(db, row.id, 'succeeded');
-      res.json({ data: view(db.select().from(paymentTransactions).where(eq(paymentTransactions.id, row.id)).get()!) });
+      await applyPaymentResult(db, row.id, 'succeeded');
+      res.json({ data: view((await getOne(db.select().from(paymentTransactions).where(eq(paymentTransactions.id, row.id))))!) });
     } catch (e) { next(e); }
   });
-  authed.get('/tenant/billing/invoices', requirePermission('subscription.manage'), (req, res) => {
-    const inv = db.select().from(billingInvoices).where(eq(billingInvoices.tenantId, req.auth!.tenantId)).orderBy(desc(billingInvoices.createdAt), desc(billingInvoices.number)).all();
-    const txs = db.select().from(paymentTransactions).where(eq(paymentTransactions.tenantId, req.auth!.tenantId)).all();
+  authed.get('/tenant/billing/invoices', requirePermission('subscription.manage'), async (req, res) => {
+    const inv = await db.select().from(billingInvoices).where(eq(billingInvoices.tenantId, req.auth!.tenantId)).orderBy(desc(billingInvoices.createdAt), desc(billingInvoices.number));
+    const txs = await db.select().from(paymentTransactions).where(eq(paymentTransactions.tenantId, req.auth!.tenantId));
     res.json({ data: inv.map((i) => ({ id: i.id, number: i.number, description: i.description, amount: i.amount, currency: i.currency, status: i.status, issuedAt: i.issuedAt, paidAt: i.paidAt, transactions: txs.filter((t) => t.invoiceId === i.id).map(view) })) });
   });
 
   /** One path for every verified provider event (server callback or signed browser return): de-duplicated in webhook_events, amount and currency checked against OUR record, then applied idempotently. */
-  const applyVerified = (gw: PaymentGateway, ev: VerifiedEvent, payload: string) => db.transaction((tx) => {
+  const applyVerified = async (gw: PaymentGateway, ev: VerifiedEvent, payload: string) => await withTransaction(db, async (tx) => {
     const d = tx as unknown as Db;
     if (ev.type === 'payment.ignored') return { duplicate: false, ignored: true }; // pending / voided: acknowledge so the provider stops retrying; nothing changes
-    const dup = d.get(sql`insert into webhook_events (id, provider, event_id, payload_hash) values (${crypto.randomUUID()}, ${gw.name}, ${ev.eventId}, ${sha256(payload)}) on conflict (provider, event_id) do nothing returning id`);
+    const dup = await rawGet(d, sql`insert into webhook_events (id, provider, event_id, payload_hash) values (${crypto.randomUUID()}, ${gw.name}, ${ev.eventId}, ${sha256(payload)}) on conflict (provider, event_id) do nothing returning id`);
     if (!dup) return { duplicate: true };
-    const t = d.select().from(paymentTransactions).where(and(eq(paymentTransactions.gateway, gw.name), eq(paymentTransactions.providerRef, ev.providerRef))).get();
+    const t = await getOne(d.select().from(paymentTransactions).where(and(eq(paymentTransactions.gateway, gw.name), eq(paymentTransactions.providerRef, ev.providerRef))));
     if (!t) throw notFound('Unknown transaction');
     // Provider-reported amount/currency must equal what WE stored; otherwise never activate (guards against a cheaper payment replayed against a dearer invoice).
     if (ev.type !== 'payment.failed' && ((ev.amount !== undefined && ev.amount !== t.amount) || (ev.currency !== undefined && ev.currency.toUpperCase() !== t.currency.toUpperCase())))
       throw new HttpError(409, 'AMOUNT_MISMATCH', 'Webhook amount or currency does not match the transaction');
-    if (ev.type === 'payment.refunded') applyRefund(d, t.id); else applyPaymentResult(d, t.id, ev.type === 'payment.succeeded' ? 'succeeded' : 'failed');
+    if (ev.type === 'payment.refunded') await applyRefund(d, t.id); else await applyPaymentResult(d, t.id, ev.type === 'payment.succeeded' ? 'succeeded' : 'failed');
     return { duplicate: false };
   });
 
   /** The customer's browser coming back from the payment page. Never trusted unless its signature checks out; always sent on to Billing with the outcome. */
-  webhook.get('/:provider/return', (req, res) => {
+  webhook.get('/:provider/return', async (req, res) => {
     const back = (outcome: string) => res.redirect(303, `${(process.env.PUBLIC_WEB_URL ?? '').replace(/\/$/, '')}/app/billing?payment=${outcome}`);
     try {
       const gw = gateways.all[String(req.params.provider)]; if (!gw?.verifyReturn) return back('error');
       const q = req.query as Record<string, unknown>; const ev = gw.verifyReturn(q); if (!ev) return back('invalid');
-      applyVerified(gw, ev, JSON.stringify(q));
+      await applyVerified(gw, ev, JSON.stringify(q));
       back(ev.type === 'payment.succeeded' ? 'success' : ev.type === 'payment.ignored' ? 'pending' : 'failed');
     } catch { back('error'); }
   });
-  webhook.post('/:provider', express.raw({ type: '*/*', limit: '256kb' }), (req, res, next) => {
+  webhook.post('/:provider', express.raw({ type: '*/*', limit: '256kb' }), async (req, res, next) => {
     try {
       const gw = gateways.all[String(req.params.provider)]; if (!gw) throw notFound('Unknown provider');
       const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
       const ev = gw.verifyWebhook(req.headers, raw, req.query as Record<string, unknown>); if (!ev) throw new HttpError(401, 'INVALID_SIGNATURE', 'Webhook signature is invalid');
-      res.json({ data: applyVerified(gw, ev, raw.toString('utf8')) });
+      res.json({ data: await applyVerified(gw, ev, raw.toString('utf8')) });
     } catch (e) { next(e); }
   });
   return { authed, webhook };

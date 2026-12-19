@@ -14,5 +14,13 @@ export class TtlCache<T> {
     if (this.m.size >= this.max) this.m.delete(this.m.keys().next().value as string); // oldest first
     this.m.set(key, { at: now, v }); return v;
   }
+  /** Same, for a value read from the (async) database: the answer is stored once it has been read. */
+  async getAsync(key: string, make: () => Promise<T>): Promise<T> {
+    const now = Date.now(); const hit = this.m.get(key);
+    if (hit && now - hit.at < this.ttlMs) return hit.v;
+    const v = await make();
+    if (this.m.size >= this.max) this.m.delete(this.m.keys().next().value as string); // oldest first
+    this.m.set(key, { at: now, v }); return v;
+  }
   clear() { this.m.clear(); }
 }

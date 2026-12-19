@@ -90,9 +90,9 @@ describe('planning the day', () => {
 describe('demand forecast and cost per kilometre', () => {
   it('expects the same weekday as before, rising with the trend, and divides the month cost by the route kilometres', async () => {
     const f = await fleet(); const x = await seed(f);
-    const c = makeHookCtx({ db: ctx.db, tenantId: f.tenantId, userId: '', product: productOf(ctx.db, f.tenantId) }, ctx.db);
+    const c = makeHookCtx({ db: ctx.db, tenantId: f.tenantId, userId: '', product: await productOf(ctx.db, f.tenantId) }, ctx.db);
     const day = (n: number) => new Date(Date.parse('2026-12-16T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
-    for (let k = 1; k <= 56; k++) { const wd = new Date(`${day(-k)}T00:00:00Z`).getUTCDay(); const n = wd === 5 ? 1 : k <= 28 ? 6 : 4; for (let i = 0; i < n; i++) c.create('shipment', { senderId: x.sender.id, branchId: x.branch.id, recipientName: 'h', recipientPhone: '01000000000', recipientAddress: 'x', recipientCity: 'c', serviceType: 'standard', weightGrams: 1000, status: 'delivered', createdDate: day(-k) }); }
+    for (let k = 1; k <= 56; k++) { const wd = new Date(`${day(-k)}T00:00:00Z`).getUTCDay(); const n = wd === 5 ? 1 : k <= 28 ? 6 : 4; for (let i = 0; i < n; i++) await c.create('shipment', { senderId: x.sender.id, branchId: x.branch.id, recipientName: 'h', recipientPhone: '01000000000', recipientAddress: 'x', recipientCity: 'c', serviceType: 'standard', weightGrams: 1000, status: 'delivered', createdDate: day(-k) }); }
     const fc = (await f.agent.get('/api/v1/tenant/fleet/or/forecast?days=7')).body.data;
     expect(fc.trendPct).toBeGreaterThan(20); // the last four weeks were busier
     const fri = fc.days.find((d: { weekday: number }) => d.weekday === 5), wed = fc.days.find((d: { weekday: number }) => d.weekday === 3);
@@ -102,8 +102,8 @@ describe('demand forecast and cost per kilometre', () => {
     expect((await f.agent.get('/api/v1/tenant/fleet/or/forecast?days=90')).status).toBe(400);
     // cost per km: this month's real operating cost / kilometres of the applied routes
     await f.create('fleetExpense', { vehicleId: x.van.id, type: 'fuel', amount: 60000, date: '2026-12-10' });
-    c.create('deliveryRoute', { date: '2026-12-10', branchId: x.branch.id, driverId: x.karim.id, vehicleId: x.van.id, stops: [], stopCount: 5, km: 40, minutes: 200, cost: 16000, status: 'completed' });
-    c.create('deliveryRoute', { date: '2026-12-11', branchId: x.branch.id, driverId: x.karim.id, vehicleId: x.van.id, stops: [], stopCount: 5, km: 20, minutes: 100, cost: 8000, status: 'cancelled' });
+    await c.create('deliveryRoute', { date: '2026-12-10', branchId: x.branch.id, driverId: x.karim.id, vehicleId: x.van.id, stops: [], stopCount: 5, km: 40, minutes: 200, cost: 16000, status: 'completed' });
+    await c.create('deliveryRoute', { date: '2026-12-11', branchId: x.branch.id, driverId: x.karim.id, vehicleId: x.van.id, stops: [], stopCount: 5, km: 20, minutes: 100, cost: 8000, status: 'cancelled' });
     const k = await f.kpis(); expect(k.costPerKm).toBe(1500); // 60,000 / 40 km (the cancelled route does not count)
     expect(k._kmMonth).toBeUndefined();
   });

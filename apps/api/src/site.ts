@@ -3,7 +3,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import dns from 'node:dns/promises';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { auditLogs, domains, tenantSites, tenants, type Db } from '@codela/db';
+import { auditLogs, domains, tenantSites, tenants, type Db, getOne, withTransaction } from '@codela/db';
 import { PRODUCT_THEMES, isIconKey, type ProductSlug } from '@codela/design';
 import { DEFAULT_HOURS, SITE_VISUALS, TEMPLATE_LIBRARY, defaultSections, type SiteLocale } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
@@ -85,48 +85,48 @@ export function siteRouters(db: Db, o: { rootDomain: string; resolveTxt: Resolve
   const root = o.rootDomain.toLowerCase();
   const authed = Router(); const pub = Router();
 
-  const defaultDraft = (tenantId: string) => {
-    const t = db.select().from(tenants).where(eq(tenants.id, tenantId)).get()!;
+  const defaultDraft = async (tenantId: string) => {
+    const t = (await getOne(db.select().from(tenants).where(eq(tenants.id, tenantId))))!;
     const th = PRODUCT_THEMES[t.productSlug as ProductSlug];
     // a new website starts with real "who we are / what we do / our services" text for the product (in the business language), not empty boxes
     const loc = (t.locale === 'en' ? 'en' : 'ar') as SiteLocale;
     return { brand: { name: t.name, primaryColor: th?.primary ?? '#1d4ed8', secondaryColor: th?.accent ?? '#c2410c', description: '', socials: {}, tagline: SITE_VISUALS[t.productSlug]?.tagline[loc] ?? '' },
       sections: defaultSections(t.productSlug, loc, t.name), seo: {}, hours: DEFAULT_HOURS, theme: {}, designVersion: 2 };
   };
-  const ensureSite = (tenantId: string) => {
-    let row = db.select().from(tenantSites).where(eq(tenantSites.tenantId, tenantId)).get();
-    if (!row) row = db.insert(tenantSites).values({ tenantId, draft: defaultDraft(tenantId) }).returning().get();
+  const ensureSite = async (tenantId: string) => {
+    let row = await getOne(db.select().from(tenantSites).where(eq(tenantSites.tenantId, tenantId)));
+    if (!row) row = await getOne(db.insert(tenantSites).values({ tenantId, draft: await defaultDraft(tenantId) }).returning());
     return row;
   };
 
-  authed.get('/tenant/site', requirePermission('tenant.settings'), (req, res) => {
-    const r = ensureSite(req.auth!.tenantId);
+  authed.get('/tenant/site', requirePermission('tenant.settings'), async (req, res) => {
+    const r = await ensureSite(req.auth!.tenantId);
     res.json({ data: { templateKey: r.templateKey, draft: r.draft, publishedAt: r.publishedAt } });
   });
-  authed.post('/tenant/site/preview', requirePermission('tenant.settings'), (req, res, next) => {
+  authed.post('/tenant/site/preview', requirePermission('tenant.settings'), async (req, res, next) => {
     try {
       const b = z.object({ templateKey: z.string().refine((k) => k in TEMPLATES, 'unknown template'), designVersion: z.union([z.literal(1), z.literal(2)]).default(2) }).parse(req.body);
-      ensureSite(req.auth!.tenantId); // premium templates can be tried by anyone; only applying one needs the add-on
+      await ensureSite(req.auth!.tenantId); // premium templates can be tried by anyone; only applying one needs the add-on
       res.json({ data: { token: signPreview(secret, req.auth!.tenantId, b.templateKey, b.designVersion), expiresInMinutes: PREVIEW_TTL_MS / 60000 } });
     } catch (e) { next(e); }
   });
-  authed.put('/tenant/site', requirePermission('tenant.settings'), (req, res, next) => {
+  authed.put('/tenant/site', requirePermission('tenant.settings'), async (req, res, next) => {
     try {
       const b = siteSchema.parse(req.body); const tenantId = req.auth!.tenantId;
-      if (TEMPLATES[b.templateKey].premium && getEntitlements(db, tenantId).limits.premiumTemplates !== true)
+      if (TEMPLATES[b.templateKey].premium && (await getEntitlements(db, tenantId)).limits.premiumTemplates !== true)
         throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', 'This template requires the Premium templates add-on');
-      const prev = ensureSite(tenantId).draft as { seo?: unknown; hours?: unknown; theme?: unknown; pages?: unknown };
+      const prev = (await ensureSite(tenantId)).draft as { seo?: unknown; hours?: unknown; theme?: unknown; pages?: unknown };
       // seo / hours / theme that a client does not send keep their stored value (older clients never overwrite them with nothing)
       const dv = b.designVersion ?? (prev as { designVersion?: number }).designVersion;
       const draft = { brand: b.brand, sections: b.sections, seo: b.seo ?? prev.seo ?? {}, hours: b.hours ?? prev.hours ?? DEFAULT_HOURS, theme: b.theme ?? prev.theme ?? {}, pages: b.pages ?? prev.pages ?? [], ...(dv ? { designVersion: dv } : {}) };
-      db.update(tenantSites).set({ templateKey: b.templateKey, draft }).where(eq(tenantSites.tenantId, tenantId)).run();
+      await db.update(tenantSites).set({ templateKey: b.templateKey, draft }).where(eq(tenantSites.tenantId, tenantId));
       res.json({ data: { templateKey: b.templateKey, draft } });
     } catch (e) { next(e); }
   });
-  authed.post('/tenant/site/publish', requirePermission('tenant.settings'), (req, res) => {
-    const tenantId = req.auth!.tenantId; const r = ensureSite(tenantId); const now = new Date().toISOString();
-    db.update(tenantSites).set({ published: { templateKey: r.templateKey, ...r.draft }, publishedAt: now }).where(eq(tenantSites.tenantId, tenantId)).run();
-    db.insert(auditLogs).values({ action: 'site.published', tenantId, actorId: req.auth!.userId }).run();
+  authed.post('/tenant/site/publish', requirePermission('tenant.settings'), async (req, res) => {
+    const tenantId = req.auth!.tenantId; const r = await ensureSite(tenantId); const now = new Date().toISOString();
+    await db.update(tenantSites).set({ published: { templateKey: r.templateKey, ...r.draft }, publishedAt: now }).where(eq(tenantSites.tenantId, tenantId));
+    await db.insert(auditLogs).values({ action: 'site.published', tenantId, actorId: req.auth!.userId });
     res.json({ data: { publishedAt: now } });
   });
 
@@ -134,78 +134,78 @@ export function siteRouters(db: Db, o: { rootDomain: string; resolveTxt: Resolve
   const view = (d: typeof domains.$inferSelect) => ({ id: d.id, hostname: d.hostname, status: d.status, isPrimary: d.isPrimary, sslStatus: d.sslStatus, lastCheckedAt: d.lastCheckedAt,
     dns: { type: 'TXT', txtName: `_codela-verify.${d.hostname}`, txtValue: d.verifyToken,
       instructions: `Add a TXT record named _codela-verify.${d.hostname} with the value shown, then press Verify. Also point the domain (CNAME/A) to your Codela address.` } });
-  authed.get('/tenant/domains', requirePermission('domains.manage'), (req, res) =>
-    res.json({ data: db.select().from(domains).where(eq(domains.tenantId, req.auth!.tenantId)).all().map(view) }));
-  authed.post('/tenant/domains', requirePermission('domains.manage'), (req, res, next) => {
+  authed.get('/tenant/domains', requirePermission('domains.manage'), async (req, res) =>
+    res.json({ data: (await db.select().from(domains).where(eq(domains.tenantId, req.auth!.tenantId))).map(view) }));
+  authed.post('/tenant/domains', requirePermission('domains.manage'), async (req, res, next) => {
     try {
       const tenantId = req.auth!.tenantId;
       const { hostname } = z.object({ hostname: z.string().trim().toLowerCase().regex(HOST, 'invalid hostname')
         .refine((h) => h !== root && !h.endsWith(`.${root}`), 'platform domains cannot be added') }).parse(req.body);
-      if (getEntitlements(db, tenantId).limits.customDomain !== true) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', 'Custom domains are not included in your plan');
-      if (db.select().from(domains).where(eq(domains.tenantId, tenantId)).all().length >= 5) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', 'Domain limit reached');
-      const row = db.insert(domains).values({ tenantId, hostname, verifyToken: `codela-${randomBytes(16).toString('hex')}` }).returning().get();
-      db.insert(auditLogs).values({ action: 'domain.added', tenantId, actorId: req.auth!.userId, entity: 'domain', entityId: row.id }).run();
+      if ((await getEntitlements(db, tenantId)).limits.customDomain !== true) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', 'Custom domains are not included in your plan');
+      if ((await db.select().from(domains).where(eq(domains.tenantId, tenantId))).length >= 5) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', 'Domain limit reached');
+      const row = await getOne(db.insert(domains).values({ tenantId, hostname, verifyToken: `codela-${randomBytes(16).toString('hex')}` }).returning());
+      await db.insert(auditLogs).values({ action: 'domain.added', tenantId, actorId: req.auth!.userId, entity: 'domain', entityId: row.id });
       res.status(201).json({ data: view(row) });
     } catch (e) { next(/UNIQUE/.test(String((e as Error)?.message)) ? conflict('This domain is already registered') : e); }
   });
-  const own = (req: { auth?: { tenantId: string }; params: Record<string, string | string[]> }) =>
-    db.select().from(domains).where(and(eq(domains.id, String(req.params.id)), eq(domains.tenantId, req.auth!.tenantId))).get();
+  const own = async (req: { auth?: { tenantId: string }; params: Record<string, string | string[]> }) =>
+    await getOne(db.select().from(domains).where(and(eq(domains.id, String(req.params.id)), eq(domains.tenantId, req.auth!.tenantId))));
   authed.post('/tenant/domains/:id/verify', requirePermission('domains.manage'), async (req, res, next) => {
     try {
-      const d = own(req); if (!d) throw notFound('Domain not found');
+      const d = await own(req); if (!d) throw notFound('Domain not found');
       const values = (await o.resolveTxt(`_codela-verify.${d.hostname}`)).map((v) => v.trim().replace(/^"|"$/g, ''));
       const ok = values.includes(d.verifyToken); const now = new Date().toISOString();
       const upd = ok ? { status: 'verified', verifiedAt: now, lastCheckedAt: now, sslStatus: 'pending_provisioning' } : { lastCheckedAt: now };
-      db.update(domains).set(upd).where(eq(domains.id, d.id)).run();
-      if (ok) db.insert(auditLogs).values({ action: 'domain.verified', tenantId: d.tenantId, actorId: req.auth!.userId, entity: 'domain', entityId: d.id }).run();
-      res.json({ data: { ...view(db.select().from(domains).where(eq(domains.id, d.id)).get()!), verified: ok } });
+      await db.update(domains).set(upd).where(eq(domains.id, d.id));
+      if (ok) await db.insert(auditLogs).values({ action: 'domain.verified', tenantId: d.tenantId, actorId: req.auth!.userId, entity: 'domain', entityId: d.id });
+      res.json({ data: { ...view((await getOne(db.select().from(domains).where(eq(domains.id, d.id))))!), verified: ok } });
     } catch (e) { next(e); }
   });
-  authed.post('/tenant/domains/:id/primary', requirePermission('domains.manage'), (req, res, next) => {
+  authed.post('/tenant/domains/:id/primary', requirePermission('domains.manage'), async (req, res, next) => {
     try {
-      const d = own(req); if (!d) throw notFound('Domain not found');
+      const d = await own(req); if (!d) throw notFound('Domain not found');
       if (d.status !== 'verified') throw conflict('Only verified domains can be primary');
-      db.transaction((tx) => {
-        tx.update(domains).set({ isPrimary: false }).where(eq(domains.tenantId, d.tenantId)).run();
-        tx.update(domains).set({ isPrimary: true }).where(eq(domains.id, d.id)).run();
+      await withTransaction(db, async (tx) => {
+        await tx.update(domains).set({ isPrimary: false }).where(eq(domains.tenantId, d.tenantId));
+        await tx.update(domains).set({ isPrimary: true }).where(eq(domains.id, d.id));
       });
       res.json({ data: { ok: true } });
     } catch (e) { next(e); }
   });
-  authed.delete('/tenant/domains/:id', requirePermission('domains.manage'), (req, res, next) => {
-    const d = own(req); if (!d) return next(notFound('Domain not found'));
-    db.delete(domains).where(eq(domains.id, d.id)).run();
-    db.insert(auditLogs).values({ action: 'domain.removed', tenantId: d.tenantId, actorId: req.auth!.userId, entity: 'domain', entityId: d.id }).run();
+  authed.delete('/tenant/domains/:id', requirePermission('domains.manage'), async (req, res, next) => {
+    const d = await own(req); if (!d) return next(notFound('Domain not found'));
+    await db.delete(domains).where(eq(domains.id, d.id));
+    await db.insert(auditLogs).values({ action: 'domain.removed', tenantId: d.tenantId, actorId: req.auth!.userId, entity: 'domain', entityId: d.id });
     res.json({ data: { ok: true } });
   });
 
-  authed.get('/tenant/audit-logs', requirePermission('audit.read'), (req, res, next) => {
+  authed.get('/tenant/audit-logs', requirePermission('audit.read'), async (req, res, next) => {
     try {
       const q = z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).parse(req.query);
-      const rows = db.select().from(auditLogs).where(eq(auditLogs.tenantId, req.auth!.tenantId)).orderBy(desc(auditLogs.createdAt))
-        .limit(q.pageSize).offset((q.page - 1) * q.pageSize).all();
+      const rows = await db.select().from(auditLogs).where(eq(auditLogs.tenantId, req.auth!.tenantId)).orderBy(desc(auditLogs.createdAt))
+        .limit(q.pageSize).offset((q.page - 1) * q.pageSize);
       res.json({ data: rows, meta: { page: q.page, pageSize: q.pageSize } });
     } catch (e) { next(e); }
   });
 
   // ---- public site resolution: verified custom domain or <slug>.<rootDomain> only ----
-  const resolveTenant = (host: string) => {
+  const resolveTenant = async (host: string) => {
     let tenantId: string | undefined;
     if (host.endsWith(`.${root}`)) {
       const slug = host.slice(0, -(root.length + 1));
-      if (!slug.includes('.')) tenantId = db.select({ id: tenants.id }).from(tenants).where(eq(tenants.slug, slug)).get()?.id;
+      if (!slug.includes('.')) tenantId = (await getOne(db.select({ id: tenants.id }).from(tenants).where(eq(tenants.slug, slug))))?.id;
     } else {
-      tenantId = db.select({ id: domains.tenantId }).from(domains).where(and(eq(domains.hostname, host), eq(domains.status, 'verified'))).get()?.id;
+      tenantId = (await getOne(db.select({ id: domains.tenantId }).from(domains).where(and(eq(domains.hostname, host), eq(domains.status, 'verified')))))?.id;
     }
-    const t = tenantId ? db.select().from(tenants).where(eq(tenants.id, tenantId)).get() : undefined;
+    const t = tenantId ? await getOne(db.select().from(tenants).where(eq(tenants.id, tenantId))) : undefined;
     return t && t.status === 'active' ? t : undefined;
   };
-  pub.get('/site', (req, res, next) => {
+  pub.get('/site', async (req, res, next) => {
     try {
-      const t = resolveTenant(req.hostname.toLowerCase());
+      const t = await resolveTenant(req.hostname.toLowerCase());
       if (!t) throw notFound('Site not found');
       const tenantId = t.id;
-      const s = db.select().from(tenantSites).where(eq(tenantSites.tenantId, tenantId)).get();
+      const s = await getOne(db.select().from(tenantSites).where(eq(tenantSites.tenantId, tenantId)));
       // ?preview=<signed token>: the DRAFT with the template from the token, for the owner only, never cached, never indexed
       const pv = typeof req.query.preview === 'string' ? verifyPreview(secret, req.query.preview) : null;
       if (pv && pv.tenantId === tenantId && s) {

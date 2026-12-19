@@ -4,6 +4,7 @@ import { AUTOMOTIVE_BOOK_ENTITIES, cashCode, post } from '../shared/books';
 import { AUTOMOTIVE_EXT2_ENTITIES } from './automotive-ext2';
 import { ETA_ENTITIES } from '../shared/eta';
 import { AUTOMOTIVE_EXT_ENTITIES, branchBalance, ledgerRow, partsByCar, reservedAt, stillExpected, unassignedQty, weightedPartCost } from './automotive-ext';
+import { mapSeq, reduceSeq } from '../../async-seq';
 
 const customer: EntityDef = { key: 'customer', module: 'carCustomers', labelEn: 'Customer', labelAr: 'عميل', titleField: 'name', subtitleField: '$code', autoCode: 'CU-', searchFields: ['name', 'phone', 'email'],
   fields: { name: { type: 'string', required: true }, phone: { type: 'phone' }, email: { type: 'email' }, address: { type: 'string' }, taxId: { type: 'string', max: 30 }, notes: { type: 'text' } } };
@@ -28,18 +29,18 @@ const sparePart: EntityDef = { key: 'sparePart', module: 'parts', labelEn: 'Spar
 const PLUS = ['in', 'return', 'adjust_up'];
 const partMovement: EntityDef = { key: 'partMovement', module: 'partStock', labelEn: 'Part movement', labelAr: 'حركة قطع', titleField: '$code', subtitleField: 'type', autoCode: 'PM-', noUpdate: true, noDelete: true, filterable: ['partId', 'type'],
   fields: { partId: { type: 'ref', entity: 'sparePart', required: true }, type: { type: 'enum', values: ['in', 'out', 'return', 'damaged', 'adjust_up', 'adjust_down'], required: true }, qty: { type: 'int', min: 1, required: true }, reason: { type: 'string' }, workOrderId: { type: 'ref', entity: 'workOrder' }, saleId: { type: 'ref', entity: 'sale' }, branchId: { type: 'ref', entity: 'branch' } },
-  beforeSave: (ctx, { data }) => {
+  beforeSave: async (ctx, { data }) => {
     if (PLUS.includes(String(data.type))) return;
     // a branch movement can only draw on what that branch can sell (its balance minus holds for approved transfers); otherwise on stock not assigned to any branch
     const id = String(data.partId), qty = Number(data.qty);
-    if (data.branchId) { const have = branchBalance(ctx, id, String(data.branchId)) - reservedAt(ctx, id, String(data.branchId)); if (qty > have) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${have} in stock at this branch`); }
-    else { const have = unassignedQty(ctx, id); if (qty > have) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${have} in stock`); }
+    if (data.branchId) { const have = await branchBalance(ctx, id, String(data.branchId)) - await reservedAt(ctx, id, String(data.branchId)); if (qty > have) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${have} in stock at this branch`); }
+    else { const have = await unassignedQty(ctx, id); if (qty > have) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${have} in stock`); }
   },
-  afterSave: (ctx, { record }) => {
-    const p = ctx.get(String(record.data.partId))!; const sign = PLUS.includes(String(record.data.type)) ? 1 : -1; const qty = Number(record.data.qty);
-    ctx.patch(p.id, { stock: Number(p.data.stock ?? 0) + sign * qty }); if (record.data.branchId) ledgerRow(ctx, p.id, String(record.data.branchId), sign * qty, String(record.data.type), record.id);
+  afterSave: async (ctx, { record }) => {
+    const p = (await ctx.get(String(record.data.partId)))!; const sign = PLUS.includes(String(record.data.type)) ? 1 : -1; const qty = Number(record.data.qty);
+    await ctx.patch(p.id, { stock: Number(p.data.stock ?? 0) + sign * qty }); if (record.data.branchId) await ledgerRow(ctx, p.id, String(record.data.branchId), sign * qty, String(record.data.type), record.id);
     // written-off and hand-adjusted stock is a gain or loss in the books (counts and returns post themselves, so those are skipped here)
-    const t = String(record.data.type); if (['damaged', 'adjust_up', 'adjust_down'].includes(t) && !String(record.data.reason ?? '').startsWith('count ')) { const v = qty * Number(p.data.cost ?? 0); post(ctx, { memo: `stock ${t} ${record.code}`, source: 'stockAdjust', refId: record.id, lines: t === 'adjust_up' ? [{ code: '1200', debit: v }, { code: '5100', credit: v }] : [{ code: '5100', debit: v }, { code: '1200', credit: v }] }); }
+    const t = String(record.data.type); if (['damaged', 'adjust_up', 'adjust_down'].includes(t) && !String(record.data.reason ?? '').startsWith('count ')) { const v = qty * Number(p.data.cost ?? 0); await post(ctx, { memo: `stock ${t} ${record.code}`, source: 'stockAdjust', refId: record.id, lines: t === 'adjust_up' ? [{ code: '1200', debit: v }, { code: '5100', credit: v }] : [{ code: '5100', debit: v }, { code: '1200', credit: v }] }); }
   } };
 
 const hm = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -48,12 +49,12 @@ const appointment: EntityDef = { key: 'appointment', module: 'appointments', lab
   filterable: ['status', 'date', 'vehicleId', 'technicianId'], defaultSort: { field: 'date', dir: 'desc' },
   fields: { vehicleId: { type: 'ref', entity: 'vehicle', required: true }, serviceId: { type: 'ref', entity: 'service' }, technicianId: { type: 'ref', entity: 'technician' }, date: { type: 'date', required: true }, startTime: { type: 'time', required: true },
     durationMin: { type: 'int', min: 5, max: 1440, default: 60 }, status: { type: 'enum', values: ['scheduled', 'arrived', 'completed', 'cancelled', 'no_show'], default: 'scheduled' }, notes: { type: 'text' } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     const status = action === 'create' ? 'scheduled' : String(data.status);
     if (existing && status !== existing.data.status && !A_NEXT[String(existing.data.status)]?.includes(status)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change appointment from ${existing.data.status} to ${status}`);
     if (['scheduled', 'arrived'].includes(status)) {
       const s = hm(String(data.startTime)), e = s + Number(data.durationMin ?? 60);
-      for (const o of ctx.find('appointment', { date: data.date })) {
+      for (const o of await ctx.find('appointment', { date: data.date })) {
         if (o.id === existing?.id || !['scheduled', 'arrived'].includes(String(o.data.status))) continue;
         const os = hm(String(o.data.startTime)), oe = os + Number(o.data.durationMin ?? 60);
         const same = o.data.vehicleId === data.vehicleId || (data.technicianId && o.data.technicianId === data.technicianId);
@@ -66,19 +67,19 @@ const bookingRequest: EntityDef = { key: 'bookingRequest', module: 'bookingReque
   fields: { kind: { type: 'enum', values: ['booking', 'quote'], default: 'booking' }, partId: { type: 'ref', entity: 'sparePart' }, name: { type: 'string', required: true }, phone: { type: 'phone', required: true }, plate: { type: 'string', max: 20 }, make: { type: 'string' }, model: { type: 'string' }, serviceId: { type: 'ref', entity: 'service' },
     preferredDate: { type: 'date' }, preferredTime: { type: 'time' }, message: { type: 'text' }, status: { type: 'enum', values: ['new', 'converted', 'rejected'], default: 'new' }, appointmentId: { type: 'ref', entity: 'appointment', readonly: true } },
   // converting a booking request creates the real appointment (needs a registered vehicle with that plate and a preferred date/time); the appointment's own rules (clashes, hours) still apply
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     if (action !== 'update' || data.status !== 'converted' || existing?.data.status === 'converted') return;
     if (existing!.data.status !== 'new') ctx.fail(409, 'INVALID_TRANSITION', 'Only a new request can be converted');
     if (existing!.data.kind !== 'booking') return; // quote requests are only marked as handled
     const plate = String(existing!.data.plate ?? '').replace(/\s+/g, '').toLowerCase();
-    if (!plate || !ctx.find('vehicle', { plateSearch: plate })[0]) ctx.fail(409, 'VEHICLE_NOT_FOUND', 'Register the customer vehicle (same plate) before converting this request');
+    if (!plate || !(await ctx.find('vehicle', { plateSearch: plate }))[0]) ctx.fail(409, 'VEHICLE_NOT_FOUND', 'Register the customer vehicle (same plate) before converting this request');
     if (!existing!.data.preferredDate || !existing!.data.preferredTime) ctx.fail(409, 'VALIDATION_ERROR', 'The request has no preferred date and time');
   },
-  afterSave: (ctx, { action, record, previous }) => {
+  afterSave: async (ctx, { action, record, previous }) => {
     if (action !== 'update' || record.data.status !== 'converted' || previous?.data.status === 'converted' || record.data.kind !== 'booking') return;
-    const plate = String(record.data.plate ?? '').replace(/\s+/g, '').toLowerCase(); const v = ctx.find('vehicle', { plateSearch: plate })[0]!;
-    const a = ctx.createFull('appointment', { vehicleId: v.id, ...(record.data.serviceId ? { serviceId: record.data.serviceId } : {}), date: record.data.preferredDate, startTime: record.data.preferredTime, notes: `From booking request ${record.code ?? ''}`.trim() });
-    ctx.patch(record.id, { appointmentId: a.id });
+    const plate = String(record.data.plate ?? '').replace(/\s+/g, '').toLowerCase(); const v = (await ctx.find('vehicle', { plateSearch: plate }))[0]!;
+    const a = await ctx.createFull('appointment', { vehicleId: v.id, ...(record.data.serviceId ? { serviceId: record.data.serviceId } : {}), date: record.data.preferredDate, startTime: record.data.preferredTime, notes: `From booking request ${record.code ?? ''}`.trim() });
+    await ctx.patch(record.id, { appointmentId: a.id });
   } };
 
 /** Branches of the workshop / store: shown on the public site and used in the dashboard. */
@@ -107,10 +108,10 @@ const purchaseOrder: EntityDef = { key: 'purchaseOrder', module: 'purchasing', l
     }
     return out;
   },
-  afterSave: (ctx, { record, previous }) => {
+  afterSave: async (ctx, { record, previous }) => {
     if (record.data.status === 'received' && previous && previous.data.status !== 'received')
-{ let value = 0; for (const l of stillExpected(ctx, record)) { const ord = (record.data.lines as { partId: string; unitCost: number }[]).find((x) => x.partId === l.partId)!; value += l.qty * ord.unitCost; ctx.patch(l.partId, { cost: weightedPartCost(ctx, l.partId, l.qty, ord.unitCost) }); ctx.createFull('partMovement', { partId: l.partId, type: 'in', qty: l.qty, reason: `purchase ${record.code}` }); }
-        post(ctx, { memo: `purchase ${record.code}`, source: 'purchase', refId: record.id, lines: [{ code: '1200', debit: value }, { code: '2000', credit: value }] }); }
+{ let value = 0; for (const l of await stillExpected(ctx, record)) { const ord = (record.data.lines as { partId: string; unitCost: number }[]).find((x) => x.partId === l.partId)!; value += l.qty * ord.unitCost; await ctx.patch(l.partId, { cost: await weightedPartCost(ctx, l.partId, l.qty, ord.unitCost) }); await ctx.createFull('partMovement', { partId: l.partId, type: 'in', qty: l.qty, reason: `purchase ${record.code}` }); }
+        await post(ctx, { memo: `purchase ${record.code}`, source: 'purchase', refId: record.id, lines: [{ code: '1200', debit: value }, { code: '2000', credit: value }] }); }
   } };
 /** Warranty on a part or a service performed: the end date is computed from the start date and the months. */
 const warranty: EntityDef = { key: 'warranty', module: 'warranties', labelEn: 'Warranty', labelAr: 'ضمان', titleField: '$code', subtitleField: 'status', autoCode: 'WAR-', searchFields: ['description'], filterable: ['status', 'kind', 'vehicleId', 'workOrderId'],
@@ -129,14 +130,14 @@ const warranty: EntityDef = { key: 'warranty', module: 'warranties', labelEn: 'W
 
 interface SItem { serviceId: string; name: string; qty: number; unitPrice: number; lineTotal: number }
 interface PItem { partId: string; sku: string; name: string; qty: number; unitPrice: number; lineTotal: number }
-function compute(ctx: HookCtx, data: Record<string, unknown>) {
-  const serviceItems: SItem[] = ((data.services as { serviceId: string; qty?: number }[]) ?? []).map((l) => {
-    const s = ctx.get(l.serviceId); if (!s || s.entityType !== 'service') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown service');
+async function compute(ctx: HookCtx, data: Record<string, unknown>) {
+  const serviceItems: SItem[] = await mapSeq(((data.services as { serviceId: string; qty?: number }[]) ?? []), async (l) => {
+    const s = await ctx.get(l.serviceId); if (!s || s.entityType !== 'service') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown service');
     const qty = l.qty ?? 1; return { serviceId: l.serviceId, name: String(s!.data.name), qty, unitPrice: Number(s!.data.price), lineTotal: Number(s!.data.price) * qty };
   });
   const merged = new Map<string, number>(); for (const l of (data.parts as { partId: string; qty: number }[]) ?? []) merged.set(l.partId, (merged.get(l.partId) ?? 0) + l.qty);
-  const partItems: PItem[] = [...merged].map(([id, qty]) => {
-    const p = ctx.get(id); if (!p || p.entityType !== 'sparePart') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown part');
+  const partItems: PItem[] = await mapSeq([...merged], async ([id, qty]) => {
+    const p = await ctx.get(id); if (!p || p.entityType !== 'sparePart') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown part');
     if (p!.data.active === false) ctx.fail(409, 'NOT_AVAILABLE', `${p!.data.name} is not available`);
     return { partId: id, sku: String(p!.data.sku), name: String(p!.data.name), qty, unitPrice: Number(p!.data.price), lineTotal: Number(p!.data.price) * qty };
   });
@@ -157,10 +158,10 @@ const workOrder: EntityDef = { key: 'workOrder', module: 'workOrders', labelEn: 
     status: { type: 'enum', values: ['open', 'diagnosing', 'awaiting_parts', 'in_progress', 'ready', 'delivered', 'cancelled'], default: 'open' },
     serviceItems: { type: 'lines', readonly: true, fields: {} }, partItems: { type: 'lines', readonly: true, fields: {} }, laborTotal: { type: 'money', readonly: true }, partsTotal: { type: 'money', readonly: true },
     tax: { type: 'money', readonly: true }, total: { type: 'money', readonly: true }, deliveredAt: { type: 'datetime', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') {
-      const v = ctx.get(String(data.vehicleId))!;
-      return { ...compute(ctx, data), status: 'open', odometerIn: data.odometerIn ?? v.data.odometer ?? 0 };
+      const v = (await ctx.get(String(data.vehicleId)))!;
+      return { ...await compute(ctx, data), status: 'open', odometerIn: data.odometerIn ?? v.data.odometer ?? 0 };
     }
     const prev = String(existing!.data.status), next = String(data.status);
     const locked = !['open', 'diagnosing', 'awaiting_parts'].includes(prev);
@@ -168,35 +169,35 @@ const workOrder: EntityDef = { key: 'workOrder', module: 'workOrders', labelEn: 
     if (next !== prev) {
       if (!WO_NEXT[prev]?.includes(next)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change work order from ${prev} to ${next}`);
       if (next === 'delivered') {
-        const inv = ctx.find('invoice', { workOrderId: existing!.id })[0];
+        const inv = (await ctx.find('invoice', { workOrderId: existing!.id }))[0];
         if (!inv || inv.data.status !== 'paid') ctx.fail(409, 'UNPAID', 'The invoice must be fully paid before delivery');
       }
     }
     if (data.odometerOut != null && Number(data.odometerOut) < Number(data.odometerIn ?? 0)) ctx.fail(400, 'VALIDATION_ERROR', 'odometerOut cannot be lower than odometerIn');
-    const out = locked ? { ...data, serviceItems: existing!.data.serviceItems, partItems: existing!.data.partItems, laborTotal: existing!.data.laborTotal, partsTotal: existing!.data.partsTotal, tax: existing!.data.tax, total: existing!.data.total } : compute(ctx, data);
+    const out = locked ? { ...data, serviceItems: existing!.data.serviceItems, partItems: existing!.data.partItems, laborTotal: existing!.data.laborTotal, partsTotal: existing!.data.partsTotal, tax: existing!.data.tax, total: existing!.data.total } : await compute(ctx, data);
     return next === 'delivered' && prev !== 'delivered' ? { ...out, deliveredAt: ctx.now.toISOString() } : out;
   },
-  afterSave: (ctx, { action, record, previous }) => {
+  afterSave: async (ctx, { action, record, previous }) => {
     if (action === 'create' || record.data.status === previous!.data.status) return;
     const d = record.data; const parts = d.partItems as PItem[];
-    const partsCost = () => parts.reduce((a, p) => a + p.qty * Number(ctx.get(p.partId)?.data.cost ?? 0), 0);
-    if (d.status === 'in_progress') { const c = partsCost(); for (const p of parts) ctx.createFull('partMovement', { partId: p.partId, type: 'out', qty: p.qty, reason: `work order ${record.code}`, workOrderId: record.id }); post(ctx, { memo: `parts used ${record.code}`, source: 'workOrderParts', refId: record.id, lines: [{ code: '5000', debit: c }, { code: '1200', credit: c }] }); }
-    if (d.status === 'cancelled' && previous!.data.status === 'in_progress') { const c = partsCost(); for (const p of parts) ctx.createFull('partMovement', { partId: p.partId, type: 'in', qty: p.qty, reason: `cancelled ${record.code}`, workOrderId: record.id }); post(ctx, { memo: `parts returned ${record.code}`, source: 'workOrderParts', refId: record.id, lines: [{ code: '1200', debit: c }, { code: '5000', credit: c }] }); }
-    if (d.status === 'ready') post(ctx, { memo: `workshop invoice ${record.code}`, source: 'workOrderInvoice', refId: record.id, lines: [{ code: '1100', debit: Number(d.total) }, { code: '4000', credit: Number(d.total) - Number(d.tax ?? 0) }, { code: '2100', credit: Number(d.tax ?? 0) }] });
-    if (d.status === 'ready') ctx.create('invoice', { workOrderId: record.id, total: d.total, paidAmount: 0, status: Number(d.total) === 0 ? 'paid' : 'issued', issuedAt: ctx.now.toISOString() });
-    if (d.status === 'delivered' && d.odometerOut != null) ctx.patch(String(d.vehicleId), { odometer: d.odometerOut });
+    const partsCost = async () => await reduceSeq(parts, async (a, p) => a + p.qty * Number((await ctx.get(p.partId))?.data.cost ?? 0), 0);
+    if (d.status === 'in_progress') { const c = await partsCost(); for (const p of parts) await ctx.createFull('partMovement', { partId: p.partId, type: 'out', qty: p.qty, reason: `work order ${record.code}`, workOrderId: record.id }); await post(ctx, { memo: `parts used ${record.code}`, source: 'workOrderParts', refId: record.id, lines: [{ code: '5000', debit: c }, { code: '1200', credit: c }] }); }
+    if (d.status === 'cancelled' && previous!.data.status === 'in_progress') { const c = await partsCost(); for (const p of parts) await ctx.createFull('partMovement', { partId: p.partId, type: 'in', qty: p.qty, reason: `cancelled ${record.code}`, workOrderId: record.id }); await post(ctx, { memo: `parts returned ${record.code}`, source: 'workOrderParts', refId: record.id, lines: [{ code: '1200', debit: c }, { code: '5000', credit: c }] }); }
+    if (d.status === 'ready') await post(ctx, { memo: `workshop invoice ${record.code}`, source: 'workOrderInvoice', refId: record.id, lines: [{ code: '1100', debit: Number(d.total) }, { code: '4000', credit: Number(d.total) - Number(d.tax ?? 0) }, { code: '2100', credit: Number(d.tax ?? 0) }] });
+    if (d.status === 'ready') await ctx.create('invoice', { workOrderId: record.id, total: d.total, paidAmount: 0, status: Number(d.total) === 0 ? 'paid' : 'issued', issuedAt: ctx.now.toISOString() });
+    if (d.status === 'delivered' && d.odometerOut != null) await ctx.patch(String(d.vehicleId), { odometer: d.odometerOut });
   } };
 const invoice: EntityDef = { key: 'invoice', module: 'invoices', labelEn: 'Invoice', labelAr: 'فاتورة', titleField: '$code', subtitleField: 'status', autoCode: 'INV-', noCreate: true, noUpdate: true, noDelete: true, filterable: ['status', 'workOrderId'],
   fields: { workOrderId: { type: 'ref', entity: 'workOrder', readonly: true }, total: { type: 'money', readonly: true }, paidAmount: { type: 'money', readonly: true }, status: { type: 'enum', values: ['issued', 'partially_paid', 'paid'], readonly: true }, issuedAt: { type: 'datetime', readonly: true } } };
 const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payment', labelAr: 'دفعة', titleField: '$code', subtitleField: 'method', autoCode: 'PAY-', noUpdate: true, noDelete: true, filterable: ['invoiceId', 'method'],
   fields: { invoiceId: { type: 'ref', entity: 'invoice', required: true }, amount: { type: 'money', min: 1, required: true }, method: { type: 'enum', values: ['cash', 'card', 'transfer'], required: true }, paidAt: { type: 'datetime' } },
-  beforeSave: (ctx, { data }) => {
-    const inv = ctx.get(String(data.invoiceId))!;
+  beforeSave: async (ctx, { data }) => {
+    const inv = (await ctx.get(String(data.invoiceId)))!;
     if (!['issued', 'partially_paid'].includes(String(inv.data.status))) ctx.fail(409, 'INVOICE_NOT_PAYABLE', 'This invoice cannot receive payments');
     if (Number(data.amount) > Number(inv.data.total) - Number(inv.data.paidAmount)) ctx.fail(409, 'OVERPAYMENT', 'Payment exceeds the outstanding balance');
     return { ...data, paidAt: data.paidAt ?? ctx.now.toISOString() };
   },
-  afterSave: (ctx, { record }) => { const inv = ctx.get(String(record.data.invoiceId))!; const paid = Number(inv.data.paidAmount) + Number(record.data.amount); post(ctx, { memo: `workshop payment ${record.code}`, source: 'workOrderPayment', refId: record.id, lines: [{ code: cashCode(record.data.method), debit: Number(record.data.amount) }, { code: '1100', credit: Number(record.data.amount) }] }); ctx.patch(inv.id, { paidAmount: paid, status: paid >= Number(inv.data.total) ? 'paid' : 'partially_paid' }); } };
+  afterSave: async (ctx, { record }) => { const inv = (await ctx.get(String(record.data.invoiceId)))!; const paid = Number(inv.data.paidAmount) + Number(record.data.amount); await post(ctx, { memo: `workshop payment ${record.code}`, source: 'workOrderPayment', refId: record.id, lines: [{ code: cashCode(record.data.method), debit: Number(record.data.amount) }, { code: '1100', credit: Number(record.data.amount) }] }); await ctx.patch(inv.id, { paidAmount: paid, status: paid >= Number(inv.data.total) ? 'paid' : 'partially_paid' }); } };
 
 export const automotive: ProductDef = {
   slug: 'automotive',
@@ -222,11 +223,11 @@ export const automotive: ProductDef = {
   publicForms: [{ key: 'booking', entity: 'bookingRequest', fields: ['name', 'phone', 'plate', 'make', 'model', 'serviceId', 'preferredDate', 'preferredTime', 'message'] },
     // a price quote for a service and/or a spare part: same inbox as booking requests, told apart by `kind`
     { key: 'quote', entity: 'bookingRequest', fields: ['name', 'phone', 'plate', 'make', 'model', 'serviceId', 'partId', 'message'], defaults: { kind: 'quote' } }],
-  publicActions: [{ key: 'partsByCar', method: 'GET', write: false, handler: (ctx, q) => partsByCar(ctx, q) }, { key: 'track', method: 'GET', write: false, handler: (ctx, q) => {
-    const key = plateKey(String(q.plate ?? '')); const v = ctx.find('vehicle', { plateSearch: key })[0]; const c = v && ctx.get(String(v.data.customerId));
+  publicActions: [{ key: 'partsByCar', method: 'GET', write: false, handler: async (ctx, q) => await partsByCar(ctx, q) }, { key: 'track', method: 'GET', write: false, handler: async (ctx, q) => {
+    const key = plateKey(String(q.plate ?? '')); const v = (await ctx.find('vehicle', { plateSearch: key }))[0]; const c = v && await ctx.get(String(v.data.customerId));
     const phone = latinDigits(String(q.phone ?? '')).replace(/[\s\-().]/g, '');
     if (!v || !c || !c.data.phone || c.data.phone !== phone) ctx.fail(404, 'NOT_FOUND', 'Vehicle not found');
-    const w = ctx.find('workOrder', { vehicleId: v!.id }).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    const w = (await ctx.find('workOrder', { vehicleId: v!.id })).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     if (!w) ctx.fail(404, 'NOT_FOUND', 'No work orders for this vehicle');
     return { plate: v!.data.plate, code: w!.code, status: w!.data.status, readyForPickup: w!.data.status === 'ready', total: w!.data.total };
   } }],

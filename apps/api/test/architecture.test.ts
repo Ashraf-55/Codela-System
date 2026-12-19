@@ -21,6 +21,25 @@ describe('architecture', () => {
     expect(bad, `json_extract over records outside store.ts:\n${bad.join('\n')}`).toEqual([]);
   });
 
+  it('database access is async: no synchronous driver calls outside the data-layer files (CODELA 2.0 stage 2)', () => {
+    // Every query is awaited (a drizzle query builder is awaitable) or goes through @codela/db's getOne / runQuery / raw* / withTransaction, so the
+    // PostgreSQL driver only replaces those helpers. These files talk to SQLite itself on purpose (helpers, startup seed, worker-thread reads,
+    // index upkeep, backups, the local demo bulk loader and the load test) and are what the PostgreSQL move translates:
+    const DATA_LAYER = new Set(['packages/db/src/query.ts', 'packages/db/src/seed.ts', 'packages/db/src/client.ts', 'apps/api/src/heavy.ts', 'apps/api/src/perf.ts',
+      'apps/api/src/backup.ts', 'apps/api/src/seed-demo.ts', 'apps/api/src/bench/loadtest.ts']);
+    const CLIENT = new Set([...DATA_LAYER, 'apps/api/src/server.ts']); // server.ts: the periodic `pragma optimize`
+    const bad: string[] = [];
+    for (const f of [...files(join(ROOT, 'apps/api/src')), ...files(join(ROOT, 'packages/db/src'))]) {
+      const r = rel(f);
+      readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+        const code = line.replace(/\/\/.*$/, '').replace(/^\s*\*.*$/, '');
+        if (!DATA_LAYER.has(r) && (/\.(get|all|run)\(\)/.test(code) || /\.transaction\(/.test(code) || /\b(db|tx|d|t|x|trx)\.(get|all|run|values)\(sql/.test(code))) bad.push(`${r}:${i + 1}`);
+        if (!CLIENT.has(r) && /\$client\b/.test(code)) bad.push(`${r}:${i + 1} ($client)`);
+      });
+    }
+    expect(bad, `synchronous database calls outside the data layer (use await / getOne / runQuery / rawGet / withTransaction from @codela/db):\n${bad.join('\n')}`).toEqual([]);
+  });
+
   it('a product never imports another product\'s code; shared rules live in shared modules', () => {
     // Rules used by more than one product live in products/shared/ (imported as '../shared/x'), never in a product's file.
     const OWNER: Record<string, string> = { estate: 'realestate' };

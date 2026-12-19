@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import request from 'supertest';
-import { createDb, seedPlatform } from '@codela/db';
+import { createDb, seedPlatform, withTransaction } from '@codela/db';
 import { createApp } from './app';
 import { databaseFile, loadEnv } from './env';
 import { productOf } from './products/routes';
@@ -412,14 +412,14 @@ async function main() {
       rows.push('fleet: staff logins fleet-acc@demo.local (accountant), cashier@demo.local (prepares settlements), dispatch@demo.local, hub@demo.local, cs@demo.local');
       // eight weeks of delivered parcels (quieter Fridays, a steady rise) so the demand forecast has a history, and this month's completed routes for the cost per kilometre
       const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
-      const fx = makeHookCtx({ db, tenantId: r.body.data.tenant.id, userId: '', product: productOf(db, r.body.data.tenant.id) }, db); let seedN = 7; const rnd = () => ((seedN = (seedN * 9301 + 49297) % 233280) / 233280);
-      db.transaction(() => { for (let k = 56; k >= 1; k--) {
+      const fx = makeHookCtx({ db, tenantId: r.body.data.tenant.id, userId: '', product: await productOf(db, r.body.data.tenant.id) }, db); let seedN = 7; const rnd = () => ((seedN = (seedN * 9301 + 49297) % 233280) / 233280);
+      await withTransaction(db, async () => { for (let k = 56; k >= 1; k--) {
         const date = day(-k), wd = new Date(`${date}T00:00:00Z`).getUTCDay(); const n = Math.round((wd === 5 ? 2 : wd === 6 ? 5 : 7) * (1 + (56 - k) / 160) + rnd() * 3);
-        for (let i = 0; i < n; i++) fx.create('shipment', { senderId: made.customer[0], branchId: made.branch[2], destBranchId: made.branch[2], areaId: made.area[0], recipientName: 'عميل سابق', recipientPhone: `0111${String(k * 100 + i).padStart(7, '0')}`, recipientAddress: 'القاهرة', recipientCity: 'القاهرة',
+        for (let i = 0; i < n; i++) await fx.create('shipment', { senderId: made.customer[0], branchId: made.branch[2], destBranchId: made.branch[2], areaId: made.area[0], recipientName: 'عميل سابق', recipientPhone: `0111${String(k * 100 + i).padStart(7, '0')}`, recipientAddress: 'القاهرة', recipientCity: 'القاهرة',
           serviceType: 'standard', weightGrams: 1000 + Math.round(rnd() * 3000), status: 'delivered', fee: 4500, codFee: 0, attempts: 0, createdDate: date, expectedDate: day(-k + 1), deliveredDate: day(-k + 1), deliveredAt: `${day(-k + 1)}T12:00:00.000Z`, onTime: true, driverId: made.driver[i % 2], codAmount: 0 });
-        if (day(-k).slice(0, 7) === day(0).slice(0, 7)) fx.create('deliveryRoute', { date, branchId: made.branch[2], driverId: made.driver[k % 2], vehicleId: made.fleetVehicle[k % 2], stops: [], stopCount: n, km: 38 + Math.round(rnd() * 25), minutes: 240 + Math.round(rnd() * 90), cost: 0, status: 'completed' });
+        if (day(-k).slice(0, 7) === day(0).slice(0, 7)) await fx.create('deliveryRoute', { date, branchId: made.branch[2], driverId: made.driver[k % 2], vehicleId: made.fleetVehicle[k % 2], stops: [], stopCount: n, km: 38 + Math.round(rnd() * 25), minutes: 240 + Math.round(rnd() * 90), cost: 0, status: 'completed' });
         // (route cost stays 0 here: the real operating cost comes from the expenses and line trips)
-        if (day(-k).slice(0, 7) === day(0).slice(0, 7) && k % 3 === 0) fx.create('fleetExpense', { vehicleId: made.fleetVehicle[0], driverId: made.driver[0], type: 'fuel', amount: 60000 + Math.round(rnd() * 20000), date, note: 'وقود الفان' });
+        if (day(-k).slice(0, 7) === day(0).slice(0, 7) && k % 3 === 0) await fx.create('fleetExpense', { vehicleId: made.fleetVehicle[0], driverId: made.driver[0], type: 'fuel', amount: 60000 + Math.round(rnd() * 20000), date, note: 'وقود الفان' });
       } });
     }
     rows.push(`${p}: created ${slug} (${ok ? `${ok} sample records` : 'its demo data is the scenario listed above'}${bad ? `, ${bad} failed` : ''})`);

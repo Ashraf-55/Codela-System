@@ -59,11 +59,11 @@ describe('notification templates', () => {
     expect((await sup.put('/api/v1/platform/notification-templates/order_update', {})).status).toBe(403);
     const pv = await a.post('/api/v1/platform/notification-templates/order_update/preview', { channel: 'email', subjectEn: 'Order {{code}}', bodyEn: 'Your order {{code}} is {{status}}.', bodyAr: 'x {{code}}' }); expect(pv.status).toBe(200); expect(pv.body.data.body).toContain('Your order BK-0042 is ready.');
     expect((await put('order_update', {})).status).toBe(200);
-    expect(renderTemplate(db, 'order_update', 'email', { code: 'ORD-9', status: 'shipped' })).toMatchObject({ subject: 'Order ORD-9 / طلب ORD-9', body: 'Your order ORD-9 is shipped. Thanks!\n\nطلبك ORD-9 الآن shipped.' });
-    enqueue(db, t.id, 'email', 'c@x.com', 'order_update', { code: 'ORD-1', status: 'packed' }); expect(db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.id)).all()).toHaveLength(1);
-    expect(renderTemplate(db, 'order_update', 'sms', { code: 'ORD-9', status: 'shipped' })!.body).toContain('تم تحديث حالة طلبك'); // other channels keep the built-in wording
-    expect(renderTemplate(db, 'order_update', 'email', { code: 'a\u0000b', status: '<b>x</b>' })!.body).toContain('ab is <b>x</b>');   // control characters stripped
-    await a.put('/api/v1/platform/notification-templates/order_update', { channel: 'email', subjectEn: '', subjectAr: '', bodyEn: 'x {{code}}', bodyAr: 'y', active: false }); expect(renderTemplate(db, 'order_update', 'email', { code: '1', status: 's' })!.body).toContain('Your order 1 is now: s');
+    expect(await renderTemplate(db, 'order_update', 'email', { code: 'ORD-9', status: 'shipped' })).toMatchObject({ subject: 'Order ORD-9 / طلب ORD-9', body: 'Your order ORD-9 is shipped. Thanks!\n\nطلبك ORD-9 الآن shipped.' });
+    await enqueue(db, t.id, 'email', 'c@x.com', 'order_update', { code: 'ORD-1', status: 'packed' }); expect(db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.id)).all()).toHaveLength(1);
+    expect((await renderTemplate(db, 'order_update', 'sms', { code: 'ORD-9', status: 'shipped' }))!.body).toContain('تم تحديث حالة طلبك'); // other channels keep the built-in wording
+    expect((await renderTemplate(db, 'order_update', 'email', { code: 'a\u0000b', status: '<b>x</b>' }))!.body).toContain('ab is <b>x</b>');   // control characters stripped
+    await a.put('/api/v1/platform/notification-templates/order_update', { channel: 'email', subjectEn: '', subjectAr: '', bodyEn: 'x {{code}}', bodyAr: 'y', active: false }); expect((await renderTemplate(db, 'order_update', 'email', { code: '1', status: 's' }))!.body).toContain('Your order 1 is now: s');
     expect((await a.del('/api/v1/platform/notification-templates/order_update?channel=email')).status).toBe(200); expect((await a.get('/api/v1/platform/notification-templates')).body.data.find((x: { key: string }) => x.key === 'order_update').overrides).toEqual([]);
   });
 });

@@ -12,10 +12,10 @@ loadEnv();
 const argv = process.argv.slice(2); const apply = argv.includes('--apply'); const rbIdx = argv.indexOf('--rollback');
 async function main() {
   const file = databaseFile(); const db = createDb(file);
-  if (rbIdx >= 0) { const id = argv[rbIdx + 1]; if (!id) throw new Error('--rollback needs the run id'); console.log('[parties] rolled back', rollbackBackfill(db, id)); return; }
+  if (rbIdx >= 0) { const id = argv[rbIdx + 1]; if (!id) throw new Error('--rollback needs the run id'); console.log('[parties] rolled back', await rollbackBackfill(db, id)); return; }
   const batch = `backfill-${new Date().toISOString().replace(/[:.]/g, '-')}`;
   if (apply) { const b = await backupDatabase(file, path.join(REPO_ROOT, 'backups', `phase-0B-${batch.slice(9, 19)}`)); console.log(`[parties] backup: ${b}`); }
-  const stats = backfillParties(db, batch, { apply });
+  const stats = await backfillParties(db, batch, { apply });
   console.log(`[parties] ${apply ? 'applied' : 'dry run (nothing written)'}:`, stats);
   if (apply) console.log(`[parties] run id: ${batch}   undo with: npm run parties:backfill -- --rollback ${batch}`);
   else console.log('[parties] add --apply to write (a backup is taken first)');

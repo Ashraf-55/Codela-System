@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
-import { sessions, tenants, users, type Db } from '@codela/db';
+import { sessions, tenants, users, type Db, getOne } from '@codela/db';
 import { hasPermission } from '@codela/shared';
 import { csrfFor, safeEqual, sha256 } from './security';
 import { HttpError, forbidden, unauthorized } from './errors';
@@ -21,17 +21,17 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 export const DEFAULT_IDLE_MINUTES = 12 * 60;
 export const PLATFORM_IDLE_MS = 2 * 3_600_000;
 /** Ends a session that sat idle longer than `idleMs` (the row is removed), otherwise records the activity (at most once a minute). */
-export function touchSession(db: Db, s: { id: string; lastSeenAt: string | null; createdAt: string }, idleMs: number, now = Date.now()) {
+export async function touchSession(db: Db, s: { id: string; lastSeenAt: string | null; createdAt: string }, idleMs: number, now = Date.now()) {
   const last = Date.parse(s.lastSeenAt ?? s.createdAt); // sessions from before P1-4 count from their creation
-  if (!(now - last <= idleMs)) { db.delete(sessions).where(eq(sessions.id, s.id)).run(); throw new HttpError(401, 'SESSION_IDLE', 'Your session ended after a period of inactivity. Please sign in again.'); }
-  if (now - last > 60_000) db.update(sessions).set({ lastSeenAt: new Date(now).toISOString() }).where(eq(sessions.id, s.id)).run();
+  if (!(now - last <= idleMs)) { await db.delete(sessions).where(eq(sessions.id, s.id)); throw new HttpError(401, 'SESSION_IDLE', 'Your session ended after a period of inactivity. Please sign in again.'); }
+  if (now - last > 60_000) await db.update(sessions).set({ lastSeenAt: new Date(now).toISOString() }).where(eq(sessions.id, s.id));
 }
 // P1-3: what a session may still reach while two-step sign-in is required but not yet on (its profile, the setup and sign-out)
 const MFA_SETUP_PATHS = /^\/api\/v1\/auth\/(me|logout|2fa)(\/|$|\?)/;
 
 /** Resolve the session cookie into an AuthContext. Tenant comes ONLY from the server-side session. */
 export function authenticate(db: Db, csrfSecret: string) {
-  return (req: Request, _res: Response, next: NextFunction) => {
+  return async (req: Request, _res: Response, next: NextFunction) => {
     try {
       const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
       if (!token) {
@@ -40,20 +40,20 @@ export function authenticate(db: Db, csrfSecret: string) {
         if (key) return void authenticateApiKey(db, key, req.originalUrl).then((a) => { req.auth = a; next(); }, next);
         throw unauthorized();
       }
-      const row = db.select({
+      const row = await getOne(db.select({
         id: sessions.id, userId: sessions.userId, tenantId: sessions.tenantId, expiresAt: sessions.expiresAt, lastSeenAt: sessions.lastSeenAt, createdAt: sessions.createdAt,
         userStatus: users.status, tenantStatus: tenants.status, totp: users.totpEnabled, requireMfa: tenants.requireMfa, idleMinutes: tenants.idleMinutes,
       }).from(sessions)
         .innerJoin(users, eq(users.id, sessions.userId))
         .innerJoin(tenants, eq(tenants.id, sessions.tenantId))
-        .where(eq(sessions.tokenHash, sha256(token))).get();
+        .where(eq(sessions.tokenHash, sha256(token))));
       if (!row || !row.tenantId || row.expiresAt <= new Date().toISOString() || row.userStatus !== 'active' || row.tenantStatus === 'closed') throw unauthorized();
       if (row.tenantStatus === 'suspended') throw new HttpError(403, 'ACCOUNT_SUSPENDED', 'This account is suspended. Contact support.');
-      touchSession(db, row, (row.idleMinutes ?? DEFAULT_IDLE_MINUTES) * 60_000);
+      await touchSession(db, row, (row.idleMinutes ?? DEFAULT_IDLE_MINUTES) * 60_000);
       const mfaSetupRequired = row.requireMfa && !row.totp;
       if (mfaSetupRequired && !MFA_SETUP_PATHS.test(req.originalUrl)) throw new HttpError(403, 'MFA_SETUP_REQUIRED', 'Your business requires two-step sign-in. Turn it on to continue.');
 
-      const m = activeRole(db, row.userId, row.tenantId);
+      const m = await activeRole(db, row.userId, row.tenantId);
       if (!m) throw unauthorized();
 
       if (MUTATING.has(req.method)) {

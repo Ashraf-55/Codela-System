@@ -99,7 +99,7 @@ export function computeInsights(r: InsightRows, p: Period, today: string) {
   }
   return { period: p, previousPeriod: prev, current, previous, now, services, customers, staff: staff ?? null, trend, booksStarted: r.accounts.length > 0 };
 }
-export type Insights = ReturnType<typeof computeInsights>;
+export type Insights = Awaited<ReturnType<typeof computeInsights>>;
 
 /** The same report as spreadsheet sheets (money in currency units), Arabic or English. */
 export function insightSheets(x: Insights, ar: boolean): Sheet[] {

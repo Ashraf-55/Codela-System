@@ -17,9 +17,9 @@ export const diner: EntityDef = { key: 'customer', module: 'customers', labelEn:
   beforeSave: (_c, { action, data, existing }) => (action === 'create' ? { ...data, phone: normPhone(data.phone), points: 0, visits: 0, spend: 0 } : { ...data, phone: normPhone(data.phone), points: existing!.data.points, visits: existing!.data.visits, spend: existing!.data.spend, lastOrderAt: existing!.data.lastOrderAt }) };
 
 /** The diner of a phone number, created on first use. */
-export function dinerFor(ctx: HookCtx, phone: unknown, name: unknown): RecordRow | undefined {
+export async function dinerFor(ctx: HookCtx, phone: unknown, name: unknown): Promise<RecordRow | undefined> {
   const p = normPhone(phone); if (!p) return undefined;
-  return ctx.find('customer', { phone: p })[0] ?? ctx.create('customer', { name: String(name ?? '').trim() || p, phone: p, acceptsMarketing: true, points: 0, visits: 0, spend: 0 });
+  return (await ctx.find('customer', { phone: p }))[0] ?? await ctx.create('customer', { name: String(name ?? '').trim() || p, phone: p, acceptsMarketing: true, points: 0, visits: 0, spend: 0 });
 }
 
 const WL_NEXT: Record<string, string[]> = { waiting: ['notified', 'seated', 'left'], notified: ['seated', 'left'] };
@@ -29,35 +29,35 @@ export const waitlistParty: EntityDef = { key: 'waitlistParty', module: 'reserva
   fields: { name: { type: 'string', required: true, max: 120 }, phone: { type: 'phone', required: true }, partySize: { type: 'int', min: 1, max: 100, required: true }, quotedMin: { type: 'int', min: 0, max: 300, default: 15 },
     notes: { type: 'string', max: 200 }, status: { type: 'enum', values: ['waiting', 'notified', 'seated', 'left'], default: 'waiting' }, tableId: { type: 'ref', entity: 'restaurantTable' },
     notifiedAt: { type: 'datetime', readonly: true }, seatedAt: { type: 'datetime', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') return { ...data, phone: normPhone(data.phone), status: 'waiting' };
     const out = { ...data }; if (data.status === existing!.data.status) return out;
     if (data.status === 'notified') out.notifiedAt = ctx.now.toISOString();
     if (data.status === 'seated') {
       if (!data.tableId) ctx.fail(409, 'TABLE_REQUIRED', 'Choose the table to seat the guests at');
-      const t = ctx.get(String(data.tableId))!; if (t.data.status !== 'free') ctx.fail(409, 'TABLE_BUSY', 'The target table is not free');
+      const t = (await ctx.get(String(data.tableId)))!; if (t.data.status !== 'free') ctx.fail(409, 'TABLE_BUSY', 'The target table is not free');
       if (Number(t.data.seats) < Number(data.partySize)) ctx.fail(409, 'TABLE_TOO_SMALL', `Table seats only ${t.data.seats}`);
       out.seatedAt = ctx.now.toISOString();
     }
     return out;
   },
-  afterSave: (ctx, { record, previous }) => {
+  afterSave: async (ctx, { record, previous }) => {
     if (!previous || previous.data.status === record.data.status) return;
-    if (record.data.status === 'notified') enqueue(ctx.db, ctx.tenantId, 'whatsapp', String(record.data.phone), 'table_ready', { name: record.data.name, code: record.code });
-    if (record.data.status === 'seated') ctx.patch(String(record.data.tableId), { status: 'occupied' });
+    if (record.data.status === 'notified') await enqueue(ctx.db, ctx.tenantId, 'whatsapp', String(record.data.phone), 'table_ready', { name: record.data.name, code: record.code });
+    if (record.data.status === 'seated') await ctx.patch(String(record.data.tableId), { status: 'occupied' });
   } };
 
 /** A branch's own price (or "not sold here") for a menu item. Orders of that branch use it; other branches keep the menu price. */
 export const branchPrice: EntityDef = { key: 'branchPrice', module: 'menuItems', labelEn: 'Branch price', labelAr: 'سعر الفرع', titleField: 'itemId', subtitleField: 'branchId', filterable: ['branchId', 'itemId', 'available'],
   fields: { branchId: { type: 'ref', entity: 'branch', required: true }, itemId: { type: 'ref', entity: 'menuItem', required: true }, price: { type: 'money', min: 0 }, available: { type: 'bool', default: true } },
-  beforeSave: (ctx, { data, existing }) => {
-    if (ctx.find('branchPrice', { branchId: String(data.branchId), itemId: String(data.itemId) }).some((x) => x.id !== existing?.id)) ctx.fail(409, 'DUPLICATE', 'This item already has a price for this branch');
+  beforeSave: async (ctx, { data, existing }) => {
+    if ((await ctx.find('branchPrice', { branchId: String(data.branchId), itemId: String(data.itemId) })).some((x) => x.id !== existing?.id)) ctx.fail(409, 'DUPLICATE', 'This item already has a price for this branch');
     if (data.available !== false && (data.price === undefined || data.price === null)) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the branch price, or mark the item as not sold at this branch');
     return data;
   } };
 /** The price of an item at a branch: the branch's own row if it has one. Fails when the branch does not sell it. */
-export function branchBase(ctx: HookCtx, item: RecordRow, branchId: unknown, base: number): number {
-  if (!branchId) return base; const bp = ctx.find('branchPrice', { branchId: String(branchId), itemId: item.id })[0]; if (!bp) return base;
+export async function branchBase(ctx: HookCtx, item: RecordRow, branchId: unknown, base: number): Promise<number> {
+  if (!branchId) return base; const bp = (await ctx.find('branchPrice', { branchId: String(branchId), itemId: item.id }))[0]; if (!bp) return base;
   if (bp.data.available === false) ctx.fail(409, 'NOT_AVAILABLE', `${item.data.name} is not sold at this branch`);
   return Number(bp.data.price);
 }
@@ -69,10 +69,10 @@ export const purchaseReturn: EntityDef = { key: 'purchaseReturn', module: 'purch
   fields: { purchaseId: { type: 'ref', entity: 'purchase', required: true }, reason: { type: 'string', required: true, max: 200 },
     lines: { type: 'lines', required: true, max: 50, fields: { ingredientId: { type: 'ref', entity: 'ingredient', required: true }, qty: { type: 'int', min: 1, required: true } } },
     supplierId: { type: 'ref', entity: 'supplier', readonly: true }, amount: { type: 'money', readonly: true } },
-  beforeSave: (ctx, { data }) => {
-    const p = ctx.get(String(data.purchaseId))!; if (p.data.status !== 'received') ctx.fail(409, 'NOT_RECEIVED', 'Only a received purchase can be returned');
+  beforeSave: async (ctx, { data }) => {
+    const p = (await ctx.get(String(data.purchaseId)))!; if (p.data.status !== 'received') ctx.fail(409, 'NOT_RECEIVED', 'Only a received purchase can be returned');
     const bought = p.data.lines as { ingredientId: string; qty: number; unitCost: number }[]; const done = new Map<string, number>();
-    for (const r of ctx.find('purchaseReturn', { purchaseId: p.id })) for (const l of r.data.lines as RLine[]) done.set(l.ingredientId, (done.get(l.ingredientId) ?? 0) + l.qty);
+    for (const r of await ctx.find('purchaseReturn', { purchaseId: p.id })) for (const l of r.data.lines as RLine[]) done.set(l.ingredientId, (done.get(l.ingredientId) ?? 0) + l.qty);
     let amount = 0;
     for (const l of data.lines as RLine[]) {
       const b = bought.filter((x) => x.ingredientId === l.ingredientId); if (!b.length) ctx.fail(400, 'VALIDATION_ERROR', 'This ingredient is not on the purchase');
@@ -81,34 +81,34 @@ export const purchaseReturn: EntityDef = { key: 'purchaseReturn', module: 'purch
     }
     return { ...data, supplierId: p.data.supplierId, amount };
   },
-  afterSave: (ctx, { record }) => {
-    const p = ctx.get(String(record.data.purchaseId))!; const bought = p.data.lines as { ingredientId: string; unitCost: number }[];
-    for (const l of record.data.lines as RLine[]) ctx.createFull('ingredientMovement', { ingredientId: l.ingredientId, type: 'out', qty: l.qty, unitCost: bought.find((x) => x.ingredientId === l.ingredientId)!.unitCost, purchaseId: p.id, reason: `return ${record.code}`, ...(p.data.branchId ? { branchId: p.data.branchId } : {}) });
-    ctx.patch(p.id, { returnedAmount: Number(p.data.returnedAmount ?? 0) + Number(record.data.amount) });
+  afterSave: async (ctx, { record }) => {
+    const p = (await ctx.get(String(record.data.purchaseId)))!; const bought = p.data.lines as { ingredientId: string; unitCost: number }[];
+    for (const l of record.data.lines as RLine[]) await ctx.createFull('ingredientMovement', { ingredientId: l.ingredientId, type: 'out', qty: l.qty, unitCost: bought.find((x) => x.ingredientId === l.ingredientId)!.unitCost, purchaseId: p.id, reason: `return ${record.code}`, ...(p.data.branchId ? { branchId: p.data.branchId } : {}) });
+    await ctx.patch(p.id, { returnedAmount: Number(p.data.returnedAmount ?? 0) + Number(record.data.amount) });
   } };
 
 /* ------------------------------------------------------------------ the books (treasury) */
 /** Stock movements in the journal: purchases raise payables, sales are cost of goods sold, waste and count differences are losses, transfers move nothing. */
-export function postMovement(ctx: HookCtx, m: RecordRow) {
+export async function postMovement(ctx: HookCtx, m: RecordRow) {
   const cost = Number(m.data.cost ?? 0); if (!cost) return; const src = String(m.data.source), type = String(m.data.type);
   const [dr, cr] = src === 'purchase' ? ['1200', '2000'] : src === 'purchase_return' ? ['2000', '1200'] : src === 'order' ? ['5000', '1200'] : src === 'order_return' ? ['1200', '5000']
     : type === 'in' ? ['1200', '3000'] : type === 'adjust_up' ? ['1200', '5100'] : ['5100', '1200'];
-  post(ctx, { memo: `stock ${m.code}`, source: 'stock', refId: m.id, lines: [{ code: dr, debit: cost }, { code: cr, credit: cost }] });
+  await post(ctx, { memo: `stock ${m.code}`, source: 'stock', refId: m.id, lines: [{ code: dr, debit: cost }, { code: cr, credit: cost }] });
 }
 /** A paid order: what came into the till and the bank, against sales and the tax owed. */
-export function postSale(ctx: HookCtx, o: RecordRow, reverse = false) {
+export async function postSale(ctx: HookCtx, o: RecordRow, reverse = false) {
   const total = Number(o.data.total), tax = Number(o.data.tax ?? 0); if (!total) return;
-  const pays = ctx.find('orderPayment', { orderId: o.id }); const by = new Map<string, number>();
+  const pays = await ctx.find('orderPayment', { orderId: o.id }); const by = new Map<string, number>();
   if (pays.length) for (const p of pays) by.set(cashCode(p.data.method), (by.get(cashCode(p.data.method)) ?? 0) + Number(p.data.amount)); else by.set(cashCode(o.data.paymentMethod), total);
   const money = [...by].map(([code, amt]) => (reverse ? { code, credit: amt } : { code, debit: amt }));
   const sales = reverse ? [{ code: '4100', debit: total - tax }, { code: '2100', debit: tax }] : [{ code: '4000', credit: total - tax }, { code: '2100', credit: tax }];
-  post(ctx, { memo: `${reverse ? 'refund' : 'sale'} ${o.code}`, source: reverse ? 'order_refund' : 'order', refId: o.id, lines: [...money, ...sales] });
+  await post(ctx, { memo: `${reverse ? 'refund' : 'sale'} ${o.code}`, source: reverse ? 'order_refund' : 'order', refId: o.id, lines: [...money, ...sales] });
 }
 /** Points, visits and spend for the diner once an order is paid. */
-export function settleDiner(ctx: HookCtx, o: RecordRow) {
-  const c = o.data.customerId ? ctx.get(String(o.data.customerId)) : undefined; if (!c) return;
-  ctx.patch(c.id, { visits: Number(c.data.visits ?? 0) + 1, spend: Number(c.data.spend ?? 0) + Number(o.data.total), lastOrderAt: ctx.now.toISOString() });
-  if (!ctx.find('loyaltyEntry', { orderId: o.id, type: 'earn' }).length) pointsEntry(ctx, c.id, 'earn', pointsFor(ctx, Number(o.data.total)), { orderId: o.id }, 'Earned on a paid order');
+export async function settleDiner(ctx: HookCtx, o: RecordRow) {
+  const c = o.data.customerId ? await ctx.get(String(o.data.customerId)) : undefined; if (!c) return;
+  await ctx.patch(c.id, { visits: Number(c.data.visits ?? 0) + 1, spend: Number(c.data.spend ?? 0) + Number(o.data.total), lastOrderAt: ctx.now.toISOString() });
+  if (!(await ctx.find('loyaltyEntry', { orderId: o.id, type: 'earn' })).length) await pointsEntry(ctx, c.id, 'earn', await pointsFor(ctx, Number(o.data.total)), { orderId: o.id }, 'Earned on a paid order');
 }
 export const newQrToken = () => randomBytes(9).toString('base64url');
 

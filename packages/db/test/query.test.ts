@@ -40,7 +40,7 @@ describe('async data-layer primitives', () => {
 
   it('two requests\' transactions never interleave on the one connection', async () => {
     const db = fresh(); const order: string[] = [];
-    const run = (n: string) => withTransaction(db, async (tx) => { order.push(`${n}:begin`); await add(tx, n); await Promise.resolve(); order.push(`${n}:end`); });
+    const run = async (n: string) => await withTransaction(db, async (tx) => { order.push(`${n}:begin`); await add(tx, n); await Promise.resolve(); order.push(`${n}:end`); });
     await Promise.all([run('a'), run('b')]);
     expect(order).toEqual(['a:begin', 'a:end', 'b:begin', 'b:end']); expect(await count(db)).toBe(2);
   });

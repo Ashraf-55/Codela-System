@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { auditLogs, customReports, type CustomReportDef, type Db } from '@codela/db';
+import { auditLogs, customReports, type CustomReportDef, type Db, withTransaction, getOne } from '@codela/db';
 import { requirePermission } from '../auth';
 import { HttpError, notFound } from '../errors';
 import { validateData, type ProductDef, type ReportDef } from './framework';
@@ -16,28 +16,28 @@ export const MAX_REPORTS = 50;
 export const CUSTOM_PREFIX = 'cr_';
 
 // ---------- data functions (async for the routes; the Now one is read from inside the shared report route) ----------
-const rowsNow = (db: Db, tenantId: string) => db.select().from(customReports).where(eq(customReports.tenantId, tenantId)).orderBy(customReports.createdAt, customReports.id).all();
-export async function listCustomReports(db: Db, tenantId: string): Promise<CustomReportRow[]> { return rowsNow(db, tenantId); }
+const rowsNow = async (db: Db, tenantId: string) => await db.select().from(customReports).where(eq(customReports.tenantId, tenantId)).orderBy(customReports.createdAt, customReports.id);
+export async function listCustomReports(db: Db, tenantId: string): Promise<CustomReportRow[]> { return await rowsNow(db, tenantId); }
 export async function saveCustomReport(db: Db, tenantId: string, actorId: string, id: string | null, v: { name: string; def: CustomReportDef; pinned: boolean }): Promise<CustomReportRow | undefined> {
-  return db.transaction((tx) => {
-    if (!id && rowsNow(tx as unknown as Db, tenantId).length >= MAX_REPORTS) throw new HttpError(409, 'CONFLICT', 'This business has reached the maximum number of reports');
-    const row = id ? tx.update(customReports).set({ ...v, updatedAt: new Date().toISOString() }).where(and(eq(customReports.id, id), eq(customReports.tenantId, tenantId))).returning().get()
-      : tx.insert(customReports).values({ tenantId, createdBy: actorId, ...v }).returning().get();
-    if (row) tx.insert(auditLogs).values({ action: id ? 'custom_report.updated' : 'custom_report.created', tenantId, actorId, entity: 'customReport', entityId: row.id, meta: { name: row.name } }).run();
+  return await withTransaction(db, async (tx) => {
+    if (!id && (await rowsNow(tx as unknown as Db, tenantId)).length >= MAX_REPORTS) throw new HttpError(409, 'CONFLICT', 'This business has reached the maximum number of reports');
+    const row = id ? await getOne(tx.update(customReports).set({ ...v, updatedAt: new Date().toISOString() }).where(and(eq(customReports.id, id), eq(customReports.tenantId, tenantId))).returning())
+      : await getOne(tx.insert(customReports).values({ tenantId, createdBy: actorId, ...v }).returning());
+    if (row) await tx.insert(auditLogs).values({ action: id ? 'custom_report.updated' : 'custom_report.created', tenantId, actorId, entity: 'customReport', entityId: row.id, meta: { name: row.name } });
     return row;
   });
 }
 export async function setPinned(db: Db, tenantId: string, actorId: string, id: string, pinned: boolean): Promise<CustomReportRow | undefined> {
-  return db.transaction((tx) => {
-    const row = tx.update(customReports).set({ pinned, updatedAt: new Date().toISOString() }).where(and(eq(customReports.id, id), eq(customReports.tenantId, tenantId))).returning().get();
-    if (row) tx.insert(auditLogs).values({ action: pinned ? 'custom_report.pinned' : 'custom_report.unpinned', tenantId, actorId, entity: 'customReport', entityId: id, meta: { name: row.name } }).run();
+  return await withTransaction(db, async (tx) => {
+    const row = await getOne(tx.update(customReports).set({ pinned, updatedAt: new Date().toISOString() }).where(and(eq(customReports.id, id), eq(customReports.tenantId, tenantId))).returning());
+    if (row) await tx.insert(auditLogs).values({ action: pinned ? 'custom_report.pinned' : 'custom_report.unpinned', tenantId, actorId, entity: 'customReport', entityId: id, meta: { name: row.name } });
     return row;
   });
 }
 export async function deleteCustomReport(db: Db, tenantId: string, actorId: string, id: string): Promise<boolean> {
-  return db.transaction((tx) => {
-    const row = tx.delete(customReports).where(and(eq(customReports.id, id), eq(customReports.tenantId, tenantId))).returning().get();
-    if (row) tx.insert(auditLogs).values({ action: 'custom_report.deleted', tenantId, actorId, entity: 'customReport', entityId: id, meta: { name: row.name, def: row.def } }).run();
+  return await withTransaction(db, async (tx) => {
+    const row = await getOne(tx.delete(customReports).where(and(eq(customReports.id, id), eq(customReports.tenantId, tenantId))).returning());
+    if (row) await tx.insert(auditLogs).values({ action: 'custom_report.deleted', tenantId, actorId, entity: 'customReport', entityId: id, meta: { name: row.name, def: row.def } });
     return !!row;
   });
 }
@@ -49,13 +49,13 @@ export function asReportDef(r: Pick<CustomReportRow, 'id' | 'name' | 'def'>): Re
   return { key: `${CUSTOM_PREFIX}${r.id}_${hash}`, labelAr: r.name, labelEn: r.name, ...r.def };
 }
 /** The business's built reports as report definitions (all of them, or only those on the dashboard), for the shared dashboard / report routes. */
-export function customReportDefs(db: Db, tenantId: string, p: ProductDef, opts: { pinnedOnly?: boolean } = {}): (ReportDef & { pinned: boolean; customId: string })[] {
-  return rowsNow(db, tenantId).filter((r) => (!opts.pinnedOnly || r.pinned) && p.entities.some((e) => e.key === r.def.entity)).map((r) => ({ ...asReportDef(r), pinned: r.pinned, customId: r.id }));
+export async function customReportDefs(db: Db, tenantId: string, p: ProductDef, opts: { pinnedOnly?: boolean } = {}): Promise<(ReportDef & { pinned: boolean; customId: string })[]> {
+  return (await rowsNow(db, tenantId)).filter((r) => (!opts.pinnedOnly || r.pinned) && p.entities.some((e) => e.key === r.def.entity)).map((r) => ({ ...asReportDef(r), pinned: r.pinned, customId: r.id }));
 }
 /** A built report by its key (`cr_<id>` with or without the hash), or undefined. */
-export function customReportByKey(db: Db, tenantId: string, p: ProductDef, key: string): ReportDef | undefined {
+export async function customReportByKey(db: Db, tenantId: string, p: ProductDef, key: string): Promise<ReportDef | undefined> {
   if (!key.startsWith(CUSTOM_PREFIX)) return undefined; const id = key.slice(CUSTOM_PREFIX.length).split('_')[0];
-  return customReportDefs(db, tenantId, p).find((r) => r.customId === id);
+  return (await customReportDefs(db, tenantId, p)).find((r) => r.customId === id);
 }
 
 /** Checks a definition against the business's product: known entity and fields, a number to add up, filter values of each field's own type. */
@@ -78,12 +78,12 @@ export function validateReportDef(p: ProductDef, d: CustomReportDef): CustomRepo
 const scalar = z.union([z.string().max(200), z.number(), z.boolean()]);
 const body = z.object({ name: z.string().trim().min(1).max(120), pinned: z.boolean().default(false),
   def: z.object({ entity: z.string().max(60), groupBy: z.string().max(60), agg: z.enum(['count', 'sum']), field: z.string().max(60).optional(), where: z.record(z.string().max(60), z.union([scalar, z.array(z.union([z.string().max(200), z.number()])).max(20)])).optional() }) });
-export function reportBuilderRouter(db: Db, productOf: (db: Db, tenantId: string) => ProductDef) {
+export function reportBuilderRouter(db: Db, productOf: (db: Db, tenantId: string) => Promise<ProductDef>) {
   const r = Router(); const guard = requirePermission('tenant.settings');
   r.get('/custom-reports', guard, async (req, res, next) => { try { res.json({ data: await listCustomReports(db, req.auth!.tenantId), meta: { maxReports: MAX_REPORTS } }); } catch (e) { next(e); } });
   const save = (id: string | null) => async (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {
     try {
-      const t = req.auth!.tenantId; const b = body.parse(req.body); const def = validateReportDef(productOf(db, t), b.def as CustomReportDef);
+      const t = req.auth!.tenantId; const b = body.parse(req.body); const def = validateReportDef(await productOf(db, t), b.def as CustomReportDef);
       const row = await saveCustomReport(db, t, req.auth!.userId, id, { name: b.name, def, pinned: b.pinned }); if (!row) throw notFound('Report not found');
       res.status(id ? 200 : 201).json({ data: { ...row, key: asReportDef(row).key } });
     } catch (e) { next(e); }

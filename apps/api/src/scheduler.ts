@@ -13,7 +13,7 @@ export function startOutboxWorker(db: Db, providers: Providers, everyMs = 60_000
   // P1-6: both jobs go through runJob: each run is recorded in job_runs and never overlaps itself
   const t = setInterval(() => {
     const now = Date.now();
-    if (now - lastReminders >= 3_600_000) { lastReminders = now; void runJob(db, 'outbox.reminders', () => { queueAppointmentReminders(db); queueRenewalNotices(db); queueBusinessAlerts(db); runFleetIncidents(db); runStoreHolds(db); queueLearningNotices(db); scrubOldLearningNotices(db); }); }
+    if (now - lastReminders >= 3_600_000) { lastReminders = now; void runJob(db, 'outbox.reminders', async () => { await queueAppointmentReminders(db); await queueRenewalNotices(db); await queueBusinessAlerts(db); await runFleetIncidents(db); await runStoreHolds(db); await queueLearningNotices(db); await scrubOldLearningNotices(db); }); }
     void runJob(db, 'outbox.retry', () => retryDue(db, providers));
   }, everyMs); t.unref(); return () => clearInterval(t);
 }

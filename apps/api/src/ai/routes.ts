@@ -3,7 +3,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import rateLimit from 'express-rate-limit';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { tenants, type Db } from '@codela/db';
+import { tenants, type Db, getOne } from '@codela/db';
 import { hasPermission } from '@codela/shared';
 import { HttpError, forbidden, notFound } from '../errors';
 import { getProduct } from '../products/registry';
@@ -47,12 +47,12 @@ export interface AiRouterOpts { provider: AiProvider | null; dispatch: Dispatch;
 
 export function aiRouter(db: Db, opts: AiRouterOpts) {
   const r = Router();
-  const tenantOf = (id: string) => db.select({ productSlug: tenants.productSlug, currency: tenants.currency }).from(tenants).where(eq(tenants.id, id)).get()!;
+  const tenantOf = async (id: string) => (await getOne(db.select({ productSlug: tenants.productSlug, currency: tenants.currency }).from(tenants).where(eq(tenants.id, id))))!;
   const manage = (req: Request) => hasPermission(req.auth!.permissions, 'tenant.settings');
 
   r.get('/status', async (req, res, next) => {
     try {
-      const t = req.auth!.tenantId; const s = await settingsOf(db, t); const p = getProduct(tenantOf(t).productSlug);
+      const t = req.auth!.tenantId; const s = await settingsOf(db, t); const p = getProduct((await tenantOf(t)).productSlug);
       res.json({ data: { configured: !!opts.provider, enabled: s.enabled, canManage: manage(req), medical: p?.slug === 'medical', medicalConsent: !!s.medicalConsentAt,
         budget: { limitMicros: limitOf(s.monthlyBudgetMicros), ownLimitMicros: s.monthlyBudgetMicros, platformLimitMicros: platformBudgetMicros(), spentMicros: await spentMicros(db, t) } } });
     } catch (e) { next(e); }
@@ -74,7 +74,7 @@ export function aiRouter(db: Db, opts: AiRouterOpts) {
     message: { error: { code: 'RATE_LIMITED', message: 'Too many assistant requests, wait a minute', messageAr: 'طلبات كثيرة للمساعد، انتظر دقيقة' } } });
 
   r.post('/chat', limiter, async (req, res, next) => {
-    const a = req.auth!; const t = tenantOf(a.tenantId); const product = getProduct(t.productSlug);
+    const a = req.auth!; const t = await tenantOf(a.tenantId); const product = getProduct(t.productSlug);
     try {
       if (!opts.provider) throw new HttpError(503, 'AI_NOT_CONFIGURED', 'The AI assistant is not configured yet');
       if (!product) throw notFound('This product has no management modules yet');
@@ -88,7 +88,7 @@ export function aiRouter(db: Db, opts: AiRouterOpts) {
       const ctx: ToolCtx = { req, db, dispatch: opts.dispatch, product, tenantId: a.tenantId, userId: a.userId, permissions: a.permissions, medicalConsent: !!s.medicalConsentAt, currency: t.currency, proposals: [] };
       const { defs, wire } = toolsFor(ctx, [...CORE_TOOLS, ...USE_CASE_TOOLS]);
       const system = systemPrompt({ slug: product.slug, entities: readable(ctx) });
-      const today = tenantLocalNow({ db, tenantId: a.tenantId, now: new Date() }).date;
+      const today = (await tenantLocalNow({ db, tenantId: a.tenantId, now: new Date() })).date;
       const messages: AiMessage[] = [...b.history.map((h) => ({ role: h.role, content: h.text })), { role: 'user', content: `[today: ${today}]\n${b.message}` }];
       if (messages[0]?.role !== 'user') messages.shift();
 

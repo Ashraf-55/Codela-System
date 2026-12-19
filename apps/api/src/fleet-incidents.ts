@@ -11,19 +11,19 @@ import { teamNotice } from './products/defs/fleet-incidents';
    Both are bounded per tenant and idempotent, so running every hour never repeats them. */
 const LIMIT = 500;
 
-export function runFleetIncidents(db: Db, now = new Date()): { opened: number; escalated: number } {
+export async function runFleetIncidents(db: Db, now = new Date()): Promise<{ opened: number; escalated: number }> {
   let opened = 0, escalated = 0; const p = getProduct('fleet'); if (!p) return { opened, escalated };
   const def = p.entities.find((e) => e.key === 'incident')!;
-  for (const t of db.select().from(tenants).where(and(eq(tenants.status, 'active'), eq(tenants.productSlug, 'fleet'))).all()) {
+  for (const t of await db.select().from(tenants).where(and(eq(tenants.status, 'active'), eq(tenants.productSlug, 'fleet')))) {
     const c = { db, tenantId: t.id, userId: null, product: p }; const ctx = makeHookCtx(c, db); ctx.now = now;
-    const { late, overdue } = fleetIncidentRows(db, t.id, dateIn(t.timezone, now), now.toISOString(), LIMIT);
+    const { late, overdue } = await fleetIncidentRows(db, t.id, dateIn(t.timezone, now), now.toISOString(), LIMIT);
     for (const s of late) {
-      const r = createRecord(c, def, { shipmentId: s.id, type: 'delay', description: `تأخرت عن موعد التسليم المتوقع ${s.data.expectedDate} / Past its expected delivery date ${s.data.expectedDate}` }, { system: true });
-      ctx.patch(r.id, { source: 'auto' }); opened++;
+      const r = await createRecord(c, def, { shipmentId: s.id, type: 'delay', description: `تأخرت عن موعد التسليم المتوقع ${s.data.expectedDate} / Past its expected delivery date ${s.data.expectedDate}` }, { system: true });
+      await ctx.patch(r.id, { source: 'auto' }); opened++;
     }
     for (const i of overdue) {
-      ctx.patch(i.id, { escalated: true, escalatedAt: now.toISOString() }); escalated++;
-      teamNotice(ctx, 'incident_escalated', `⚠️ تصعيد: الحادثة ${i.code} تعدّت مهلتها / Escalated: incident ${i.code} is past its deadline`, String(i.data.description ?? ''));
+      await ctx.patch(i.id, { escalated: true, escalatedAt: now.toISOString() }); escalated++;
+      await teamNotice(ctx, 'incident_escalated', `⚠️ تصعيد: الحادثة ${i.code} تعدّت مهلتها / Escalated: incident ${i.code} is past its deadline`, String(i.data.description ?? ''));
     }
   }
   return { opened, escalated };

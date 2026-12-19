@@ -19,25 +19,25 @@ export const membership: EntityDef = { key: 'membership', module: 'memberships',
   fields: { customerId: { type: 'ref', entity: 'customer', required: true }, planId: { type: 'ref', entity: 'membershipPlan', required: true }, startDate: { type: 'date', essential: true }, months: { type: 'int', min: 1, max: 24, default: 1, essential: true },
     endDate: { type: 'date', readonly: true }, discountBp: { type: 'int', readonly: true }, price: { type: 'money', readonly: true }, paidAmount: { type: 'money', min: 0, default: 0, essential: true },
     method: { type: 'enum', values: ['cash', 'card', 'transfer', 'wallet'], default: 'cash' }, status: { type: 'enum', values: ['active', 'cancelled'], default: 'active' } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'update') {
       for (const k of ['customerId', 'planId', 'startDate', 'months', 'paidAmount', 'method']) if (String(data[k] ?? '') !== String(existing!.data[k] ?? '')) ctx.fail(409, 'IMMUTABLE', 'A sold membership cannot be edited; cancel it and sell a new one');
       return { ...existing!.data, status: data.status };
     }
-    const plan = ctx.get(String(data.planId)); if (!plan || plan.entityType !== 'membershipPlan') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown membership plan');
+    const plan = await ctx.get(String(data.planId)); if (!plan || plan.entityType !== 'membershipPlan') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown membership plan');
     if (plan!.data.active === false) ctx.fail(409, 'NOT_AVAILABLE', 'This membership plan is not available');
-    const start = String(data.startDate ?? tenantLocalNow(ctx).date); const months = Number(data.months ?? 1);
+    const start = String(data.startDate ?? (await tenantLocalNow(ctx)).date); const months = Number(data.months ?? 1);
     const end = addDays(addMonths(start, months), -1); const price = Number(plan!.data.monthlyPrice) * months;
     if (Number(data.paidAmount ?? 0) > price) ctx.fail(409, 'OVERPAYMENT', 'Payment exceeds the outstanding balance');
-    const clash = ctx.find('membership', { customerId: String(data.customerId), status: 'active' }).find((m) => String(m.data.startDate) <= end && start <= String(m.data.endDate));
+    const clash = (await ctx.find('membership', { customerId: String(data.customerId), status: 'active' })).find((m) => String(m.data.startDate) <= end && start <= String(m.data.endDate));
     if (clash) ctx.fail(409, 'MEMBERSHIP_OVERLAP', `This customer already has a membership for these dates (${clash.code})`);
     return { ...data, startDate: start, months, endDate: end, price, discountBp: Number(plan!.data.discountBp), paidAmount: Number(data.paidAmount ?? 0), status: 'active' };
   } };
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** The membership that covers a visit on `date`, if any. */
-export function membershipOn(ctx: HookCtx, customerId: string, date: string): RecordRow | undefined {
-  return ctx.find('membership', { customerId, status: 'active' }).find((m) => String(m.data.startDate) <= date && date <= String(m.data.endDate));
+export async function membershipOn(ctx: HookCtx, customerId: string, date: string): Promise<RecordRow | undefined> {
+  return (await ctx.find('membership', { customerId, status: 'active' })).find((m) => String(m.data.startDate) <= date && date <= String(m.data.endDate));
 }
 /** What a membership takes off what is left to pay on a visit. */
 export const memberDiscount = (m: RecordRow | undefined, left: number) => (m ? Math.min(left, applyBasisPoints(left, Number(m.data.discountBp ?? 0))) : 0);
@@ -52,29 +52,29 @@ export const campaign: EntityDef = { key: 'campaign', module: 'campaigns', label
   fields: { name: { type: 'string', required: true, max: 120 }, segmentId: { type: 'ref', entity: 'customerSegment', required: true }, channel: { type: 'enum', values: ['whatsapp', 'sms', 'email'], default: 'whatsapp', required: true },
     message: { type: 'text', required: true, max: 600 }, couponCode: { type: 'string', max: 40 }, status: { type: 'enum', values: ['draft', 'sent'], default: 'draft' },
     sentCount: { type: 'int', readonly: true }, skippedCount: { type: 'int', readonly: true }, sentAt: { type: 'datetime', readonly: true } },
-  beforeSave: (ctx, { data }) => {
-    if (data.couponCode) { const code = String(data.couponCode).trim().toUpperCase(); if (!ctx.find('coupon', { code }).length) ctx.fail(400, 'COUPON_INVALID', 'This coupon is not valid'); return { ...data, couponCode: code }; }
+  beforeSave: async (ctx, { data }) => {
+    if (data.couponCode) { const code = String(data.couponCode).trim().toUpperCase(); if (!(await ctx.find('coupon', { code })).length) ctx.fail(400, 'COUPON_INVALID', 'This coupon is not valid'); return { ...data, couponCode: code }; }
     return data;
   },
-  afterSave: (ctx, { record, previous }) => {
+  afterSave: async (ctx, { record, previous }) => {
     if (record.data.status !== 'sent' || previous?.data.status === 'sent') return;
-    const seg = ctx.get(String(record.data.segmentId))!; const ch = String(record.data.channel) as Channel; let sent = 0, skipped = 0;
+    const seg = (await ctx.get(String(record.data.segmentId)))!; const ch = String(record.data.channel) as Channel; let sent = 0, skipped = 0;
     const out: { to: string; payload: Record<string, unknown> }[] = [];
-    for (const c of segmentCustomers(ctx, seg)) {
+    for (const c of await segmentCustomers(ctx, seg)) {
       const to = ch === 'email' ? String(c.email ?? '') : String(c.phone ?? '');
       if (!to || c.acceptsMarketing === false) { skipped++; continue; }
       out.push({ to, payload: { name: c.name, message: record.data.message, coupon: record.data.couponCode ?? '' } }); sent++;
     }
-    enqueueMany(ctx.db, ctx.tenantId, ch, 'campaign', out);
-    ctx.patch(record.id, { sentCount: sent, skippedCount: skipped, sentAt: ctx.now.toISOString() });
+    await enqueueMany(ctx.db, ctx.tenantId, ch, 'campaign', out);
+    await ctx.patch(record.id, { sentCount: sent, skippedCount: skipped, sentAt: ctx.now.toISOString() });
   } };
 
 export interface SegmentRow { id: string; code: string | null; name: string; phone?: string; email?: string; acceptsMarketing?: boolean; visits: number; spend: number; lastVisit: string | null }
 /** The customers a segment matches today: visits, spend and last visit come from completed bookings; the filters run in SQL (P0-5). */
-export function segmentCustomers(ctx: HookCtx, seg: RecordRow): SegmentRow[] {
-  const s = seg.data; const today = tenantLocalNow(ctx).date;
-  return segmentMembers(ctx.db, ctx.tenantId, { today, lastVisitFrom: s.visitedWithinDays ? addDays(today, -Number(s.visitedWithinDays)) : undefined, lastVisitBefore: s.notVisitedForDays ? addDays(today, -Number(s.notVisitedForDays)) : undefined,
-    minVisits: s.minVisits ? Number(s.minVisits) : undefined, minSpend: s.minSpend ? Number(s.minSpend) : undefined, membership: s.membership === 'members' || s.membership === 'non_members' ? s.membership : undefined })
+export async function segmentCustomers(ctx: HookCtx, seg: RecordRow): Promise<SegmentRow[]> {
+  const s = seg.data; const today = (await tenantLocalNow(ctx)).date;
+  return (await segmentMembers(ctx.db, ctx.tenantId, { today, lastVisitFrom: s.visitedWithinDays ? addDays(today, -Number(s.visitedWithinDays)) : undefined, lastVisitBefore: s.notVisitedForDays ? addDays(today, -Number(s.notVisitedForDays)) : undefined,
+    minVisits: s.minVisits ? Number(s.minVisits) : undefined, minSpend: s.minSpend ? Number(s.minSpend) : undefined, membership: s.membership === 'members' || s.membership === 'non_members' ? s.membership : undefined }))
     .sort((a, b) => b.spend - a.spend || a.name.localeCompare(b.name));
 }
 
@@ -89,21 +89,21 @@ export const purchaseOrder: EntityDef = { key: 'purchaseOrder', module: 'purchas
   fields: { supplierId: { type: 'ref', entity: 'supplier', required: true }, branchId: { type: 'ref', entity: 'branch', essential: true }, expectedOn: { type: 'date' },
     lines: { type: 'lines', max: 50, required: true, fields: { productId: { type: 'ref', entity: 'product', required: true }, qty: { type: 'int', min: 1, max: 100000, required: true }, unitCost: { type: 'money', min: 0, required: true } } },
     total: { type: 'money', readonly: true }, status: { type: 'enum', values: ['draft', 'ordered', 'received', 'cancelled'], default: 'draft' }, receivedAt: { type: 'datetime', readonly: true }, notes: { type: 'text', max: 1000 } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     const lines = (data.lines as { productId: string; qty: number; unitCost: number }[] | undefined) ?? [];
     if (!lines.length) ctx.fail(400, 'VALIDATION_ERROR', 'Add at least one item');
     if (action === 'update' && existing!.data.status !== 'draft' && JSON.stringify(lines) !== JSON.stringify(existing!.data.lines)) ctx.fail(409, 'IMMUTABLE', 'An ordered purchase cannot be changed; cancel it and make a new one');
-    for (const l of lines) { const p = ctx.get(l.productId); if (!p || p.entityType !== 'product') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown product'); }
+    for (const l of lines) { const p = await ctx.get(l.productId); if (!p || p.entityType !== 'product') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown product'); }
     return { ...data, total: lines.reduce((a, l) => a + Number(l.qty) * Number(l.unitCost), 0) };
   },
-  afterSave: (ctx, { record, previous }) => {
+  afterSave: async (ctx, { record, previous }) => {
     if (record.data.status !== 'received' || previous?.data.status === 'received') return;
     for (const l of record.data.lines as { productId: string; qty: number; unitCost: number }[]) {
-      const p = ctx.get(l.productId)!; const stock = Math.max(0, Number(p.data.stock ?? 0)); const cost = Number(p.data.cost ?? 0);
-      ctx.patch(p.id, { cost: Math.round((stock * cost + Number(l.qty) * Number(l.unitCost)) / (stock + Number(l.qty))) }); // weighted average cost
-      const mv = ctx.createFull('stockMovement', { productId: l.productId, type: 'in', qty: l.qty, ...(record.data.branchId ? { branchId: record.data.branchId } : {}), reason: `${record.code}` }); ctx.patch(mv.id, { purchaseOrderId: record.id });
+      const p = (await ctx.get(l.productId))!; const stock = Math.max(0, Number(p.data.stock ?? 0)); const cost = Number(p.data.cost ?? 0);
+      await ctx.patch(p.id, { cost: Math.round((stock * cost + Number(l.qty) * Number(l.unitCost)) / (stock + Number(l.qty))) }); // weighted average cost
+      const mv = await ctx.createFull('stockMovement', { productId: l.productId, type: 'in', qty: l.qty, ...(record.data.branchId ? { branchId: record.data.branchId } : {}), reason: `${record.code}` }); await ctx.patch(mv.id, { purchaseOrderId: record.id });
     }
-    ctx.patch(record.id, { receivedAt: ctx.now.toISOString() });
+    await ctx.patch(record.id, { receivedAt: ctx.now.toISOString() });
   } };
 
 export const BOOKING_MORE_ENTITIES: EntityDef[] = [membershipPlan, membership, customerSegment, campaign, supplier, purchaseOrder];

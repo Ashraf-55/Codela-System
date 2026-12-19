@@ -34,7 +34,7 @@ export function automationRouter(db: Db) {
   });
   r.post('/automations', guard, async (req, res, next) => {
     try {
-      const t = req.auth!.tenantId; const input = validateRule(productOf(db, t), body.parse(req.body) as RuleInput);
+      const t = req.auth!.tenantId; const input = validateRule(await productOf(db, t), body.parse(req.body) as RuleInput);
       if ((await countRules(db, t)) >= MAX_RULES) throw conflict('This business has reached the maximum number of rules');
       res.status(201).json({ data: await insertRule(db, t, req.auth!.userId, input) });
     } catch (e) { next(e); }
@@ -44,7 +44,7 @@ export function automationRouter(db: Db) {
       const t = req.auth!.tenantId; const cur = await getRule(db, t, String(req.params.id)); if (!cur) throw notFound('Rule not found');
       // switching a rule on or off alone keeps everything else; any other change is checked again as a whole rule
       const onlyToggle = req.body && typeof req.body === 'object' && Object.keys(req.body).length === 1 && typeof req.body.enabled === 'boolean';
-      const patch: Partial<RuleInput> = onlyToggle ? { enabled: req.body.enabled as boolean } : validateRule(productOf(db, t), body.parse({ ...cur, ...req.body }) as RuleInput);
+      const patch: Partial<RuleInput> = onlyToggle ? { enabled: req.body.enabled as boolean } : validateRule(await productOf(db, t), body.parse({ ...cur, ...req.body }) as RuleInput);
       res.json({ data: await updateRule(db, t, req.auth!.userId, cur.id, patch) });
     } catch (e) { next(e); }
   });

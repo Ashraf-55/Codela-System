@@ -260,9 +260,9 @@ describe('phase 8 step 5: incidents with deadlines and escalation', () => {
     expect(Date.parse(lost.data.dueAt) - Date.parse(lost.createdAt)).toBeGreaterThan(2 * 3_600_000 - 5000); expect(Date.parse(lost.data.dueAt) - Date.parse(lost.createdAt)).toBeLessThan(2 * 3_600_000 + 5000);
     expect((await f.create('incident', { shipmentId: s.id, type: 'lost' })).body.error.code).toBe('INCIDENT_OPEN'); // one open incident per shipment and type
     expect((await f.create('incident', { shipmentId: s.id, type: 'cod_mismatch' })).body.data.data.department).toBe('finance');
-    const first = runFleetIncidents(ctx.db, later); expect(first.opened).toBe(1); expect(first.escalated).toBe(2); // the delay one is new (due later); lost and cod are past due
-    expect(runFleetIncidents(ctx.db, later)).toEqual({ opened: 0, escalated: 1 }); // the new delay incident's 24 h ran out too (10 days on)
-    expect(runFleetIncidents(ctx.db, later)).toEqual({ opened: 0, escalated: 0 }); // nothing repeats
+    const first = await runFleetIncidents(ctx.db, later); expect(first.opened).toBe(1); expect(first.escalated).toBe(2); // the delay one is new (due later); lost and cod are past due
+    expect(await runFleetIncidents(ctx.db, later)).toEqual({ opened: 0, escalated: 1 }); // the new delay incident's 24 h ran out too (10 days on)
+    expect(await runFleetIncidents(ctx.db, later)).toEqual({ opened: 0, escalated: 0 }); // nothing repeats
     const all = (await f.list('incident', `?shipmentId=${s.id}`)).body.data as { id: string; data: Record<string, unknown> }[];
     const delay = all.find((i) => i.data.type === 'delay')!; expect(delay.data).toMatchObject({ source: 'auto', department: 'operations' });
     expect(all.find((i) => i.id === lost.id)!.data.escalated).toBe(true);

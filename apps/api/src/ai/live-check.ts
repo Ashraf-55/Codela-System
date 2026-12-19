@@ -48,7 +48,7 @@ async function main() {
   if (a.status !== 200) fail(`assistant request failed: ${a.status} ${JSON.stringify(a.body.error ?? {})}`);
   if (!a.body.data.tools.length) fail('the assistant answered without reading any data');
   if (!/\b3\b|٣|three/i.test(a.body.data.reply)) fail(`unexpected answer: ${String(a.body.data.reply).slice(0, 200)}`);
-  if (!db.select().from(auditLogs).all().some((x) => x.action === 'ai.request')) fail('no ai.request audit entry');
+  if (!(await db.select().from(auditLogs)).some((x) => x.action === 'ai.request')) fail('no ai.request audit entry');
   ok(`assistant answered from the data (${a.body.data.tools.map((x: { name: string }) => x.name).join(', ')}), audited, cost recorded: ${a.body.data.usage.costMicros} micro-USD`);
 
   // 3) a suggested change stays a suggestion

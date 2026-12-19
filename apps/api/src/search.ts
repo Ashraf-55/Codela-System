@@ -1,6 +1,6 @@
 import { TtlCache, tenantVersion } from './cache';
 import { and, count, eq, inArray, like, sql, asc } from 'drizzle-orm';
-import { searchIndex, type Db } from '@codela/db';
+import { searchIndex, type Db, getOne } from '@codela/db';
 import { hasPermission } from '@codela/shared';
 
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩', PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
@@ -16,15 +16,15 @@ const escapeLike = (t: string) => t.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 export interface IndexEntry { entityType: string; entityId: string; title: string; subtitle?: string | null; terms: (string | null | undefined)[]; permissionKey: string }
 
-export function indexEntity(db: Db, tenantId: string, e: IndexEntry) {
+export async function indexEntity(db: Db, tenantId: string, e: IndexEntry) {
   const keywords = normalize([e.title, ...e.terms].filter(Boolean).join(' '));
-  db.insert(searchIndex).values({ tenantId, entityType: e.entityType, entityId: e.entityId, title: e.title,
+  await db.insert(searchIndex).values({ tenantId, entityType: e.entityType, entityId: e.entityId, title: e.title,
     subtitle: e.subtitle ?? null, keywords, permissionKey: e.permissionKey })
     .onConflictDoUpdate({ target: [searchIndex.tenantId, searchIndex.entityType, searchIndex.entityId],
-      set: { title: e.title, subtitle: e.subtitle ?? null, keywords, permissionKey: e.permissionKey, updatedAt: sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))` } }).run();
+      set: { title: e.title, subtitle: e.subtitle ?? null, keywords, permissionKey: e.permissionKey, updatedAt: sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))` } });
 }
-export function removeFromIndex(db: Db, tenantId: string, entityType: string, entityId: string) {
-  db.delete(searchIndex).where(and(eq(searchIndex.tenantId, tenantId), eq(searchIndex.entityType, entityType), eq(searchIndex.entityId, entityId))).run();
+export async function removeFromIndex(db: Db, tenantId: string, entityType: string, entityId: string) {
+  await db.delete(searchIndex).where(and(eq(searchIndex.tenantId, tenantId), eq(searchIndex.entityType, entityType), eq(searchIndex.entityId, entityId)));
 }
 
 /** FTS5 (trigram) MATCH text for the tokens that are long enough for it; shorter tokens still go through LIKE. Every term is double-quoted so user input can never inject FTS syntax. */
@@ -35,9 +35,9 @@ export const ftsQuery = (tokens: string[]) => tokens.map((t) => `keywords : "${t
 const keysCache = new TtlCache<string[]>(60_000, 2000);
 
 export interface SearchParams { q: string; page: number; pageSize: number; entityType?: string }
-export function search(db: Db, tenantId: string, permissions: string[], p: SearchParams) {
+export async function search(db: Db, tenantId: string, permissions: string[], p: SearchParams) {
   // the list of permission keys present in this business's index changes only when a new kind of record first appears: cached per business and invalidated by any write
-  const keys = keysCache.get(`${tenantId}|${tenantVersion(tenantId)}`, () => db.selectDistinct({ k: searchIndex.permissionKey }).from(searchIndex).where(eq(searchIndex.tenantId, tenantId)).all().map((r) => r.k));
+  const keys = await keysCache.getAsync(`${tenantId}|${tenantVersion(tenantId)}`, async () => (await db.selectDistinct({ k: searchIndex.permissionKey }).from(searchIndex).where(eq(searchIndex.tenantId, tenantId))).map((r) => r.k));
   const allowed = keys.filter((k) => hasPermission(permissions, k));
   const q = normalize(p.q);
   const tokens = q.split(' ').filter(Boolean);
@@ -55,8 +55,8 @@ export function search(db: Db, tenantId: string, permissions: string[], p: Searc
     p.entityType ? eq(searchIndex.entityType, p.entityType) : undefined,
     textMatch,
   );
-  const total = db.select({ c: count() }).from(searchIndex).where(where).get()!.c;
-  const rows = db.select({ entityType: searchIndex.entityType, entityId: searchIndex.entityId, title: searchIndex.title, subtitle: searchIndex.subtitle })
-    .from(searchIndex).where(where).orderBy(asc(searchIndex.title)).limit(p.pageSize).offset((p.page - 1) * p.pageSize).all();
+  const total = (await getOne(db.select({ c: count() }).from(searchIndex).where(where)))!.c;
+  const rows = await db.select({ entityType: searchIndex.entityType, entityId: searchIndex.entityId, title: searchIndex.title, subtitle: searchIndex.subtitle })
+    .from(searchIndex).where(where).orderBy(asc(searchIndex.title)).limit(p.pageSize).offset((p.page - 1) * p.pageSize);
   return { rows, total };
 }

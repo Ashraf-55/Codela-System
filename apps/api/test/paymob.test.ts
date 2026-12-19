@@ -28,18 +28,18 @@ describe('Paymob checkout + webhook', () => {
     const r = await t.post('/api/v1/tenant/subscription/checkout', { billingPeriod: 'monthly' });
     expect(r.status).toBe(201); expect(r.body.data.redirectUrl).toContain('/api/acceptance/iframes/88?payment_token=PK');
     expect(r.body.data.transaction).toMatchObject({ gateway: 'paymob', status: 'pending', simulated: false });
-    expect(getEntitlements(db, t.tenantId).sub.status).toBe('trialing');
+    expect((await getEntitlements(db, t.tenantId)).sub.status).toBe('trialing');
   });
   it('activates ONLY from a correctly signed callback with the right amount', async () => {
     const t = await tenantClient(app, 'pm2', 'medical');
     const c = (await t.post('/api/v1/tenant/subscription/checkout', { billingPeriod: 'monthly' })).body.data;
     const amount = c.invoice.amount as number; const order = c.transaction.providerRef as string;
     expect((await cb(txObj(order, amount), 'deadbeef')).status).toBe(401);                      // forged signature
-    expect(getEntitlements(db, t.tenantId).sub.status).toBe('trialing');
+    expect((await getEntitlements(db, t.tenantId)).sub.status).toBe('trialing');
     expect((await cb(txObj(order, amount - 100))).status).toBe(409);                            // signed but wrong amount
-    expect(getEntitlements(db, t.tenantId).sub.status).toBe('trialing');
+    expect((await getEntitlements(db, t.tenantId)).sub.status).toBe('trialing');
     expect((await cb(txObj(order, amount))).status).toBe(200);
-    expect(getEntitlements(db, t.tenantId).sub.status).toBe('active');
+    expect((await getEntitlements(db, t.tenantId)).sub.status).toBe('active');
     const again = await cb(txObj(order, amount)); expect(again.body.data.duplicate).toBe(true); // idempotent replay
   });
   it('a failed or pending callback never activates; a refund marks the invoice refunded', async () => {
@@ -48,7 +48,7 @@ describe('Paymob checkout + webhook', () => {
     const amount = c.invoice.amount as number; const order = c.transaction.providerRef as string;
     expect((await cb(txObj(order, amount, { pending: true, success: false, id: 1 }))).body.data.ignored).toBe(true);
     expect((await cb(txObj(order, amount, { success: false, id: 2 }))).status).toBe(200);
-    expect(getEntitlements(db, t.tenantId).sub.status).not.toBe('active');
+    expect((await getEntitlements(db, t.tenantId)).sub.status).not.toBe('active');
   });
   it('fails honestly (501) when credentials are missing', async () => {
     vi.stubEnv('PAYMOB_HMAC_SECRET', '');

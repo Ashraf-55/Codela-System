@@ -9,7 +9,7 @@ import { localDay, tenantClient, type TC } from './_helpers';
 const PW = 'Str0ng-Pass!1';
 function build() { const db = createDb(':memory:'); seedPlatform(db); return createApp({ db, secureCookies: false, authRateLimitMax: 1000, publicFormRateLimitMax: 1000, rootDomain: 'codela.test', portalEmailVerification: false }); }
 const host = (slug: string) => `${slug}.codela.test`;
-async function portal(app: ReturnType<typeof build>, slug: string, email: string, name: string) {
+async function portal(app: Awaited<ReturnType<typeof build>>, slug: string, email: string, name: string) {
   const agent = request.agent(app); const r = await agent.post('/api/v1/public/portal/register').set('Host', host(slug)).send({ name, email, password: PW }); expect(r.status).toBe(201);
   const csrf = r.body.data.csrfToken as string; const u = (p: string) => `/api/v1/public/portal/learning${p}`;
   return { get: (p: string) => agent.get(u(p)).set('Host', host(slug)), post: (p: string, b: object = {}) => agent.post(u(p)).set('Host', host(slug)).set('x-csrf-token', csrf).send(b) };
@@ -167,11 +167,11 @@ describe('automatic notices and child-data protection', () => {
     const tomorrow = plusDays(1); const k = (await c.create('classSession', klass(x, tomorrow))).body.data; void k;
     const past = (await c.create('classSession', klass(x, localDay(), { startTime: '16:00' }))).body.data; await c.create('classAttendance', { classSessionId: past.id, studentId: x.ali.id, status: 'absent' });
     await c.create('feeInvoice', { title: 'Fees', studentId: x.ali.id, dueDate: plusDays(-3), lines: [{ description: 'Fees', amount: 9900 }] });
-    const n = queueLearningNotices(db); expect(n).toBe(3);
+    const n = await queueLearningNotices(db); expect(n).toBe(3);
     const rows = db.select().from(notificationOutbox).all(); expect(rows.map((r) => r.toAddr)).toEqual(['h@x.test', 'h@x.test', 'h@x.test']); // Sara's guardian has not consented
     expect(rows.map((r) => r.template).sort()).toEqual(['absence_notice', 'class_reminder', 'fee_overdue']); const text = JSON.stringify(rows.map((r) => r.payload)); expect(text).toContain('Ali'); expect(text).not.toContain('Sara'); expect(text).not.toContain('9900'); expect(text).not.toContain('Mona');
-    expect(queueLearningNotices(db)).toBe(0); // never twice
-    expect(scrubOldLearningNotices(db, new Date(Date.now() + 100 * 86_400_000))).toBe(3); expect(JSON.stringify(db.select().from(notificationOutbox).all().map((r) => r.payload))).not.toContain('Ali');
+    expect(await queueLearningNotices(db)).toBe(0); // never twice
+    expect(await scrubOldLearningNotices(db, new Date(Date.now() + 100 * 86_400_000))).toBe(3); expect(JSON.stringify(db.select().from(notificationOutbox).all().map((r) => r.payload))).not.toContain('Ali');
   });
 });
 

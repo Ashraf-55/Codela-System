@@ -122,7 +122,7 @@ describe('alerts', () => {
     const m = (await g.create('employee', { name: 'Mona', email: 'mona@alpha.test' })).body.data; const e = (await g.create('employee', { name: 'Eve', email: 'eve@alpha.test' })).body.data;
     const pj = (await g.create('project', { name: 'Shop', managerId: m.id, status: 'active', endDate: day(2) })).body.data;
     await g.create('task', { title: 'Late one', projectId: pj.id, assigneeId: e.id, dueDate: day(-3) }); await g.create('task', { title: 'Fine', assigneeId: e.id, dueDate: day(3) }); await g.create('task', { title: 'Done late', assigneeId: e.id, dueDate: day(-3), status: 'done' });
-    const n1 = queueBusinessAlerts(db); expect(n1).toBeGreaterThan(0); expect(queueBusinessAlerts(db)).toBe(0);
+    const n1 = await queueBusinessAlerts(db); expect(n1).toBeGreaterThan(0); expect(await queueBusinessAlerts(db)).toBe(0);
     const mail = db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, g.tenantId)).all().map((x) => [x.toAddr, x.template]);
     expect(mail).toEqual(expect.arrayContaining([['eve@alpha.test', 'task_overdue'], ['mona@alpha.test', 'task_overdue'], ['mona@alpha.test', 'deadline_soon']]));
     expect(mail.filter(([, t]) => t === 'task_overdue')).toHaveLength(2); // the done task and the future one are not late

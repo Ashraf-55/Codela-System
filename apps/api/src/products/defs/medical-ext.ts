@@ -16,9 +16,9 @@ export const TOOTH_SURFACES = ['occlusal', 'mesial', 'distal', 'buccal', 'lingua
 const checkTooth = (ctx: HookCtx, tooth: unknown) => { if (tooth !== undefined && tooth !== null && !FDI_ALL.has(String(tooth))) ctx.fail(400, 'VALIDATION_ERROR', 'Unknown tooth number (use the standard two-digit numbering)'); };
 
 /** A record that points at a case must point at an OPEN case of the same patient. Only checked when the link is new or changed. */
-export function checkCase(ctx: HookCtx, data: Record<string, unknown>, existing?: { data: Record<string, unknown> }) {
+export async function checkCase(ctx: HookCtx, data: Record<string, unknown>, existing?: { data: Record<string, unknown> }) {
   if (!data.caseId || existing?.data.caseId === data.caseId) return;
-  const c = ctx.get(String(data.caseId));
+  const c = await ctx.get(String(data.caseId));
   if (!c || c.entityType !== 'treatmentCase') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown case');
   if (data.patientId && c!.data.patientId !== data.patientId) ctx.fail(409, 'CASE_PATIENT_MISMATCH', 'This case belongs to another patient');
   if (c!.data.status === 'closed') ctx.fail(409, 'CASE_CLOSED', 'This case is closed. Reopen it first');
@@ -30,9 +30,9 @@ export const treatmentCase: EntityDef = { key: 'treatmentCase', module: 'cases',
   fields: { patientId: { type: 'ref', entity: 'patient', required: true }, title: { type: 'string', required: true, max: 160 }, doctorId: { type: 'ref', entity: 'doctor' },
     status: { type: 'enum', values: ['open', 'closed'], default: 'open' }, closeNote: { type: 'text', max: 1000 },
     openedOn: { type: 'date', readonly: true }, closedAt: { type: 'datetime', readonly: true }, reopenedAt: { type: 'datetime', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     const st = String(data.status ?? 'open');
-    if (action === 'create') { if (st !== 'open') ctx.fail(409, 'INVALID_TRANSITION', 'New cases start open'); return { ...data, status: 'open', openedOn: tenantLocalNow(ctx).date }; }
+    if (action === 'create') { if (st !== 'open') ctx.fail(409, 'INVALID_TRANSITION', 'New cases start open'); return { ...data, status: 'open', openedOn: (await tenantLocalNow(ctx)).date }; }
     if (existing!.data.patientId !== data.patientId) ctx.fail(409, 'IMMUTABLE', 'A case cannot be moved to another patient');
     if (existing!.data.status === st) return;
     if (st === 'closed') return { ...data, closedAt: ctx.now.toISOString() };
@@ -63,13 +63,13 @@ export const insuranceClaim: EntityDef = { key: 'insuranceClaim', module: 'insur
     claimedAmount: { type: 'money' }, approvedAmount: { type: 'money' }, approvalNo: { type: 'string', max: 40 }, reviewNote: { type: 'text', max: 1000 },
     status: { type: 'enum', values: ['pending', 'approved', 'rejected', 'paid'], default: 'pending' },
     patientId: { type: 'ref', entity: 'patient', readonly: true }, companyName: { type: 'string', readonly: true }, coverageBpAtClaim: { type: 'int', readonly: true }, paymentId: { type: 'ref', entity: 'payment', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     const st = String(data.status ?? 'pending');
     if (action === 'create') {
-      const inv = ctx.get(String(data.invoiceId))!; const co = ctx.get(String(data.companyId))!;
+      const inv = (await ctx.get(String(data.invoiceId)))!; const co = (await ctx.get(String(data.companyId)))!;
       if (!['issued', 'partially_paid', 'paid'].includes(String(inv.data.status))) ctx.fail(409, 'INVOICE_NOT_CLAIMABLE', 'Insurance claims can only be filed on issued invoices');
       if (co.data.active === false) ctx.fail(409, 'NOT_AVAILABLE', 'This insurance company is not active');
-      if (ctx.find('insuranceClaim', { invoiceId: inv.id }).some((c) => c.data.status !== 'rejected')) ctx.fail(409, 'CLAIM_EXISTS', 'This invoice already has an insurance claim');
+      if ((await ctx.find('insuranceClaim', { invoiceId: inv.id })).some((c) => c.data.status !== 'rejected')) ctx.fail(409, 'CLAIM_EXISTS', 'This invoice already has an insurance claim');
       if (st !== 'pending') ctx.fail(409, 'INVALID_TRANSITION', 'New insurance claims start as pending');
       const bp = Number(co.data.coverageBp ?? 0); const total = Number(inv.data.total);
       const claimed = data.claimedAmount !== undefined ? Number(data.claimedAmount) : applyBasisPoints(total, bp);
@@ -89,10 +89,10 @@ export const insuranceClaim: EntityDef = { key: 'insuranceClaim', module: 'insur
     if (st === 'pending') { const { approvedAmount: _x, approvalNo: _y, ...rest } = data; void [_x, _y]; return rest; } // resubmitted after a rejection
   },
   // Paid -> the real payment is recorded once, on the invoice, with method "insurance" (the payment hook guards the outstanding balance).
-  afterSave: (ctx, { record, previous }) => {
+  afterSave: async (ctx, { record, previous }) => {
     if (record.data.status !== 'paid' || !previous || previous.data.status === 'paid' || record.data.paymentId) return;
-    const pay = ctx.createFull('payment', { invoiceId: record.data.invoiceId, amount: record.data.approvedAmount, method: 'insurance' });
-    ctx.patch(record.id, { paymentId: pay.id });
+    const pay = await ctx.createFull('payment', { invoiceId: record.data.invoiceId, amount: record.data.approvedAmount, method: 'insurance' });
+    await ctx.patch(record.id, { paymentId: pay.id });
   } };
 
 /* ---- Dental: chart (append-only history per tooth), treatment plan with procedures, sessions, lab orders ---- */
@@ -102,7 +102,7 @@ export const toothRecord: EntityDef = { key: 'toothRecord', module: 'dentalChart
   fields: { patientId: { type: 'ref', entity: 'patient', required: true }, tooth: { ...TOOTH_FIELD, required: true }, condition: { type: 'enum', values: TOOTH_CONDITIONS, required: true },
     surfaces: { type: 'lines', max: 5, fields: { surface: { type: 'enum', values: TOOTH_SURFACES, required: true } } }, changedOn: { type: 'date' }, note: { type: 'text', max: 500 }, doctorId: { type: 'ref', entity: 'doctor' } },
   // The chart is a history: a change is a NEW entry (the latest entry of a tooth is its current state). A wrong entry is corrected by a newer one, never edited or deleted.
-  beforeSave: (ctx, { data }) => { checkTooth(ctx, data.tooth); return { ...data, changedOn: data.changedOn ?? tenantLocalNow(ctx).date }; } };
+  beforeSave: async (ctx, { data }) => { checkTooth(ctx, data.tooth); return { ...data, changedOn: data.changedOn ?? (await tenantLocalNow(ctx)).date }; } };
 
 const PLAN_NEXT: Record<string, string[]> = { proposed: ['approved', 'cancelled'], approved: ['in_progress', 'cancelled'], in_progress: ['completed', 'cancelled'], completed: [], cancelled: [] };
 export const dentalPlan: EntityDef = { key: 'dentalPlan', module: 'dentalPlans', labelEn: 'Dental treatment plan', labelAr: 'خطة علاج أسنان', titleField: 'title', subtitleField: '$code', autoCode: 'DP-', ...sensitive, noDelete: true,
@@ -110,36 +110,36 @@ export const dentalPlan: EntityDef = { key: 'dentalPlan', module: 'dentalPlans',
   fields: { patientId: { type: 'ref', entity: 'patient', required: true }, doctorId: { type: 'ref', entity: 'doctor', required: true }, title: { type: 'string', required: true, max: 160 }, caseId: { type: 'ref', entity: 'treatmentCase' },
     status: { type: 'enum', values: ['proposed', 'approved', 'in_progress', 'completed', 'cancelled'], default: 'proposed' }, notes: { type: 'text', max: 2000 },
     estimate: { type: 'money', readonly: true }, doneAmount: { type: 'money', readonly: true }, approvedAt: { type: 'datetime', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
-    checkCase(ctx, data, existing);
+  beforeSave: async (ctx, { action, data, existing }) => {
+    await checkCase(ctx, data, existing);
     if (action === 'create') { if (String(data.status ?? 'proposed') !== 'proposed') ctx.fail(409, 'INVALID_TRANSITION', 'New plans start as proposed'); return { ...data, status: 'proposed', estimate: 0, doneAmount: 0 }; }
     if (existing!.data.patientId !== data.patientId) ctx.fail(409, 'IMMUTABLE', 'A plan cannot be moved to another patient');
     const st = String(data.status); if (st === existing!.data.status) return;
     if (!PLAN_NEXT[String(existing!.data.status)]?.includes(st)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change dental plan from ${existing!.data.status} to ${st}`);
     if (st === 'approved') {
-      if (!ctx.find('dentalProcedure', { planId: existing!.id }).some((p) => p.data.status !== 'cancelled')) ctx.fail(409, 'PLAN_EMPTY', 'Add at least one procedure before approving the plan');
+      if (!(await ctx.find('dentalProcedure', { planId: existing!.id })).some((p) => p.data.status !== 'cancelled')) ctx.fail(409, 'PLAN_EMPTY', 'Add at least one procedure before approving the plan');
       return { ...data, approvedAt: ctx.now.toISOString() };
     }
-    if (st === 'completed' && ctx.find('dentalProcedure', { planId: existing!.id }).some((p) => !['completed', 'cancelled'].includes(String(p.data.status)))) ctx.fail(409, 'PLAN_HAS_OPEN_PROCEDURES', 'Finish or cancel every procedure first');
+    if (st === 'completed' && (await ctx.find('dentalProcedure', { planId: existing!.id })).some((p) => !['completed', 'cancelled'].includes(String(p.data.status)))) ctx.fail(409, 'PLAN_HAS_OPEN_PROCEDURES', 'Finish or cancel every procedure first');
   },
-  afterSave: (ctx, { record, previous }) => {
-    if (record.data.status === 'approved' && previous?.data.status === 'proposed') for (const p of ctx.find('dentalProcedure', { planId: record.id })) if (p.data.status === 'proposed') ctx.patch(p.id, { status: 'approved' });
-    if (record.data.status === 'cancelled' && previous && previous.data.status !== 'cancelled') for (const p of ctx.find('dentalProcedure', { planId: record.id })) if (!['completed', 'cancelled'].includes(String(p.data.status))) ctx.patch(p.id, { status: 'cancelled' });
+  afterSave: async (ctx, { record, previous }) => {
+    if (record.data.status === 'approved' && previous?.data.status === 'proposed') for (const p of await ctx.find('dentalProcedure', { planId: record.id })) if (p.data.status === 'proposed') await ctx.patch(p.id, { status: 'approved' });
+    if (record.data.status === 'cancelled' && previous && previous.data.status !== 'cancelled') for (const p of await ctx.find('dentalProcedure', { planId: record.id })) if (!['completed', 'cancelled'].includes(String(p.data.status))) await ctx.patch(p.id, { status: 'cancelled' });
   } };
 
 const PROC_NEXT: Record<string, string[]> = { proposed: ['approved', 'cancelled'], approved: ['in_progress', 'completed', 'cancelled'], in_progress: ['completed', 'cancelled'], completed: [], cancelled: [] };
-const planOf = (ctx: HookCtx, id: unknown): RecordRow => { const p = ctx.get(String(id)); if (!p || p.entityType !== 'dentalPlan') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown plan'); return p!; };
+const planOf = async (ctx: HookCtx, id: unknown): Promise<RecordRow> => { const p = await ctx.get(String(id)); if (!p || p.entityType !== 'dentalPlan') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown plan'); return p!; };
 
 /** Totals shown on the plan: what is planned (not cancelled) and what is already done. Plan status follows its procedures. */
-function refreshPlan(ctx: HookCtx, planId: string) {
-  const plan = ctx.get(planId)!; const live = ctx.find('dentalProcedure', { planId }).filter((p) => p.data.status !== 'cancelled');
+async function refreshPlan(ctx: HookCtx, planId: string) {
+  const plan = (await ctx.get(planId))!; const live = (await ctx.find('dentalProcedure', { planId })).filter((p) => p.data.status !== 'cancelled');
   const sum = (rows: RecordRow[]) => rows.reduce((a, p) => a + Number(p.data.price ?? 0), 0);
   const patch: Record<string, unknown> = { estimate: sum(live), doneAmount: sum(live.filter((p) => p.data.status === 'completed')) };
   if (['approved', 'in_progress'].includes(String(plan.data.status)) && live.length) {
     if (live.every((p) => p.data.status === 'completed')) patch.status = 'completed';
     else if (live.some((p) => ['in_progress', 'completed'].includes(String(p.data.status)))) patch.status = 'in_progress';
   }
-  ctx.patch(planId, patch);
+  await ctx.patch(planId, patch);
 }
 
 export const dentalProcedure: EntityDef = { key: 'dentalProcedure', module: 'dentalPlans', labelEn: 'Dental procedure', labelAr: 'إجراء أسنان', titleField: 'name', subtitleField: 'tooth', ...sensitive, noDelete: true,
@@ -148,12 +148,12 @@ export const dentalProcedure: EntityDef = { key: 'dentalProcedure', module: 'den
     position: { type: 'int', min: 0, max: 9999, default: 100 }, sessionNo: { type: 'int', min: 1, max: 200, default: 1 }, notes: { type: 'text', max: 1000 },
     status: { type: 'enum', values: ['proposed', 'approved', 'in_progress', 'completed', 'cancelled'], default: 'proposed' },
     patientId: { type: 'ref', entity: 'patient', readonly: true }, invoiceId: { type: 'ref', entity: 'invoice', readonly: true }, completedAt: { type: 'datetime', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     checkTooth(ctx, data.tooth);
-    const plan = planOf(ctx, data.planId);
+    const plan = await planOf(ctx, data.planId);
     if (action === 'create') {
       if (!['proposed', 'approved', 'in_progress'].includes(String(plan.data.status))) ctx.fail(409, 'PLAN_CLOSED', 'This plan is finished or cancelled; start a new plan');
-      const svc = data.serviceId ? ctx.get(String(data.serviceId)) : undefined;
+      const svc = data.serviceId ? await ctx.get(String(data.serviceId)) : undefined;
       const name = String(data.name ?? svc?.data.name ?? '').trim(); if (!name) ctx.fail(400, 'VALIDATION_ERROR', 'Choose a service or type the procedure name');
       if (data.price === undefined && svc?.data.price === undefined) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the price or choose a service that has one');
       // name and price are copied now: later changes to the service never rewrite an existing plan (plan 3.x, rule 7)
@@ -165,35 +165,35 @@ export const dentalProcedure: EntityDef = { key: 'dentalProcedure', module: 'den
     if (['in_progress', 'completed'].includes(st) && !['approved', 'in_progress'].includes(String(plan.data.status))) ctx.fail(409, 'PLAN_NOT_APPROVED', 'The plan must be approved before a procedure starts');
     if (st === 'completed') return { ...data, completedAt: ctx.now.toISOString() };
   },
-  afterSave: (ctx, { action, record, previous }) => {
+  afterSave: async (ctx, { action, record, previous }) => {
     const planId = String(record.data.planId);
     if (record.data.status === 'completed' && previous && previous.data.status !== 'completed') {
       // finished work is billed automatically: one line on the plan's draft invoice (created if none is open). Runs once, because "completed" is final.
-      const price = Number(record.data.price ?? 0); const plan = ctx.get(planId)!;
+      const price = Number(record.data.price ?? 0); const plan = (await ctx.get(planId))!;
       if (price > 0) {
         const line = { desc: `${record.data.name}${record.data.tooth ? ` (${record.data.tooth})` : ''}`, qty: 1, unitPrice: price };
-        const draft = ctx.find('invoice', { dentalPlanId: planId }).find((i) => i.data.status === 'draft');
+        const draft = (await ctx.find('invoice', { dentalPlanId: planId })).find((i) => i.data.status === 'draft');
         let invId: string;
         if (draft) {
           const lines = [...(draft.data.lines as unknown[]), line] as { qty?: number; unitPrice: number }[];
           const subtotal = lines.reduce((a, l) => a + (l.qty ?? 1) * l.unitPrice, 0); const discount = Number(draft.data.discount ?? 0);
           const tax = applyBasisPoints(subtotal - discount, Number(draft.data.taxBp ?? 0));
-          ctx.patch(draft.id, { lines, subtotal, tax, total: subtotal - discount + tax }); invId = draft.id;
-        } else invId = ctx.createFull('invoice', { patientId: plan.data.patientId, dentalPlanId: planId, ...(plan.data.caseId ? { caseId: plan.data.caseId } : {}), lines: [line] }).id;
-        ctx.patch(record.id, { invoiceId: invId });
+          await ctx.patch(draft.id, { lines, subtotal, tax, total: subtotal - discount + tax }); invId = draft.id;
+        } else invId = (await ctx.createFull('invoice', { patientId: plan.data.patientId, dentalPlanId: planId, ...(plan.data.caseId ? { caseId: plan.data.caseId } : {}), lines: [line] })).id;
+        await ctx.patch(record.id, { invoiceId: invId });
       }
     }
-    if (action === 'create' || previous?.data.status !== record.data.status || previous?.data.price !== record.data.price) refreshPlan(ctx, planId);
+    if (action === 'create' || previous?.data.status !== record.data.status || previous?.data.price !== record.data.price) await refreshPlan(ctx, planId);
   } };
 
 export const dentalSession: EntityDef = { key: 'dentalSession', module: 'dentalPlans', labelEn: 'Dental session', labelAr: 'جلسة أسنان', titleField: 'sessionNo', subtitleField: 'date', ...sensitive, noDelete: true,
   filterable: ['planId', 'patientId', 'status'], defaultSort: { field: 'sessionNo', dir: 'asc' },
   fields: { planId: { type: 'ref', entity: 'dentalPlan', required: true, unique: true }, sessionNo: { type: 'int', min: 1, max: 200, required: true, unique: true }, appointmentId: { type: 'ref', entity: 'appointment' }, date: { type: 'date' },
     status: { type: 'enum', values: ['planned', 'done', 'cancelled'], default: 'planned' }, notes: { type: 'text', max: 2000 }, patientId: { type: 'ref', entity: 'patient', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
-    const plan = planOf(ctx, data.planId);
+  beforeSave: async (ctx, { action, data, existing }) => {
+    const plan = await planOf(ctx, data.planId);
     if (action === 'update' && (data.planId !== existing!.data.planId || data.sessionNo !== existing!.data.sessionNo)) ctx.fail(409, 'IMMUTABLE', 'The plan and the session number cannot change');
-    if (data.appointmentId) { const a = ctx.get(String(data.appointmentId)); if (a?.data.patientId !== plan.data.patientId) ctx.fail(409, 'APPOINTMENT_PATIENT_MISMATCH', 'This appointment belongs to another patient'); }
+    if (data.appointmentId) { const a = await ctx.get(String(data.appointmentId)); if (a?.data.patientId !== plan.data.patientId) ctx.fail(409, 'APPOINTMENT_PATIENT_MISMATCH', 'This appointment belongs to another patient'); }
     return { ...data, patientId: plan.data.patientId };
   } };
 
@@ -203,14 +203,14 @@ export const dentalLabOrder: EntityDef = { key: 'dentalLabOrder', module: 'denta
   fields: { patientId: { type: 'ref', entity: 'patient', required: true }, doctorId: { type: 'ref', entity: 'doctor', required: true }, planId: { type: 'ref', entity: 'dentalPlan' }, tooth: { ...TOOTH_FIELD },
     workType: { type: 'enum', values: ['crown', 'bridge', 'denture', 'veneer', 'implant_abutment', 'retainer', 'other'], required: true }, labName: { type: 'string', required: true, max: 120 }, shade: { type: 'string', max: 20 },
     sentOn: { type: 'date' }, dueDate: { type: 'date', required: true }, cost: { type: 'money' }, notes: { type: 'text', max: 1000 }, status: { type: 'enum', values: ['draft', 'sent', 'received', 'fitted', 'cancelled'], default: 'draft' } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     checkTooth(ctx, data.tooth);
-    if (data.planId) { const p = planOf(ctx, data.planId); if (p.data.patientId !== data.patientId) ctx.fail(409, 'PLAN_PATIENT_MISMATCH', 'This plan belongs to another patient'); }
+    if (data.planId) { const p = await planOf(ctx, data.planId); if (p.data.patientId !== data.patientId) ctx.fail(409, 'PLAN_PATIENT_MISMATCH', 'This plan belongs to another patient'); }
     const st = String(data.status ?? 'draft');
     if (action === 'create') { if (st !== 'draft') ctx.fail(409, 'INVALID_TRANSITION', 'New lab orders start as draft'); return; }
     if (existing!.data.status === st) return;
     if (!LAB_NEXT[String(existing!.data.status)]?.includes(st)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change dental lab order from ${existing!.data.status} to ${st}`);
-    if (st === 'sent') return { ...data, sentOn: data.sentOn ?? tenantLocalNow(ctx).date };
+    if (st === 'sent') return { ...data, sentOn: data.sentOn ?? (await tenantLocalNow(ctx)).date };
   } };
 
 export const MEDICAL_EXT_ENTITIES: EntityDef[] = [treatmentCase, appointmentType, noteTemplate, insuranceCompany, insuranceClaim, toothRecord, dentalPlan, dentalProcedure, dentalSession, dentalLabOrder];

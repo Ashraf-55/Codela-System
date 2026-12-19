@@ -3,7 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import type { LookupFunction } from 'node:net';
 import { and, eq } from 'drizzle-orm';
-import { auditLogs, notificationOutbox, tenants, webhookEndpoints, type Db } from '@codela/db';
+import { auditLogs, notificationOutbox, tenants, webhookEndpoints, type Db, runQuery, getOne } from '@codela/db';
 import { notifyTenant } from '../notify';
 import { unseal } from '../secrets';
 import { checkWebhookUrl, defaultResolve, resolvePublic, type Resolve } from './ssrf';
@@ -68,11 +68,11 @@ export function httpSender(o: { resolve?: Resolve; allowPrivate?: boolean; timeo
 }
 
 type Row = typeof notificationOutbox.$inferSelect;
-const set = (db: Db, id: string, v: Partial<Row>) => db.update(notificationOutbox).set(v).where(eq(notificationOutbox.id, id)).run();
+const set = async (db: Db, id: string, v: Partial<Row>) => await runQuery(db.update(notificationOutbox).set(v).where(eq(notificationOutbox.id, id)));
 
 /** One attempt at a webhook delivery row: sign, send, record the status code; after the last attempt count the failure against the endpoint. */
 export async function deliverWebhookRow(db: Db, row: Row, send: WebhookSender, now = new Date()): Promise<void> {
-  const ep = db.select().from(webhookEndpoints).where(and(eq(webhookEndpoints.id, row.toAddr), eq(webhookEndpoints.tenantId, row.tenantId))).get();
+  const ep = await getOne(db.select().from(webhookEndpoints).where(and(eq(webhookEndpoints.id, row.toAddr), eq(webhookEndpoints.tenantId, row.tenantId))));
   if (!ep || ep.status !== 'active') return void set(db, row.id, { status: 'failed', attempts: WEBHOOK_MAX_ATTEMPTS, lastError: ep ? 'The endpoint is switched off' : 'The endpoint was removed' });
   const secret = unseal(ep.secret); // never logged, never returned
   if (!secret) return void set(db, row.id, { status: 'no_provider', lastError: 'Webhook signing is not configured on the server (SECRETS_KEY)' });
@@ -81,18 +81,18 @@ export async function deliverWebhookRow(db: Db, row: Row, send: WebhookSender, n
   let r: SendResult; try { r = await send(ep.url, headers, body); } catch (e) { r = { error: String((e as Error)?.message ?? e) }; }
   const attempts = row.attempts + 1;
   if (!r.error && r.status !== undefined && r.status >= 200 && r.status < 300) {
-    set(db, row.id, { status: 'sent', attempts, sentAt: now.toISOString(), lastError: null, responseStatus: r.status });
-    db.update(webhookEndpoints).set({ failureCount: 0, lastDeliveryAt: now.toISOString() }).where(eq(webhookEndpoints.id, ep.id)).run();
+    await set(db, row.id, { status: 'sent', attempts, sentAt: now.toISOString(), lastError: null, responseStatus: r.status });
+    await db.update(webhookEndpoints).set({ failureCount: 0, lastDeliveryAt: now.toISOString() }).where(eq(webhookEndpoints.id, ep.id));
     return;
   }
-  set(db, row.id, { status: 'failed', attempts, lastError: String(r.error ?? `HTTP ${r.status}`).slice(0, 300), responseStatus: r.status ?? null });
+  await set(db, row.id, { status: 'failed', attempts, lastError: String(r.error ?? `HTTP ${r.status}`).slice(0, 300), responseStatus: r.status ?? null });
   if (attempts < WEBHOOK_MAX_ATTEMPTS) return;
   const failures = ep.failureCount + 1;
-  if (failures < DISABLE_AFTER) return void db.update(webhookEndpoints).set({ failureCount: failures }).where(eq(webhookEndpoints.id, ep.id)).run();
+  if (failures < DISABLE_AFTER) return void await runQuery(db.update(webhookEndpoints).set({ failureCount: failures }).where(eq(webhookEndpoints.id, ep.id)));
   const reason = `${failures} deliveries in a row failed`;
-  db.update(webhookEndpoints).set({ failureCount: failures, status: 'disabled', disabledReason: reason }).where(and(eq(webhookEndpoints.id, ep.id), eq(webhookEndpoints.status, 'active'))).run();
-  db.insert(auditLogs).values({ action: 'webhook.disabled', tenantId: ep.tenantId, actorId: null, entity: 'webhook_endpoint', entityId: ep.id, meta: { reason } }).run();
-  const ar = db.select({ l: tenants.locale }).from(tenants).where(eq(tenants.id, ep.tenantId)).get()?.l !== 'en';
-  notifyTenant(db, ep.tenantId, 'webhook_disabled', ar ? 'تم إيقاف رابط Webhook بعد فشل متكرر' : 'A webhook endpoint was switched off after repeated failures',
+  await db.update(webhookEndpoints).set({ failureCount: failures, status: 'disabled', disabledReason: reason }).where(and(eq(webhookEndpoints.id, ep.id), eq(webhookEndpoints.status, 'active')));
+  await db.insert(auditLogs).values({ action: 'webhook.disabled', tenantId: ep.tenantId, actorId: null, entity: 'webhook_endpoint', entityId: ep.id, meta: { reason } });
+  const ar = (await getOne(db.select({ l: tenants.locale }).from(tenants).where(eq(tenants.id, ep.tenantId))))?.l !== 'en';
+  await notifyTenant(db, ep.tenantId, 'webhook_disabled', ar ? 'تم إيقاف رابط Webhook بعد فشل متكرر' : 'A webhook endpoint was switched off after repeated failures',
     ar ? `${new URL(ep.url).host}: فشل ${failures} إرسالات متتالية. أصلح المستقبِل ثم أعد تشغيله من الإعدادات ← المطورين.` : `${new URL(ep.url).host}: ${failures} deliveries in a row failed. Fix the receiver, then switch it back on in Settings → Developers.`);
 }

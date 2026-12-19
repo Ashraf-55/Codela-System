@@ -56,3 +56,26 @@
 - قرار: المرحلة 1 (Litestream) لوحدها دلوقتي، ولا الاستراتيجية كلها.
 - مخزن خارجي (ممكن نفس مخزن M-2).
 - لما نوصل للتحويل: مكان PostgreSQL (خدمة مُدارة ولا سيرفر).
+
+## Stage 2 design (طبقة البيانات async — منفّذة على فرع `c20/t1-db`)
+**الهدف:** كل وصول للقاعدة في `apps/api` بقى `await`، وهو لسه شغال على better-sqlite3 بنفس السلوك بالظبط، علشان PostgreSQL (اليوم 3) يتحط ورا نفس الكود.
+
+- **الاستعلامات:** query builders بتاعة drizzle نفسها awaitable. القوائم بقت `await db.select()…`، والكتابة اللي نتيجتها مش مستخدمة بقت `await db.insert()…`.
+- **المساعدات (`packages/db/src/query.ts`، مصدر واحد):** `getOne(q)` بدل `.get()`، و`runQuery(q)` بدل `.run().changes` (بترجع `{ changes }` بس)، و`rawGet/rawAll/rawRun(db, sql)` بدل `db.get/all/run(sql)`، و`jsonKey(column, key)` لقراءة مفتاح من عمود JSON برة جدول `records`. دي الحاجات الوحيدة اللي عارفة إن الـ driver متزامن، وفي اليوم 3 جسمها بس اللي بيتغير.
+- **Transactions:** `withTransaction(db, async (tx) => …)`. على SQLite: `BEGIN IMMEDIATE … COMMIT` على الاتصال الواحد. الـ transactions اللي على المستوى الأعلى بتستنى دورها (طابور لكل اتصال)، فطلبين ما يتداخلوش جوه transaction واحدة. ولو transaction جوه transaction في نفس سلسلة الاستدعاء (`AsyncLocalStorage`) بتبقى `SAVEPOINT` زي الأول. وأي خطأ بيعمل rollback وبيترمي تاني. **القاعدة:** جسم الـ transaction ما يستناش حاجة غير القاعدة (شبكة أو timer)، وفيه فحص بيمسك ده (بيرمي error في الاختبارات، وبيسجّل تحذير في الإنتاج). على PostgreSQL بتبقى `db.transaction(async (tx) => …)` حقيقية، وجسمها لازم يستخدم `tx`.
+- **الترتيب:** `items.map(async …)` كانت هتشغّل كل الـ callbacks مع بعض. علشان كده `mapSeq/filterSeq/someSeq/findSeq/reduceSeq/forEachSeq/flatMapSeq` (`apps/api/src/async-seq.ts`) بتشغّلهم واحد ورا التاني بنفس الترتيب القديم.
+- **Express 4:** `apps/api/src/async-routes.ts` بيخلّي الـ promise المرفوض من handler يوصل لـ `next(err)`، يعني نفس معالج الأخطاء (ده سلوك Express 5).
+- **الـ hooks:** `HookCtx` (`get/find/create/createFull/byCode/patch/remove`) بقى بيرجّع Promise، والـ hooks (`beforeSave/afterSave/beforeDelete`، والـ public actions) ممكن تكون async، والـ store دايمًا بيعمل لها `await`.
+- **تشغيل التطبيق:** `createApp` لسه متزامنة. شغل البداية (`syncRolePermissions`) بقى promise في `app.locals.ready`، وكل طلب بيستناه، و`server.ts` مش بيبدأ يستقبل طلبات غير لما ينجح.
+- **SQL الخاص بـ SQLite:**
+  - `json_extract` على `records` في `store.ts` بس.
+  - `jsonKey` لباقي أعمدة JSON.
+  - FTS5 في `search.ts`.
+  - الـ indexes و`PRAGMA` في `perf.ts` و`server.ts`.
+  - القراءات التقيلة في worker في `heavy.ts`.
+  - النسخ في `backup.ts`.
+  - البذرة في `packages/db/src/seed.ts` (لسه متزامنة: بتشتغل مرة واحدة وقت التشغيل).
+- **قاعدة معمارية:** `architecture.test.ts` بيفشل لو ظهر `.get()/.all()/.run()` أو `.transaction(` أو `db.get(sql…)` أو `$client` برة ملفات طبقة البيانات المذكورة.
+- **إثبات تطابق السلوك:** `apps/api/test/equivalence/snapshot.ts` بيبذر بيانات demo للمنتجات العشرة، وبيسجل أكتر من 3900 إجابة API، وبيقارنها بالـ baseline اللي اتسجل على الكود قبل التحويل.
+  - الإجابات دي فيها: القوائم كاملة، وأول السجلات، ولوحة المؤشرات، وكل التقارير، وشاشات كل منتج، والبحث، وتعديل مرفوض، وتعديل حقيقي، وحذف لكل كيان، وصلاحيات موظف، والوصول من غير تسجيل دخول.
+  - **الفرق المسموح بيه: صفر.**

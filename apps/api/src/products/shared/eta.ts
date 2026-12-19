@@ -1,4 +1,5 @@
 import type { EntityDef, HookCtx, RecordRow } from '../framework';
+import { mapSeq } from '../../async-seq';
 
 /* Egyptian e-invoicing (ETA, plan 7.3): the company's registration with the Tax Authority, and one row per document sent.
  * The document itself is built from a counter sale, a sale return (credit note) or a workshop invoice by buildEtaDocument below;
@@ -8,8 +9,8 @@ export const etaProfile: EntityDef = { key: 'etaProfile', module: 'eInvoice', la
   fields: { companyName: { type: 'string', required: true, max: 200 }, rin: { type: 'string', required: true, max: 9 }, activityCode: { type: 'string', required: true, max: 4 },
     branchCode: { type: 'string', default: '0', max: 10 }, governate: { type: 'string', required: true, max: 100 }, regionCity: { type: 'string', required: true, max: 100 }, street: { type: 'string', required: true, max: 200 }, buildingNumber: { type: 'string', required: true, max: 50 },
     defaultItemCode: { type: 'string', required: true, max: 100 }, environment: { type: 'enum', values: ['preprod', 'prod'], default: 'preprod', valueLabels: { preprod: ['تجريبية (ما قبل الإنتاج)', 'Pre-production (test)'], prod: ['فعلية (الإنتاج)', 'Production'] } }, clientId: { type: 'string', max: 100 } },
-  beforeSave: (ctx, { action, data }) => {
-    if (action === 'create' && ctx.find('etaProfile', {}).length) ctx.fail(409, 'ALREADY_EXISTS', 'The e-invoice registration already exists; edit it instead');
+  beforeSave: async (ctx, { action, data }) => {
+    if (action === 'create' && (await ctx.find('etaProfile', {})).length) ctx.fail(409, 'ALREADY_EXISTS', 'The e-invoice registration already exists; edit it instead');
     if (!/^[0-9]{9}$/.test(String(data.rin ?? ''))) ctx.fail(400, 'VALIDATION_ERROR', 'The tax registration number is 9 digits');
     if (!/^[0-9]{4}$/.test(String(data.activityCode ?? ''))) ctx.fail(400, 'VALIDATION_ERROR', 'The activity code is 4 digits');
     return data;
@@ -31,26 +32,26 @@ export interface EtaIssue { field: string; en: string; ar: string }
 export interface EtaBuilt { document: Record<string, unknown>; issues: EtaIssue[]; internalId: string; total: number; docType: 'I' | 'C' }
 
 /** Builds ETA document v1.0 (or 0.9 unsigned for the pre-production test system) for a sale, a sale return or a workshop invoice, and lists every reason the Tax Authority would refuse it. */
-export function buildEtaDocument(ctx: HookCtx, profile: RecordRow | undefined, entity: 'sale' | 'saleReturn' | 'invoice', src: RecordRow, version: '1.0' | '0.9'): EtaBuilt {
+export async function buildEtaDocument(ctx: HookCtx, profile: RecordRow | undefined, entity: 'sale' | 'saleReturn' | 'invoice', src: RecordRow, version: '1.0' | '0.9'): Promise<EtaBuilt> {
   const issues: EtaIssue[] = []; const p = profile?.data ?? {};
   if (!profile) issues.push({ field: 'profile', en: 'Fill in the e-invoice registration first', ar: 'أكمل بيانات التسجيل في الفاتورة الإلكترونية أولًا' });
-  const codeOf = (id: unknown) => String(ctx.get(String(id ?? ''))?.data.etaCode ?? p.defaultItemCode ?? '');
+  const codeOf = async (id: unknown) => String((await ctx.get(String(id ?? '')))?.data.etaCode ?? p.defaultItemCode ?? '');
   const internalId = src.code ?? src.id;
   let lines: Line[] = [], discount = 0, taxBp = 0, customerId: unknown, issuedAt = String(src.data.soldAt ?? src.data.issuedAt ?? src.createdAt), docType: 'I' | 'C' = 'I', refUuid: string | undefined;
   if (entity === 'sale') {
-    const d = src.data; lines = (d.items as { partId: string; name: string; qty: number; unitPrice: number }[]).map((i) => ({ description: i.name, itemCode: codeOf(i.partId), qty: i.qty, unitPrice: i.unitPrice }));
+    const d = src.data; lines = await mapSeq((d.items as { partId: string; name: string; qty: number; unitPrice: number }[]), async (i) => ({ description: i.name, itemCode: await codeOf(i.partId), qty: i.qty, unitPrice: i.unitPrice }));
     discount = Number(d.discount ?? 0); taxBp = Number(d.taxBp ?? 0); customerId = d.customerId;
   } else if (entity === 'saleReturn') {
-    const s = ctx.get(String(src.data.saleId)); if (!s) ctx.fail(404, 'NOT_FOUND', 'Sale not found'); const items = s!.data.items as { partId: string; name: string; unitPrice: number }[];
-    lines = (src.data.lines as { partId: string; qty: number }[]).map((l) => { const it = items.find((i) => i.partId === l.partId)!; return { description: it.name, itemCode: codeOf(l.partId), qty: l.qty, unitPrice: it.unitPrice }; });
+    const s = await ctx.get(String(src.data.saleId)); if (!s) ctx.fail(404, 'NOT_FOUND', 'Sale not found'); const items = s!.data.items as { partId: string; name: string; unitPrice: number }[];
+    lines = await mapSeq((src.data.lines as { partId: string; qty: number }[]), async (l) => { const it = items.find((i) => i.partId === l.partId)!; return { description: it.name, itemCode: await codeOf(l.partId), qty: l.qty, unitPrice: it.unitPrice }; });
     const sub = Number(s!.data.subtotal); discount = sub > 0 ? Math.round((lines.reduce((a, l) => a + l.qty * l.unitPrice, 0) * Number(s!.data.discount ?? 0)) / sub) : 0; taxBp = Number(s!.data.taxBp ?? 0); customerId = s!.data.customerId; docType = 'C'; issuedAt = src.createdAt;
-    refUuid = ctx.find('etaSubmission', { refId: s!.id }).find((x) => x.data.uuid && x.data.status !== 'rejected')?.data.uuid as string | undefined;
+    refUuid = (await ctx.find('etaSubmission', { refId: s!.id })).find((x) => x.data.uuid && x.data.status !== 'rejected')?.data.uuid as string | undefined;
     if (!refUuid) issues.push({ field: 'reference', en: 'Send the original sale to the Tax Authority before its return', ar: 'أرسل فاتورة البيع الأصلية لمصلحة الضرائب قبل مرتجعها' });
   } else {
-    const w = ctx.get(String(src.data.workOrderId)); if (!w) ctx.fail(404, 'NOT_FOUND', 'Work order not found'); const d = w!.data;
-    lines = [...((d.serviceItems as { serviceId: string; name: string; qty: number; unitPrice: number }[]) ?? []).map((i) => ({ description: i.name, itemCode: codeOf(i.serviceId), qty: i.qty, unitPrice: i.unitPrice })),
-      ...((d.partItems as { partId: string; name: string; qty: number; unitPrice: number }[]) ?? []).map((i) => ({ description: i.name, itemCode: codeOf(i.partId), qty: i.qty, unitPrice: i.unitPrice }))];
-    discount = Number(d.discount ?? 0); taxBp = Number(d.taxBp ?? 0); const v = ctx.get(String(d.vehicleId)); customerId = v?.data.customerId;
+    const w = await ctx.get(String(src.data.workOrderId)); if (!w) ctx.fail(404, 'NOT_FOUND', 'Work order not found'); const d = w!.data;
+    lines = [...await mapSeq(((d.serviceItems as { serviceId: string; name: string; qty: number; unitPrice: number }[]) ?? []), async (i) => ({ description: i.name, itemCode: await codeOf(i.serviceId), qty: i.qty, unitPrice: i.unitPrice })),
+      ...await mapSeq(((d.partItems as { partId: string; name: string; qty: number; unitPrice: number }[]) ?? []), async (i) => ({ description: i.name, itemCode: await codeOf(i.partId), qty: i.qty, unitPrice: i.unitPrice }))];
+    discount = Number(d.discount ?? 0); taxBp = Number(d.taxBp ?? 0); const v = await ctx.get(String(d.vehicleId)); customerId = v?.data.customerId;
   }
   if (!lines.length) issues.push({ field: 'lines', en: 'The document has no lines', ar: 'المستند بدون أصناف' });
   lines.forEach((l, i) => { if (!l.itemCode) issues.push({ field: `lines.${i}`, en: `Line ${i + 1} has no item code`, ar: `الصنف ${i + 1} بدون كود ضريبي` }); });
@@ -64,7 +65,7 @@ export function buildEtaDocument(ctx: HookCtx, profile: RecordRow | undefined, e
       unitValue: { currencySold: 'EGP', amountEGP: r5(egp(l.unitPrice)) }, salesTotal: r5(egp(salesTotal)), discount: { rate: 0, amount: r5(egp(d)) }, netTotal: r5(egp(netTotal)),
       taxableItems: taxBp ? [{ taxType: 'T1', amount: r5(egp(t)), subType: 'V009', rate }] : [], valueDifference: 0, totalTaxableFees: 0, itemsDiscount: 0, total: r5(egp(netTotal + t)) };
   });
-  const c = customerId ? ctx.get(String(customerId)) : undefined; const taxId = String(c?.data.taxId ?? '').trim(); const total = net + tax;
+  const c = customerId ? await ctx.get(String(customerId)) : undefined; const taxId = String(c?.data.taxId ?? '').trim(); const total = net + tax;
   const receiver = taxId ? { type: 'B', id: taxId, name: String(c!.data.name), address: { country: 'EG', governate: String(p.governate ?? ''), regionCity: String(p.regionCity ?? ''), street: String(c!.data.address ?? '-'), buildingNumber: '-' } }
     : { type: 'P', id: '', name: String(c?.data.name ?? 'عميل نقدي'), address: { country: 'EG', governate: '', regionCity: '', street: '', buildingNumber: '' } };
   // a person buying for 50,000 EGP or more must be identified by national ID (ETA rule)

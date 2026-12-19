@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { notificationTemplates, type Db } from '@codela/db';
+import { notificationTemplates, type Db, getOne } from '@codela/db';
 /** A rendered message, ready for a provider. */
 export interface Message { to: string; subject?: string; body: string }
 import { ENUM_LABELS } from './products/labels';
@@ -63,9 +63,9 @@ const stripControl = (t: string) => Array.from(t).filter((ch) => { const c = ch.
 export const fillTemplate = (t: string, vars: Record<string, unknown>, allowed: string[]) => t.replace(VAR, (_m, k: string) => (allowed.includes(k) ? stripControl(s(vars[k])) : ''));
 
 /** The message to send: the Super Admin's edited wording when one is active for this template + channel, else the built-in template. */
-export function renderTemplate(db: Db, key: string, channel: string, payload: P): Message | undefined {
+export async function renderTemplate(db: Db, key: string, channel: string, payload: P): Promise<Message | undefined> {
   const base = TEMPLATES[key]; if (!base) return undefined;
-  const o = db.select().from(notificationTemplates).where(and(eq(notificationTemplates.key, key), eq(notificationTemplates.channel, channel))).get();
+  const o = await getOne(db.select().from(notificationTemplates).where(and(eq(notificationTemplates.key, key), eq(notificationTemplates.channel, channel))));
   if (!o || !o.active) return base(payload);
   const allowed = TEMPLATE_VARS[key]?.vars ?? [];
   return { to: '', subject: [fillTemplate(o.subjectEn, payload, allowed), fillTemplate(o.subjectAr, payload, allowed)].filter(Boolean).join(' / '), body: `${fillTemplate(o.bodyEn, payload, allowed)}\n\n${fillTemplate(o.bodyAr, payload, allowed)}` };

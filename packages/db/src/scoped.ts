@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import type { Db } from './client';
 import { customers } from './schema';
+import { getOne, runQuery } from './query';
 
 interface TenantTable extends SQLiteTable { id: SQLiteColumn; tenantId: SQLiteColumn }
 
@@ -12,23 +13,23 @@ interface TenantTable extends SQLiteTable { id: SQLiteColumn; tenantId: SQLiteCo
 function repo<T extends TenantTable>(db: Db, table: T, tenantId: string) {
   type Row = T['$inferSelect'];
   return {
-    list(): Row[] {
-      return db.select().from(table as SQLiteTable).where(eq(table.tenantId, tenantId)).all() as Row[];
+    async list(): Promise<Row[]> {
+      return await db.select().from(table as SQLiteTable).where(eq(table.tenantId, tenantId)) as Row[];
     },
-    get(id: string): Row | undefined {
-      return db.select().from(table as SQLiteTable)
-        .where(and(eq(table.id, id), eq(table.tenantId, tenantId))).get() as Row | undefined;
+    async get(id: string): Promise<Row | undefined> {
+      return await getOne(db.select().from(table as SQLiteTable)
+        .where(and(eq(table.id, id), eq(table.tenantId, tenantId)))) as Row | undefined;
     },
-    insert(values: Omit<T['$inferInsert'], 'tenantId' | 'id'>): Row {
-      return db.insert(table).values({ ...values, tenantId } as never).returning().get() as Row;
+    async insert(values: Omit<T['$inferInsert'], 'tenantId' | 'id'>): Promise<Row> {
+      return await getOne(db.insert(table).values({ ...values, tenantId } as never).returning()) as Row;
     },
-    update(id: string, values: Partial<Omit<T['$inferInsert'], 'tenantId' | 'id'>>): number {
+    async update(id: string, values: Partial<Omit<T['$inferInsert'], 'tenantId' | 'id'>>): Promise<number> {
       const { tenantId: _t, id: _i, ...safe } = values as Record<string, unknown>;
-      return db.update(table).set(safe as never)
-        .where(and(eq(table.id, id), eq(table.tenantId, tenantId))).run().changes;
+      return (await runQuery(db.update(table).set(safe as never)
+        .where(and(eq(table.id, id), eq(table.tenantId, tenantId))))).changes;
     },
-    remove(id: string): number {
-      return db.delete(table).where(and(eq(table.id, id), eq(table.tenantId, tenantId))).run().changes;
+    async remove(id: string): Promise<number> {
+      return (await runQuery(db.delete(table).where(and(eq(table.id, id), eq(table.tenantId, tenantId))))).changes;
     },
   };
 }

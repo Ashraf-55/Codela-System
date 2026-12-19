@@ -15,7 +15,7 @@ const is = (ctx: ToolCtx, slug: string) => ctx.product.slug === slug;
 const ok = (r: Inner) => { if (r.status >= 400) throw new ToolRefused(r.status, r.body?.error?.code ?? 'ERROR', r.body?.error?.message ?? 'Refused'); return r.body; };
 /** A list through its route, or null when this user may not read it (that part of a summary is then left out, not guessed). */
 const listOrNull = async (ctx: ToolCtx, path: string) => { const r = await ctx.dispatch(ctx.req, 'GET', path); return r.status === 403 ? null : ok(r); };
-const today = (ctx: ToolCtx) => tenantLocalNow({ db: ctx.db, tenantId: ctx.tenantId, now: new Date() }).date;
+const today = async (ctx: ToolCtx) => (await tenantLocalNow({ db: ctx.db, tenantId: ctx.tenantId, now: new Date() })).date;
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const ID = z.string().trim().min(1).max(64).regex(/^[\w-]+$/, 'not a record id');
 type R = { id: string; code: string | null; data: Record<string, unknown> };
@@ -59,7 +59,7 @@ const businessOverdue = defineTool({
   applies: (ctx) => is(ctx, 'business') && (can(ctx, 'tasks.read') || can(ctx, 'projects.read') || can(ctx, 'invoices.read')),
   schema: () => z.object({}).strict(),
   async run(ctx) {
-    const d = today(ctx); const yesterday = addDays(d, -1);
+    const d = await today(ctx); const yesterday = addDays(d, -1);
     const tasks = await listOrNull(ctx, `/tenant/p/task?dueDate_to=${yesterday}&pageSize=100&sort=dueDate&dir=asc`);
     const projects = await listOrNull(ctx, `/tenant/p/project?endDate_to=${yesterday}&pageSize=100`);
     const invoices = await listOrNull(ctx, '/tenant/p/invoice?pageSize=100');
@@ -119,7 +119,7 @@ const restaurantForecast = defineTool({
   applies: (ctx) => is(ctx, 'restaurant') && can(ctx, 'stock.read') && can(ctx, 'ingredients.read'),
   schema: () => z.object({ days: z.number().int().min(1).max(30).optional(), lookbackDays: z.number().int().min(7).max(90).optional() }).strict(),
   async run(ctx, i) {
-    const days = i.days ?? 7, back = i.lookbackDays ?? 28; const d = today(ctx); const to = addDays(d, -1); const from = addDays(d, -back);
+    const days = i.days ?? 7, back = i.lookbackDays ?? 28; const d = await today(ctx); const to = addDays(d, -1); const from = addDays(d, -back);
     const usage = ok(await ctx.dispatch(ctx.req, 'GET', `/tenant/restaurant/usage?from=${from}&to=${to}`)).data as { rows: { ingredientId: string; actual: number }[] };
     const used = new Map(usage.rows.map((r) => [r.ingredientId, Math.max(0, Number(r.actual))]));
     const ings = ok(await ctx.dispatch(ctx.req, 'GET', '/tenant/p/ingredient?pageSize=100&sort=name&dir=asc')).data as R[];

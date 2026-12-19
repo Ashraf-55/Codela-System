@@ -3,6 +3,7 @@ import { latinDigits, minutesUntilLocal, type EntityDef, type HookCtx, type Prod
 import { enqueue } from '../../outbox';
 import { notifyTenant } from '../../notify';
 import { MEDICAL_EXT_ENTITIES, checkCase } from './medical-ext';
+import { mapSeq } from '../../async-seq';
 
 const hm = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const INACTIVE_APPT = ['cancelled', 'no_show'];
@@ -27,19 +28,19 @@ const doctorSchedule: EntityDef = { key: 'doctorSchedule', module: 'schedules', 
 
 const dayAdd = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 /** The doctor's leave covering a date, if any (a doctor has few leave entries, so they are read whole). */
-const leaveOn = (ctx: HookCtx, doctorId: unknown, date: unknown): RecordRow | undefined => ctx.find('doctorLeave', { doctorId: String(doctorId ?? '') }).find((l) => String(l.data.fromDate) <= String(date) && String(date) <= String(l.data.toDate));
+const leaveOn = async (ctx: HookCtx, doctorId: unknown, date: unknown): Promise<RecordRow | undefined> => (await ctx.find('doctorLeave', { doctorId: String(doctorId ?? '') })).find((l) => String(l.data.fromDate) <= String(date) && String(date) <= String(l.data.toDate));
 // A day off, a holiday or a conference: no appointment can be booked in it (staff screens and the website), and a leave cannot be saved over booked patients.
 const doctorLeave: EntityDef = { key: 'doctorLeave', module: 'schedules', labelEn: 'Doctor leave', labelAr: 'إجازة طبيب', titleField: 'fromDate', subtitleField: 'doctorId', filterable: ['doctorId', 'reason'], defaultSort: { field: 'fromDate', dir: 'desc' },
   fields: { doctorId: { type: 'ref', entity: 'doctor', required: true, essential: true }, fromDate: { type: 'date', required: true, essential: true }, toDate: { type: 'date', required: true, essential: true },
     reason: { type: 'enum', values: ['annual', 'sick', 'conference', 'holiday', 'other'], default: 'annual' }, notes: { type: 'text', max: 500 } },
-  beforeSave: (ctx, { data, existing }) => {
+  beforeSave: async (ctx, { data, existing }) => {
     const from = String(data.fromDate), to = String(data.toDate);
     if (to < from) ctx.fail(400, 'VALIDATION_ERROR', 'The leave must end on or after its first day');
     if (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 92 * 86_400_000) ctx.fail(400, 'VALIDATION_ERROR', 'A leave is at most 93 days; add another one for longer');
-    const other = ctx.find('doctorLeave', { doctorId: String(data.doctorId) }).find((l) => l.id !== existing?.id && String(l.data.fromDate) <= to && from <= String(l.data.toDate));
+    const other = (await ctx.find('doctorLeave', { doctorId: String(data.doctorId) })).find((l) => l.id !== existing?.id && String(l.data.fromDate) <= to && from <= String(l.data.toDate));
     if (other) ctx.fail(409, 'LEAVE_OVERLAP', `This doctor already has a leave from ${other.data.fromDate} to ${other.data.toDate}`);
     const booked: string[] = [];
-    for (let d = from; d <= to; d = dayAdd(d, 1)) for (const a of ctx.find('appointment', { doctorId: String(data.doctorId), date: d })) if (!INACTIVE_APPT.includes(String(a.data.status)) && a.data.status !== 'completed') booked.push(String(a.code ?? a.id));
+    for (let d = from; d <= to; d = dayAdd(d, 1)) for (const a of await ctx.find('appointment', { doctorId: String(data.doctorId), date: d })) if (!INACTIVE_APPT.includes(String(a.data.status)) && a.data.status !== 'completed') booked.push(String(a.code ?? a.id));
     if (booked.length) ctx.fail(409, 'LEAVE_CONFLICT', `${booked.length} appointment(s) fall in this leave: ${booked.slice(0, 10).join(', ')}. Move or cancel them first`);
   } };
 
@@ -61,24 +62,24 @@ const patient: EntityDef = { key: 'patient', module: 'patients', labelEn: 'Patie
     nationalId: { type: 'string', max: 30, sensitive: true }, address: { type: 'string' }, notes: { type: 'text' },
     insuranceCompanyId: { type: 'ref', entity: 'insuranceCompany' }, policyNo: { type: 'string', max: 40 } } };
 
-function checkAppointment(ctx: HookCtx, data: Record<string, unknown>, existing?: { id: string; data: Record<string, unknown> }) {
+async function checkAppointment(ctx: HookCtx, data: Record<string, unknown>, existing?: { id: string; data: Record<string, unknown> }) {
   const status = String(data.status ?? 'scheduled');
   if (existing && existing.data.status !== status && !APPT_NEXT[String(existing.data.status)]?.includes(status))
     ctx.fail(409, 'INVALID_TRANSITION', `Cannot change appointment from ${existing.data.status} to ${status}`);
   if (INACTIVE_APPT.includes(status) || status === 'completed') return;
   const start = hm(String(data.startTime)); const end = start + Number(data.durationMin ?? 30);
   // A group appointment type (capacity > 1) lets several patients share ONE slot (same start time, same type) up to its capacity; anything else that overlaps is still a clash.
-  const gt = data.appointmentTypeId ? ctx.get(String(data.appointmentTypeId)) : undefined; const capacity = gt?.entityType === 'appointmentType' ? Number(gt.data.groupCapacity ?? 1) : 1;
+  const gt = data.appointmentTypeId ? await ctx.get(String(data.appointmentTypeId)) : undefined; const capacity = gt?.entityType === 'appointmentType' ? Number(gt.data.groupCapacity ?? 1) : 1;
   let members = 0;
-  for (const o of ctx.find('appointment', { doctorId: data.doctorId, date: data.date })) {
+  for (const o of await ctx.find('appointment', { doctorId: data.doctorId, date: data.date })) {
     if (o.id === existing?.id || INACTIVE_APPT.includes(String(o.data.status))) continue;
     const os = hm(String(o.data.startTime)), oe = os + Number(o.data.durationMin ?? 30);
     if (!(start < oe && os < end)) continue;
     if (capacity > 1 && o.data.appointmentTypeId === data.appointmentTypeId && os === start && ++members < capacity) continue;
     ctx.fail(409, 'SLOT_TAKEN', 'The doctor already has an appointment in this time slot');
   }
-  const off = leaveOn(ctx, data.doctorId, data.date); if (off) ctx.fail(409, 'DOCTOR_ON_LEAVE', `The doctor is on leave from ${off.data.fromDate} to ${off.data.toDate}`);
-  const sched = ctx.find('doctorSchedule', { doctorId: data.doctorId });
+  const off = await leaveOn(ctx, data.doctorId, data.date); if (off) ctx.fail(409, 'DOCTOR_ON_LEAVE', `The doctor is on leave from ${off.data.fromDate} to ${off.data.toDate}`);
+  const sched = await ctx.find('doctorSchedule', { doctorId: data.doctorId });
   if (sched.length) {
     const wd = new Date(`${data.date}T00:00:00Z`).getUTCDay();
     if (!sched.some((s) => Number(s.data.weekday) === wd && hm(String(s.data.from)) <= start && end <= hm(String(s.data.to))))
@@ -92,16 +93,16 @@ const appointment: EntityDef = { key: 'appointment', module: 'appointments', lab
     date: { type: 'date', required: true }, startTime: { type: 'time', required: true }, durationMin: { type: 'int', min: 5, max: 480, default: 30 },
     status: { type: 'enum', values: ['scheduled', 'confirmed', 'arrived', 'in_progress', 'completed', 'cancelled', 'no_show'], default: 'scheduled' }, notes: { type: 'text' },
     arrivedAt: { type: 'datetime', readonly: true }, startedAt: { type: 'datetime', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     let d: Record<string, unknown> = { ...data }; const prev = action === 'update' ? existing : undefined;
-    checkCase(ctx, d, prev);
+    await checkCase(ctx, d, prev);
     // an appointment type fills in the length and the service when it is chosen (or changed); the doctor can still edit the length afterwards
     if (d.appointmentTypeId && (!prev || prev.data.appointmentTypeId !== d.appointmentTypeId)) {
-      const t = ctx.get(String(d.appointmentTypeId));
+      const t = await ctx.get(String(d.appointmentTypeId));
       if (!t || t.entityType !== 'appointmentType' || t.data.active === false) ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown appointment type');
       d = { ...d, durationMin: Number(t!.data.durationMin ?? d.durationMin ?? 30), ...(!d.serviceId && t!.data.serviceId ? { serviceId: t!.data.serviceId } : {}) };
     }
-    checkAppointment(ctx, { status: 'scheduled', ...d }, prev);
+    await checkAppointment(ctx, { status: 'scheduled', ...d }, prev);
     const st = String(d.status ?? 'scheduled'); const stamp: Record<string, unknown> = {};
     if (action === 'create' && st === 'in_progress') ctx.fail(409, 'INVALID_TRANSITION', 'A new appointment cannot start as in progress');
     if (st === 'arrived' && prev?.data.status !== 'arrived') stamp.arrivedAt = ctx.now.toISOString(); // walk-ins may be created already arrived
@@ -109,18 +110,18 @@ const appointment: EntityDef = { key: 'appointment', module: 'appointments', lab
     return { ...d, ...stamp };
   },
   // Patient e-mail when an appointment becomes confirmed (queued in the outbox; delivered by the outbox worker; "no_provider" if e-mail is not configured).
-  afterSave: (ctx, { record, previous }) => {
+  afterSave: async (ctx, { record, previous }) => {
     // Visit finished -> a DRAFT invoice is prepared for reception (service price, else the doctor's consultation fee). Never duplicated; skipped when there is no price.
-    if (record.data.status === 'completed' && previous && previous.data.status !== 'completed' && !ctx.find('invoice', { appointmentId: record.id }).length) {
-      const svc = record.data.serviceId ? ctx.get(String(record.data.serviceId)) : undefined; const doc = ctx.get(String(record.data.doctorId));
-      const type = record.data.appointmentTypeId ? ctx.get(String(record.data.appointmentTypeId)) : undefined;
+    if (record.data.status === 'completed' && previous && previous.data.status !== 'completed' && !(await ctx.find('invoice', { appointmentId: record.id })).length) {
+      const svc = record.data.serviceId ? await ctx.get(String(record.data.serviceId)) : undefined; const doc = await ctx.get(String(record.data.doctorId));
+      const type = record.data.appointmentTypeId ? await ctx.get(String(record.data.appointmentTypeId)) : undefined;
       const price = Number(type?.data.price ?? svc?.data.price ?? doc?.data.consultationFee ?? 0);
-      if (price > 0) ctx.createFull('invoice', { patientId: record.data.patientId, appointmentId: record.id, ...(record.data.caseId ? { caseId: record.data.caseId } : {}), lines: [{ desc: String(svc?.data.name ?? type?.data.name ?? `Consultation — ${doc?.data.name ?? ''}`).trim(), qty: 1, unitPrice: price }] });
+      if (price > 0) await ctx.createFull('invoice', { patientId: record.data.patientId, appointmentId: record.id, ...(record.data.caseId ? { caseId: record.data.caseId } : {}), lines: [{ desc: String(svc?.data.name ?? type?.data.name ?? `Consultation — ${doc?.data.name ?? ''}`).trim(), qty: 1, unitPrice: price }] });
     }
     if (record.data.status !== 'confirmed' || previous?.data.status === 'confirmed') return;
-    const patient = ctx.get(String(record.data.patientId)); const email = patient?.data.email; if (typeof email !== 'string' || !email) return;
-    const doctor = ctx.get(String(record.data.doctorId));
-    enqueue(ctx.db, ctx.tenantId, 'email', email, 'appointment_confirmed', { code: record.code, name: patient!.data.name, date: record.data.date, time: record.data.startTime, provider: doctor?.data.name });
+    const patient = await ctx.get(String(record.data.patientId)); const email = patient?.data.email; if (typeof email !== 'string' || !email) return;
+    const doctor = await ctx.get(String(record.data.doctorId));
+    await enqueue(ctx.db, ctx.tenantId, 'email', email, 'appointment_confirmed', { code: record.code, name: patient!.data.name, date: record.data.date, time: record.data.startTime, provider: doctor?.data.name });
   } };
 
 
@@ -129,25 +130,25 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 const hmText = (m: number) => `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
 const SLOT_STEP = 15;
 /** Free start times (every 15 min) for a doctor on a date: inside the doctor's schedule, not overlapping an active appointment, not in the past. Doctors without a schedule are not bookable online. */
-function doctorSlots(ctx: HookCtx, doctorId: string, date: string, durationMin: number, excludeId?: string): Map<string, string | null> {
+async function doctorSlots(ctx: HookCtx, doctorId: string, date: string, durationMin: number, excludeId?: string): Promise<Map<string, string | null>> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00Z`).getTime())) ctx.fail(400, 'VALIDATION_ERROR', 'date must be YYYY-MM-DD');
   const wd = new Date(`${date}T00:00:00Z`).getUTCDay();
-  const windows = leaveOn(ctx, doctorId, date) ? [] : ctx.find('doctorSchedule', { doctorId }).filter((x) => Number(x.data.weekday) === wd); // no free time on a leave day
-  const busy = ctx.find('appointment', { doctorId, date }).filter((a) => a.id !== excludeId && !INACTIVE_APPT.includes(String(a.data.status))).map((a) => [hm(String(a.data.startTime)), hm(String(a.data.startTime)) + Number(a.data.durationMin ?? 30)] as const);
+  const windows = await leaveOn(ctx, doctorId, date) ? [] : (await ctx.find('doctorSchedule', { doctorId })).filter((x) => Number(x.data.weekday) === wd); // no free time on a leave day
+  const busy = (await ctx.find('appointment', { doctorId, date })).filter((a) => a.id !== excludeId && !INACTIVE_APPT.includes(String(a.data.status))).map((a) => [hm(String(a.data.startTime)), hm(String(a.data.startTime)) + Number(a.data.durationMin ?? 30)] as const);
   const out = new Map<string, string | null>();
   for (const w of windows) for (let t = hm(String(w.data.from)); t + durationMin <= hm(String(w.data.to)); t += SLOT_STEP) {
-    if (minutesUntilLocal(ctx, date, hmText(t)) <= 0) continue; // the clinic's own clock (Settings -> timezone), not UTC
+    if (await minutesUntilLocal(ctx, date, hmText(t)) <= 0) continue; // the clinic's own clock (Settings -> timezone), not UTC
     if (busy.every(([s, e]) => !(t < e && s < t + durationMin)) && !out.has(hmText(t))) out.set(hmText(t), (w.data.branchId as string | undefined) ?? null);
   }
   return out;
 }
-const activeDoctor = (ctx: HookCtx, id: unknown): RecordRow => { const d = ctx.get(String(id ?? '')); if (!d || d.entityType !== 'doctor' || d.data.active === false) ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown doctor'); return d!; };
-const durationOf = (ctx: HookCtx, serviceId: unknown): { id?: string; min: number } => {
-  if (!serviceId) return { min: 30 }; const s = ctx.get(String(serviceId)); if (!s || s.entityType !== 'service' || s.data.active === false) ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown service');
+const activeDoctor = async (ctx: HookCtx, id: unknown): Promise<RecordRow> => { const d = await ctx.get(String(id ?? '')); if (!d || d.entityType !== 'doctor' || d.data.active === false) ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown doctor'); return d!; };
+const durationOf = async (ctx: HookCtx, serviceId: unknown): Promise<{ id?: string; min: number }> => {
+  if (!serviceId) return { min: 30 }; const s = await ctx.get(String(serviceId)); if (!s || s.entityType !== 'service' || s.data.active === false) ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown service');
   return { id: s!.id, min: Number(s!.data.durationMin ?? 30) };
 };
-const apptOf = (ctx: HookCtx, code: unknown, phone: unknown) => {
-  const a = ctx.byCode('appointment', String(code ?? '').toUpperCase()); const p = a && ctx.get(String(a.data.patientId));
+const apptOf = async (ctx: HookCtx, code: unknown, phone: unknown) => {
+  const a = await ctx.byCode('appointment', String(code ?? '').toUpperCase()); const p = a && await ctx.get(String(a.data.patientId));
   if (!a || !p || !normPhone(p.data.phone) || normPhone(p.data.phone) !== normPhone(phone)) ctx.fail(404, 'NOT_FOUND', 'Appointment not found');
   return { a: a!, p: p! };
 };
@@ -160,9 +161,9 @@ const medicalRecord: EntityDef = { key: 'medicalRecord', module: 'records', labe
     status: { type: 'enum', values: ['draft', 'final'], default: 'draft' }, templateId: { type: 'ref', entity: 'noteTemplate' }, caseId: { type: 'ref', entity: 'treatmentCase' },
     sections: { type: 'lines', max: 30, fields: { title: { type: 'string', required: true, max: 80 }, text: { type: 'text', max: 4000 } } } },
   immutableWhen: { field: 'status', values: ['final'] }, // a saved draft can be edited; a finalised note is locked
-  beforeSave: (ctx, { action, data, existing }) => {
-    checkCase(ctx, data, action === 'update' ? existing : undefined);
-    const a = data.appointmentId ? ctx.get(String(data.appointmentId)) : undefined;
+  beforeSave: async (ctx, { action, data, existing }) => {
+    await checkCase(ctx, data, action === 'update' ? existing : undefined);
+    const a = data.appointmentId ? await ctx.get(String(data.appointmentId)) : undefined;
     if (a && a.data.patientId !== data.patientId) ctx.fail(409, 'APPOINTMENT_PATIENT_MISMATCH', 'This appointment belongs to another patient');
   } };
 const medicalHistory: EntityDef = { key: 'medicalHistory', module: 'records', labelEn: 'Medical history', labelAr: 'تاريخ مرضي', titleField: 'description', ...sensitiveBase,
@@ -204,28 +205,28 @@ const medication: EntityDef = { key: 'medication', module: 'medications', labelE
 const MED_PLUS = ['in', 'adjust_up'];
 const medicationMovement: EntityDef = { key: 'medicationMovement', module: 'pharmacyStock', labelEn: 'Medication movement', labelAr: 'حركة دواء', titleField: '$code', subtitleField: 'type', autoCode: 'MM-', noUpdate: true, noDelete: true, filterable: ['medicationId', 'type'],
   fields: { medicationId: { type: 'ref', entity: 'medication', required: true }, type: { type: 'enum', values: ['in', 'out', 'waste', 'adjust_up', 'adjust_down'], required: true }, qty: { type: 'int', min: 1, required: true }, reason: { type: 'string' }, dispenseId: { type: 'ref', entity: 'dispense' } },
-  beforeSave: (ctx, { data }) => { const cur = Number(ctx.get(String(data.medicationId))!.data.stock ?? 0); if (!MED_PLUS.includes(String(data.type)) && Number(data.qty) > cur) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${cur} in stock`); },
-  afterSave: (ctx, { record }) => { const m = ctx.get(String(record.data.medicationId))!; ctx.patch(m.id, { stock: Number(m.data.stock ?? 0) + (MED_PLUS.includes(String(record.data.type)) ? 1 : -1) * Number(record.data.qty) }); } };
+  beforeSave: async (ctx, { data }) => { const cur = Number((await ctx.get(String(data.medicationId)))!.data.stock ?? 0); if (!MED_PLUS.includes(String(data.type)) && Number(data.qty) > cur) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${cur} in stock`); },
+  afterSave: async (ctx, { record }) => { const m = (await ctx.get(String(record.data.medicationId)))!; await ctx.patch(m.id, { stock: Number(m.data.stock ?? 0) + (MED_PLUS.includes(String(record.data.type)) ? 1 : -1) * Number(record.data.qty) }); } };
 const dispense: EntityDef = { key: 'dispense', module: 'dispensing', labelEn: 'Dispensing', labelAr: 'صرف دواء', titleField: '$code', subtitleField: 'status', autoCode: 'DSP-', ...sensitiveBase, noDelete: true,
   filterable: ['patientId', 'status'], immutableWhen: { field: 'status', values: ['cancelled'] },
   fields: { patientId: { type: 'ref', entity: 'patient' }, prescriptionId: { type: 'ref', entity: 'prescription' }, paymentMethod: { type: 'enum', values: ['cash', 'card'], required: true },
     lines: { type: 'lines', required: true, max: 40, fields: { medicationId: { type: 'ref', entity: 'medication', required: true }, qty: { type: 'int', min: 1, max: 999, required: true } } },
     items: { type: 'lines', readonly: true, fields: {} }, total: { type: 'money', readonly: true }, at: { type: 'datetime', readonly: true }, status: { type: 'enum', values: ['dispensed', 'cancelled'], default: 'dispensed' } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') {
-      const need = new Map<string, number>(); const items = (data.lines as { medicationId: string; qty: number }[]).map((l) => {
-        const m = ctx.get(l.medicationId)!; if (m.data.active === false) ctx.fail(409, 'NOT_AVAILABLE', `${m.data.name} is not available`);
+      const need = new Map<string, number>(); const items = await mapSeq((data.lines as { medicationId: string; qty: number }[]), async (l) => {
+        const m = (await ctx.get(l.medicationId))!; if (m.data.active === false) ctx.fail(409, 'NOT_AVAILABLE', `${m.data.name} is not available`);
         need.set(m.id, (need.get(m.id) ?? 0) + l.qty); return { medicationId: m.id, name: String(m.data.name), qty: l.qty, unitPrice: Number(m.data.price), lineTotal: Number(m.data.price) * l.qty };
       });
-      for (const [id, q] of need) { const m = ctx.get(id)!; if (q > Number(m.data.stock ?? 0)) ctx.fail(409, 'INSUFFICIENT_STOCK', `${m.data.name}: only ${m.data.stock ?? 0} in stock`); }
+      for (const [id, q] of need) { const m = (await ctx.get(id))!; if (q > Number(m.data.stock ?? 0)) ctx.fail(409, 'INSUFFICIENT_STOCK', `${m.data.name}: only ${m.data.stock ?? 0} in stock`); }
       return { ...data, items, total: items.reduce((a, i) => a + i.lineTotal, 0), status: 'dispensed', at: ctx.now.toISOString() };
     }
     const out = { ...existing!.data }; if ('status' in data) out.status = data.status; if (out.status !== existing!.data.status && existing!.data.status !== 'dispensed') ctx.fail(409, 'INVALID_TRANSITION', 'Only a dispensed sale can be cancelled');
     return out;
   },
-  afterSave: (ctx, { action, record, previous }) => {
-    if (action === 'create') for (const i of record.data.items as { medicationId: string; qty: number }[]) ctx.createFull('medicationMovement', { medicationId: i.medicationId, type: 'out', qty: i.qty, reason: `dispense ${record.code}`, dispenseId: record.id });
-    else if (record.data.status === 'cancelled' && previous?.data.status !== 'cancelled') for (const i of record.data.items as { medicationId: string; qty: number }[]) ctx.createFull('medicationMovement', { medicationId: i.medicationId, type: 'in', qty: i.qty, reason: `cancel ${record.code}`, dispenseId: record.id });
+  afterSave: async (ctx, { action, record, previous }) => {
+    if (action === 'create') for (const i of record.data.items as { medicationId: string; qty: number }[]) await ctx.createFull('medicationMovement', { medicationId: i.medicationId, type: 'out', qty: i.qty, reason: `dispense ${record.code}`, dispenseId: record.id });
+    else if (record.data.status === 'cancelled' && previous?.data.status !== 'cancelled') for (const i of record.data.items as { medicationId: string; qty: number }[]) await ctx.createFull('medicationMovement', { medicationId: i.medicationId, type: 'in', qty: i.qty, reason: `cancel ${record.code}`, dispenseId: record.id });
   } };
 
 /* ---- Radiology: request -> scheduled -> performed -> reported (a report is required) ---- */
@@ -249,8 +250,8 @@ const invoice: EntityDef = { key: 'invoice', module: 'invoices', labelEn: 'Invoi
     discount: { type: 'money', default: 0 }, taxBp: { type: 'int', min: 0, max: 10000, default: 0 }, notes: { type: 'text' },
     status: { type: 'enum', values: ['draft', 'issued', 'partially_paid', 'paid', 'cancelled'], default: 'draft' },
     subtotal: { type: 'money', readonly: true }, tax: { type: 'money', readonly: true }, total: { type: 'money', readonly: true }, paidAmount: { type: 'money', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
-    if (action === 'create') { checkCase(ctx, data); return { ...computeInvoice(ctx, { ...data, status: 'draft' }), status: 'draft', paidAmount: 0 }; }
+  beforeSave: async (ctx, { action, data, existing }) => {
+    if (action === 'create') { await checkCase(ctx, data); return { ...computeInvoice(ctx, { ...data, status: 'draft' }), status: 'draft', paidAmount: 0 }; }
     const prev = String(existing!.data.status); const next = String(data.status);
     if (prev !== 'draft') { // issued / partially paid: only cancellation (when nothing was paid) is allowed
       const changed = Object.keys(data).filter((k) => JSON.stringify(data[k]) !== JSON.stringify(existing!.data[k]));
@@ -262,15 +263,15 @@ const invoice: EntityDef = { key: 'invoice', module: 'invoices', labelEn: 'Invoi
 const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payment', labelAr: 'دفعة', titleField: '$code', subtitleField: 'method', autoCode: 'PAY-', noUpdate: true, noDelete: true,
   filterable: ['invoiceId', 'method'],
   fields: { invoiceId: { type: 'ref', entity: 'invoice', required: true }, amount: { type: 'money', min: 1, required: true }, method: { type: 'enum', values: ['cash', 'card', 'transfer', 'insurance'], required: true }, paidAt: { type: 'datetime' }, note: { type: 'string' } },
-  beforeSave: (ctx, { data }) => {
-    const inv = ctx.get(String(data.invoiceId))!;
+  beforeSave: async (ctx, { data }) => {
+    const inv = (await ctx.get(String(data.invoiceId)))!;
     if (!['issued', 'partially_paid'].includes(String(inv.data.status))) ctx.fail(409, 'INVOICE_NOT_PAYABLE', 'Payments can only be recorded on issued invoices');
     if (Number(data.amount) > Number(inv.data.total) - Number(inv.data.paidAmount)) ctx.fail(409, 'OVERPAYMENT', 'Payment exceeds the outstanding balance');
     return { ...data, paidAt: data.paidAt ?? ctx.now.toISOString() };
   },
-  afterSave: (ctx, { record }) => {
-    const inv = ctx.get(String(record.data.invoiceId))!; const paid = Number(inv.data.paidAmount) + Number(record.data.amount);
-    ctx.patch(inv.id, { paidAmount: paid, status: paid >= Number(inv.data.total) ? 'paid' : 'partially_paid' });
+  afterSave: async (ctx, { record }) => {
+    const inv = (await ctx.get(String(record.data.invoiceId)))!; const paid = Number(inv.data.paidAmount) + Number(record.data.amount);
+    await ctx.patch(inv.id, { paidAmount: paid, status: paid >= Number(inv.data.total) ? 'paid' : 'partially_paid' });
   } };
 
 const inquiry: EntityDef = { key: 'inquiry', module: 'inquiries', labelEn: 'Inquiry', labelAr: 'استفسار', titleField: 'name', searchFields: ['name', 'phone', 'email', 'message'], filterable: ['status'],
@@ -316,42 +317,42 @@ export const medical: ProductDef = {
     { key: 'appointmentRequest', entity: 'appointmentRequest', fields: ['name', 'phone', 'doctorId', 'serviceId', 'preferredDate', 'preferredTime', 'message'] },
   ],
   publicActions: [
-    { key: 'availability', method: 'GET', write: false, handler: (ctx, q) => {
-      const dur = durationOf(ctx, q.serviceId).min; const date = String(q.date ?? '');
-      const docs = ctx.find('doctor', {}).filter((d) => d.data.active !== false && (!q.doctorId || d.id === String(q.doctorId)) && (!q.specialtyId || d.data.specialtyId === String(q.specialtyId)));
-      return docs.map((d) => ({ doctorId: d.id, doctorName: d.data.name, specialtyId: d.data.specialtyId ?? null, fee: d.data.consultationFee ?? null, slots: [...doctorSlots(ctx, d.id, date, dur).keys()].sort(), branches: Object.fromEntries([...doctorSlots(ctx, d.id, date, dur)].filter(([, b]) => b)) })).filter((x) => x.slots.length);
+    { key: 'availability', method: 'GET', write: false, handler: async (ctx, q) => {
+      const dur = (await durationOf(ctx, q.serviceId)).min; const date = String(q.date ?? '');
+      const docs = (await ctx.find('doctor', {})).filter((d) => d.data.active !== false && (!q.doctorId || d.id === String(q.doctorId)) && (!q.specialtyId || d.data.specialtyId === String(q.specialtyId)));
+      return (await mapSeq(docs, async (d) => ({ doctorId: d.id, doctorName: d.data.name, specialtyId: d.data.specialtyId ?? null, fee: d.data.consultationFee ?? null, slots: [...(await doctorSlots(ctx, d.id, date, dur)).keys()].sort(), branches: Object.fromEntries([...await doctorSlots(ctx, d.id, date, dur)].filter(([, b]) => b)) }))).filter((x) => x.slots.length);
     } },
-    { key: 'book', method: 'POST', write: true, status: 201, handler: (ctx, b) => {
-      const doc = activeDoctor(ctx, b.doctorId); const sv = durationOf(ctx, b.serviceId); const date = String(b.date ?? ''), time = String(b.startTime ?? '');
+    { key: 'book', method: 'POST', write: true, status: 201, handler: async (ctx, b) => {
+      const doc = await activeDoctor(ctx, b.doctorId); const sv = await durationOf(ctx, b.serviceId); const date = String(b.date ?? ''), time = String(b.startTime ?? '');
       const pin = (b.patient ?? {}) as Record<string, unknown>; const phone = normPhone(pin.phone); const name = String(pin.name ?? '').trim();
       if (name.length < 2 || phone.length < 7) ctx.fail(400, 'VALIDATION_ERROR', 'patient name and phone are required');
-      const free = doctorSlots(ctx, doc.id, date, sv.min); if (!free.has(time)) ctx.fail(409, 'SLOT_TAKEN', 'This time is no longer available');
+      const free = await doctorSlots(ctx, doc.id, date, sv.min); if (!free.has(time)) ctx.fail(409, 'SLOT_TAKEN', 'This time is no longer available');
       // an existing patient (same phone) is reused and never overwritten by public input; a new one gets only the public fields
-      const patient = ctx.find('patient', { phone })[0] ?? ctx.createFull('patient', { name, phone, ...(pin.email ? { email: pin.email } : {}) });
-      const a = ctx.createFull('appointment', { patientId: patient.id, doctorId: doc.id, serviceId: sv.id, date, startTime: time, durationMin: sv.min, status: 'scheduled', notes: 'Booked online', ...(free.get(time) ? { branchId: free.get(time) } : {}) });
-      notifyTenant(ctx.db, ctx.tenantId, 'appointment', `New online appointment ${a.code}`, `${patient.data.name} — ${date} ${time} — ${doc.data.name}`);
-      if (typeof patient.data.email === 'string' && patient.data.email) enqueue(ctx.db, ctx.tenantId, 'email', patient.data.email, 'booking_created', { code: a.code, name: patient.data.name, date, time, provider: doc.data.name });
+      const patient = (await ctx.find('patient', { phone }))[0] ?? await ctx.createFull('patient', { name, phone, ...(pin.email ? { email: pin.email } : {}) });
+      const a = await ctx.createFull('appointment', { patientId: patient.id, doctorId: doc.id, serviceId: sv.id, date, startTime: time, durationMin: sv.min, status: 'scheduled', notes: 'Booked online', ...(free.get(time) ? { branchId: free.get(time) } : {}) });
+      await notifyTenant(ctx.db, ctx.tenantId, 'appointment', `New online appointment ${a.code}`, `${patient.data.name} — ${date} ${time} — ${doc.data.name}`);
+      if (typeof patient.data.email === 'string' && patient.data.email) await enqueue(ctx.db, ctx.tenantId, 'email', patient.data.email, 'booking_created', { code: a.code, name: patient.data.name, date, time, provider: doc.data.name });
       return { code: a.code, status: a.data.status, date, startTime: time, doctorName: doc.data.name, durationMin: sv.min };
     } },
-    { key: 'status', method: 'GET', write: false, handler: (ctx, q) => {
-      const { a } = apptOf(ctx, q.code, q.phone); const d = ctx.get(String(a.data.doctorId));
+    { key: 'status', method: 'GET', write: false, handler: async (ctx, q) => {
+      const { a } = await apptOf(ctx, q.code, q.phone); const d = await ctx.get(String(a.data.doctorId));
       return { code: a.code, status: a.data.status, date: a.data.date, startTime: a.data.startTime, durationMin: a.data.durationMin, doctorName: d?.data.name ?? null };
     } },
-    { key: 'reschedule', method: 'POST', write: true, status: 200, handler: (ctx, b) => {
-      const { a, p } = apptOf(ctx, b.code, b.phone);
+    { key: 'reschedule', method: 'POST', write: true, status: 200, handler: async (ctx, b) => {
+      const { a, p } = await apptOf(ctx, b.code, b.phone);
       if (!['scheduled', 'confirmed'].includes(String(a.data.status))) ctx.fail(409, 'NOT_RESCHEDULABLE', 'This appointment can no longer be rescheduled');
       const date = String(b.date ?? ''), time = String(b.startTime ?? ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) ctx.fail(400, 'VALIDATION_ERROR', 'date and startTime are required');
-      const free = doctorSlots(ctx, String(a.data.doctorId), date, Number(a.data.durationMin ?? 30), a.id);
+      const free = await doctorSlots(ctx, String(a.data.doctorId), date, Number(a.data.durationMin ?? 30), a.id);
       if (!free.has(time)) ctx.fail(409, 'SLOT_TAKEN', 'This time is not available');
-      ctx.patch(a.id, { date, startTime: time, ...(free.get(time) ? { branchId: free.get(time) } : {}) });
-      notifyTenant(ctx.db, ctx.tenantId, 'appointment', `Appointment ${a.code} rescheduled by the patient`, `${p.data.name} — ${date} ${time}`);
+      await ctx.patch(a.id, { date, startTime: time, ...(free.get(time) ? { branchId: free.get(time) } : {}) });
+      await notifyTenant(ctx.db, ctx.tenantId, 'appointment', `Appointment ${a.code} rescheduled by the patient`, `${p.data.name} — ${date} ${time}`);
       return { code: a.code, status: a.data.status, date, startTime: time };
     } },
-    { key: 'cancel', method: 'POST', write: true, status: 200, handler: (ctx, b) => {
-      const { a, p } = apptOf(ctx, b.code, b.phone);
+    { key: 'cancel', method: 'POST', write: true, status: 200, handler: async (ctx, b) => {
+      const { a, p } = await apptOf(ctx, b.code, b.phone);
       if (!['scheduled', 'confirmed'].includes(String(a.data.status))) ctx.fail(409, 'NOT_CANCELLABLE', 'This appointment can no longer be cancelled');
-      ctx.patch(a.id, { status: 'cancelled' });
-      notifyTenant(ctx.db, ctx.tenantId, 'appointment', `Appointment ${a.code} cancelled by the patient`, `${p.data.name} — ${a.data.date} ${a.data.startTime}`);
+      await ctx.patch(a.id, { status: 'cancelled' });
+      await notifyTenant(ctx.db, ctx.tenantId, 'appointment', `Appointment ${a.code} cancelled by the patient`, `${p.data.name} — ${a.data.date} ${a.data.startTime}`);
       return { code: a.code, status: 'cancelled' };
     } },
   ],

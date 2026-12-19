@@ -1,5 +1,5 @@
 import type { Db } from '@codela/db';
-import { tenants as tenantsTable } from '@codela/db';
+import { tenants as tenantsTable, getOne } from '@codela/db';
 import { eq as eqOp } from 'drizzle-orm';
 
 export type FieldType = 'string' | 'text' | 'email' | 'phone' | 'url' | 'date' | 'time' | 'datetime' | 'int' | 'money' | 'bool' | 'enum' | 'ref' | 'lines';
@@ -19,16 +19,18 @@ export interface FieldDef {
 }
 export interface RecordRow { id: string; tenantId: string; entityType: string; code: string | null; data: Record<string, unknown>; createdAt: string; updatedAt: string }
 
+/** Hooks may read and write through the (async) hook context, so they may return a promise; the store always awaits them. */
+export type MaybePromise<T> = T | Promise<T>;
 export interface HookCtx {
   db: Db; tenantId: string; userId: string; now: Date;
-  get(id: string): RecordRow | undefined;
-  find(entity: string, where?: Record<string, unknown>): RecordRow[];
-  create(entity: string, data: Record<string, unknown>): RecordRow;           // trusted insert, no validation/hooks
-  createFull(entity: string, input: Record<string, unknown>): RecordRow;     // full validation + hooks (nested transaction)
-  byCode(entity: string, code: string): RecordRow | undefined;
-  patch(id: string, data: Record<string, unknown>): RecordRow;
+  get(id: string): Promise<RecordRow | undefined>;
+  find(entity: string, where?: Record<string, unknown>): Promise<RecordRow[]>;
+  create(entity: string, data: Record<string, unknown>): Promise<RecordRow>;           // trusted insert, no validation/hooks
+  createFull(entity: string, input: Record<string, unknown>): Promise<RecordRow>;     // full validation + hooks (nested transaction)
+  byCode(entity: string, code: string): Promise<RecordRow | undefined>;
+  patch(id: string, data: Record<string, unknown>): Promise<RecordRow>;
   /** Trusted delete of a system-owned row (e.g. a released slot claim). Never used for business records. */
-  remove(id: string): void;
+  remove(id: string): Promise<void>;
   fail(status: number, code: string, message: string): never;
 }
 export interface EntityDef {
@@ -47,9 +49,9 @@ export interface EntityDef {
   /** The moves allowed from each state of the status field (the same map the hook enforces): the detail page offers only these buttons. */
   flow?: Record<string, string[]>;
   public?: { fields: string[]; filter?: Record<string, unknown>; filterable?: string[]; title?: readonly [ar: string, en: string] }; // exposed on the public website catalog; `title` is its section heading there ("Our branches"), else the entity name
-  beforeSave?: (ctx: HookCtx, op: { action: 'create' | 'update'; data: Record<string, unknown>; existing?: RecordRow }) => Record<string, unknown> | void;
-  afterSave?: (ctx: HookCtx, op: { action: 'create' | 'update'; record: RecordRow; previous?: RecordRow }) => void;
-  beforeDelete?: (ctx: HookCtx, record: RecordRow) => void;
+  beforeSave?: (ctx: HookCtx, op: { action: 'create' | 'update'; data: Record<string, unknown>; existing?: RecordRow }) => MaybePromise<Record<string, unknown> | void>;
+  afterSave?: (ctx: HookCtx, op: { action: 'create' | 'update'; record: RecordRow; previous?: RecordRow }) => MaybePromise<unknown>;
+  beforeDelete?: (ctx: HookCtx, record: RecordRow) => MaybePromise<unknown>;
 }
 /** agg: count rows, sum / average a field, or count the distinct values of a field. A derived KPI adds and subtracts others, or divides one by another (`ratio`, ×100 when `percent`). */
 export interface KpiDef { key: string; labelEn: string; labelAr: string; entity: string; agg: 'count' | 'sum' | 'avg' | 'distinct'; field?: string; where?: Record<string, string | number | boolean | (string | number)[]>; minusField?: string; period?: 'today' | 'month'; dateField?: string; money?: boolean; hidden?: boolean; permission?: string; derived?: { plus?: string[]; minus?: string[]; ratio?: [string, string]; percent?: boolean } }
@@ -68,13 +70,13 @@ export interface ProductDef {
 }
 export interface ProductSetting { labelAr: string; labelEn: string; hintAr?: string; hintEn?: string; min: number; max: number; default: number; groupAr: string; groupEn: string }
 /** A tenant's value for one of its product's settings (the default until the owner changes it). */
-export function productSetting(ctx: Pick<HookCtx, 'db' | 'tenantId'>, defs: Record<string, ProductSetting>, key: string): number {
-  const own = ctx.db.select({ s: tenantsTable.productSettings }).from(tenantsTable).where(eqOp(tenantsTable.id, ctx.tenantId)).get()?.s?.[key];
+export async function productSetting(ctx: Pick<HookCtx, 'db' | 'tenantId'>, defs: Record<string, ProductSetting>, key: string): Promise<number> {
+  const own = (await getOne(ctx.db.select({ s: tenantsTable.productSettings }).from(tenantsTable).where(eqOp(tenantsTable.id, ctx.tenantId))))?.s?.[key];
   return typeof own === 'number' ? own : defs[key].default;
 }
 
 /** Whether the tenant works in Arabic (texts the system writes itself: reasons, invoice lines, incident notes). */
-export const tenantArabic = (ctx: Pick<HookCtx, 'db' | 'tenantId'>) => ctx.db.select({ l: tenantsTable.locale }).from(tenantsTable).where(eqOp(tenantsTable.id, ctx.tenantId)).get()?.l !== 'en';
+export const tenantArabic = async (ctx: Pick<HookCtx, 'db' | 'tenantId'>) => (await getOne(ctx.db.select({ l: tenantsTable.locale }).from(tenantsTable).where(eqOp(tenantsTable.id, ctx.tenantId))))?.l !== 'en';
 
 const ARABIC = '٠١٢٣٤٥٦٧٨٩', PERSIAN = '۰۱۲۳۴۵۶۷۸۹';
 export const latinDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(ARABIC.indexOf(d))).replace(/[۰-۹]/g, (d) => String(PERSIAN.indexOf(d)));
@@ -155,15 +157,15 @@ export function validateData(def: Pick<EntityDef, 'fields'>, input: unknown, opt
 }
 
 /** "Now" in the tenant's own timezone (Settings -> timezone), so past/future checks and cancellation windows follow the business's clock, not UTC. */
-export function tenantLocalNow(ctx: Pick<HookCtx, 'db' | 'tenantId' | 'now'>): { date: string; minutes: number } {
-  const tz = ctx.db.select({ tz: tenantsTable.timezone }).from(tenantsTable).where(eqOp(tenantsTable.id, ctx.tenantId)).get()?.tz ?? 'Africa/Cairo';
+export async function tenantLocalNow(ctx: Pick<HookCtx, 'db' | 'tenantId' | 'now'>): Promise<{ date: string; minutes: number }> {
+  const tz = (await getOne(ctx.db.select({ tz: tenantsTable.timezone }).from(tenantsTable).where(eqOp(tenantsTable.id, ctx.tenantId))))?.tz ?? 'Africa/Cairo';
   let parts: Record<string, string> = {};
   try { parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ctx.now).map((x) => [x.type, x.value])); } catch { /* unknown timezone: fall back to UTC */ }
   if (!parts.year) { const iso = ctx.now.toISOString(); return { date: iso.slice(0, 10), minutes: Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16)) }; }
   return { date: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
 }
 /** Minutes from the tenant's local "now" until a local date + HH:MM (negative = already past). */
-export function minutesUntilLocal(ctx: Pick<HookCtx, 'db' | 'tenantId' | 'now'>, date: string, time: string): number {
-  const n = tenantLocalNow(ctx); const days = (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${n.date}T00:00:00Z`)) / 86_400_000;
+export async function minutesUntilLocal(ctx: Pick<HookCtx, 'db' | 'tenantId' | 'now'>, date: string, time: string): Promise<number> {
+  const n = await tenantLocalNow(ctx); const days = (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${n.date}T00:00:00Z`)) / 86_400_000;
   return days * 1440 + Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) - n.minutes;
 }

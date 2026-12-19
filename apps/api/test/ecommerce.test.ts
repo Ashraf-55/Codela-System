@@ -283,11 +283,11 @@ describe('store phase 9 (plan 14.1): payment steps, stock holds, shipping zones,
     const o2 = (await s.list('order', '?q=Hoda')).body.data[0];
     expect((await pub('actions/submitPayment').post({ code: o2.code, phone: '01033334444', method: 'vodafone_cash', amount: o2.data.total, reference: 'VF-123456' })).status).toBe(201);
     expect(c2.status).toBe(201);
-    expect(runStoreHolds(ctx.db, new Date(Date.now() + 47 * 3_600_000)).cancelled).toBe(0); // the default hold is 48 hours
-    expect(runStoreHolds(ctx.db, new Date(Date.now() + 49 * 3_600_000)).cancelled).toBe(1);
+    expect((await runStoreHolds(ctx.db, new Date(Date.now() + 47 * 3_600_000))).cancelled).toBe(0); // the default hold is 48 hours
+    expect((await runStoreHolds(ctx.db, new Date(Date.now() + 49 * 3_600_000))).cancelled).toBe(1);
     expect((await s.get('order', o1.id)).body.data.data).toMatchObject({ status: 'cancelled', stockState: 'released' }); expect(await stockOf(s, x.variant.id)).toBe(10);
     expect((await s.get('order', o2.id)).body.data.data.status).toBe('awaiting_payment'); // a receipt is waiting: never cancelled by the job
-    expect(runStoreHolds(ctx.db, new Date(Date.now() + 49 * 3_600_000)).cancelled).toBe(0);
+    expect((await runStoreHolds(ctx.db, new Date(Date.now() + 49 * 3_600_000))).cancelled).toBe(0);
   });
 
   it('shipping by zone, offers flag, category image, low-stock notice', async () => {

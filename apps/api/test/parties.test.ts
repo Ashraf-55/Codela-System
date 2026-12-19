@@ -129,21 +129,21 @@ describe('backfill of existing records (no deletion, mapping table, rollback)', 
     return { b, l, c, o };
   }
   it('dry run changes nothing', async () => {
-    await legacy(); const s = backfillParties(db, 'dry', { apply: false });
+    await legacy(); const s = await backfillParties(db, 'dry', { apply: false });
     expect(s.linked).toBe(3); expect(db.select().from(parties).all()).toHaveLength(0); expect(db.select().from(partyLinks).all()).toHaveLength(0);
   });
   it('apply links every record, merges same phone, leaves records untouched, is idempotent', async () => {
     const { l } = await legacy(); const before = JSON.stringify(db.select().from(records).all());
-    const s = backfillParties(db, 'b1', { apply: true });
+    const s = await backfillParties(db, 'b1', { apply: true });
     expect(s).toMatchObject({ scanned: 4, linked: 3, createdParties: 2, reused: 1, skipped: 1 });
     expect(db.select().from(partyLinks).all()).toHaveLength(3); expect(db.select().from(partyRoles).all()).toHaveLength(3);
     expect(JSON.stringify(db.select().from(records).all())).toBe(before);
-    const again = backfillParties(db, 'b2', { apply: true }); expect(again.linked).toBe(0);
+    const again = await backfillParties(db, 'b2', { apply: true }); expect(again.linked).toBe(0);
     expect(db.select().from(partyLinks).where(eq(partyLinks.recordId, l.id)).get()!.entityType).toBe('lead');
   });
   it('rollback removes exactly what that batch created', async () => {
-    await legacy(); backfillParties(db, 'b1', { apply: true });
-    const r = rollbackBackfill(db, 'b1'); expect(r).toEqual({ links: 3, roles: 3, parties: 2 });
+    await legacy(); await backfillParties(db, 'b1', { apply: true });
+    const r = await rollbackBackfill(db, 'b1'); expect(r).toEqual({ links: 3, roles: 3, parties: 2 });
     expect(db.select().from(parties).all()).toHaveLength(0); expect(db.select().from(records).all().length).toBe(4);
   });
 });

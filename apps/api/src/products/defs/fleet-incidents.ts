@@ -29,10 +29,10 @@ export const alertRecipient: EntityDef = { key: 'alertRecipient', module: 'incid
   } };
 const FLAG: Record<string, string> = { incident: 'onIncident', incident_escalated: 'onEscalation', settlement: 'onSettlement' };
 /** Tells the whole team in the app (bilingual title, like the other automatic notices), and sends the same alert to every recipient who chose this kind of event. */
-export const teamNotice = (ctx: HookCtx, type: string, title: string, body = '') => {
-  ctx.db.insert(notifications).values({ tenantId: ctx.tenantId, userId: null, type, title, body }).run();
+export const teamNotice = async (ctx: HookCtx, type: string, title: string, body = '') => {
+  await ctx.db.insert(notifications).values({ tenantId: ctx.tenantId, userId: null, type, title, body });
   const flag = FLAG[type]; if (!flag) return;
-  for (const r of ctx.find('alertRecipient', { active: true })) if (r.data[flag] === true) enqueue(ctx.db, ctx.tenantId, r.data.channel as Channel, String(r.data.address), 'team_alert', { title, body });
+  for (const r of await ctx.find('alertRecipient', { active: true })) if (r.data[flag] === true) await enqueue(ctx.db, ctx.tenantId, r.data.channel as Channel, String(r.data.address), 'team_alert', { title, body });
 };
 
 export const incident: EntityDef = { key: 'incident', module: 'incidents', labelEn: 'Incident', labelAr: 'حادثة', titleField: '$code', subtitleField: 'type', autoCode: 'IN-', noDelete: true,
@@ -43,11 +43,11 @@ export const incident: EntityDef = { key: 'incident', module: 'incidents', label
     escalated: { type: 'bool', readonly: true }, // listed with the status: what a supervisor scans for
     description: { type: 'text', essential: true }, amount: { type: 'money' }, resolution: { type: 'text' },
     source: { type: 'enum', values: ['manual', 'auto', 'driver'], readonly: true }, driverId: { type: 'ref', entity: 'driver', readonly: true }, dueAt: { type: 'datetime', readonly: true }, escalatedAt: { type: 'datetime', readonly: true }, resolvedAt: { type: 'datetime', readonly: true }, resolutionMinutes: { type: 'int', readonly: true } },
-  beforeSave: (ctx, { action, data, existing }) => {
+  beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') {
-      const s = data.shipmentId ? ctx.get(String(data.shipmentId)) : undefined;
-      if (s && ctx.find('incident', { shipmentId: s.id, type: data.type }).some((i) => OPEN.includes(String(i.data.status)))) ctx.fail(409, 'INCIDENT_OPEN', 'This shipment already has an open incident of this type');
-      const hours = productSetting(ctx, INCIDENT_SETTINGS, HOURS[String(data.type)]);
+      const s = data.shipmentId ? await ctx.get(String(data.shipmentId)) : undefined;
+      if (s && (await ctx.find('incident', { shipmentId: s.id, type: data.type })).some((i) => OPEN.includes(String(i.data.status)))) ctx.fail(409, 'INCIDENT_OPEN', 'This shipment already has an open incident of this type');
+      const hours = await productSetting(ctx, INCIDENT_SETTINGS, HOURS[String(data.type)]);
       return { ...data, department: data.department ?? DEPT[String(data.type)], status: 'open', source: 'manual', escalated: false, driverId: s?.data.driverId ?? null, dueAt: new Date(ctx.now.getTime() + hours * 3_600_000).toISOString() };
     }
     const out: Record<string, unknown> = { ...existing!.data, ...data, shipmentId: existing!.data.shipmentId, type: existing!.data.type };
@@ -61,8 +61,8 @@ export const incident: EntityDef = { key: 'incident', module: 'incidents', label
     }
     return out;
   },
-  afterSave: (ctx, { action, record }) => {
+  afterSave: async (ctx, { action, record }) => {
     if (action !== 'create') return;
-    const s = record.data.shipmentId ? ctx.get(String(record.data.shipmentId)) : undefined; const on = s ? ` — ${s.code}` : '';
-    teamNotice(ctx, 'incident', `حادثة جديدة ${record.code}${on} / New incident ${record.code}${on}`, String(record.data.description ?? ''));
+    const s = record.data.shipmentId ? await ctx.get(String(record.data.shipmentId)) : undefined; const on = s ? ` — ${s.code}` : '';
+    await teamNotice(ctx, 'incident', `حادثة جديدة ${record.code}${on} / New incident ${record.code}${on}`, String(record.data.description ?? ''));
   } };

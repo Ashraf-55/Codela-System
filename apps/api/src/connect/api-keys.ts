@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, isNull } from 'drizzle-orm';
-import { apiKeys, tenants, users, type Db } from '@codela/db';
+import { apiKeys, tenants, users, type Db, getOne } from '@codela/db';
 import { hasPermission } from '@codela/shared';
 import { activeRole } from '../access';
 import { HttpError, unauthorized } from '../errors';
@@ -34,23 +34,23 @@ export type KeyAuth = { userId: string; tenantId: string; sessionToken: ''; role
 export async function authenticateApiKey(db: Db, key: string, originalUrl: string, now = new Date()): Promise<KeyAuth> {
   if (!keyMayCall(originalUrl)) throw new HttpError(403, 'API_KEY_NOT_ALLOWED', 'API keys cannot be used for this request');
   if (!KEY_SHAPE.test(key)) throw unauthorized();
-  const row = db.select({ k: apiKeys, tenantStatus: tenants.status }).from(apiKeys)
+  const row = await getOne(db.select({ k: apiKeys, tenantStatus: tenants.status }).from(apiKeys)
     .innerJoin(tenants, eq(tenants.id, apiKeys.tenantId))
-    .where(eq(apiKeys.keyHash, sha256(key))).get();
+    .where(eq(apiKeys.keyHash, sha256(key))));
   if (!row) throw unauthorized();
   const k = row.k; const iso = now.toISOString();
   if (k.revokedAt || (k.expiresAt && k.expiresAt <= iso)) throw new HttpError(401, 'API_KEY_INACTIVE', 'This API key was revoked or has expired');
   if (row.tenantStatus === 'closed') throw unauthorized();
-  const role = activeRole(db, k.createdBy, k.tenantId); if (!role) throw unauthorized(); // the creator's account and membership are both active
+  const role = await activeRole(db, k.createdBy, k.tenantId); if (!role) throw unauthorized(); // the creator's account and membership are both active
   if (row.tenantStatus === 'suspended') throw new HttpError(403, 'ACCOUNT_SUSPENDED', 'This account is suspended. Contact support.');
-  if (!k.lastUsedAt || now.getTime() - Date.parse(k.lastUsedAt) > 60_000) db.update(apiKeys).set({ lastUsedAt: iso }).where(eq(apiKeys.id, k.id)).run(); // at most once a minute
+  if (!k.lastUsedAt || now.getTime() - Date.parse(k.lastUsedAt) > 60_000) await db.update(apiKeys).set({ lastUsedAt: iso }).where(eq(apiKeys.id, k.id)); // at most once a minute
   return { userId: k.createdBy, tenantId: k.tenantId, sessionToken: '', roleName: role.roleName, permissions: effectiveScopes(k.scopes, role.permissions), apiKeyId: k.id };
 }
 
 // ---- data functions for the management routes ----
 export type KeyView = { id: string; name: string; prefix: string; scopes: string[]; expiresAt: string | null; revokedAt: string | null; lastUsedAt: string | null; createdAt: string; createdBy: string; createdByName: string | null; status: 'active' | 'revoked' | 'expired' };
 export async function listApiKeys(db: Db, tenantId: string, now = new Date()): Promise<KeyView[]> {
-  return db.select({ k: apiKeys, name: users.name }).from(apiKeys).leftJoin(users, eq(users.id, apiKeys.createdBy)).where(eq(apiKeys.tenantId, tenantId)).orderBy(desc(apiKeys.createdAt)).limit(200).all()
+  return (await db.select({ k: apiKeys, name: users.name }).from(apiKeys).leftJoin(users, eq(users.id, apiKeys.createdBy)).where(eq(apiKeys.tenantId, tenantId)).orderBy(desc(apiKeys.createdAt)).limit(200))
     .map(({ k, name }) => ({ id: k.id, name: k.name, prefix: k.prefix, scopes: k.scopes, expiresAt: k.expiresAt, revokedAt: k.revokedAt, lastUsedAt: k.lastUsedAt, createdAt: k.createdAt, createdBy: k.createdBy, createdByName: name,
       status: k.revokedAt ? 'revoked' : k.expiresAt && k.expiresAt <= now.toISOString() ? 'expired' : 'active' }));
 }
@@ -59,9 +59,9 @@ export async function countActiveKeys(db: Db, tenantId: string, now = new Date()
 }
 export async function insertApiKey(db: Db, v: { tenantId: string; createdBy: string; name: string; scopes: string[]; expiresAt: string | null }) {
   const made = newApiKey();
-  const row = db.insert(apiKeys).values({ ...v, prefix: made.prefix, keyHash: made.hash }).returning().get();
+  const row = await getOne(db.insert(apiKeys).values({ ...v, prefix: made.prefix, keyHash: made.hash }).returning());
   return { row, key: made.key };
 }
 export async function revokeApiKey(db: Db, tenantId: string, id: string, now = new Date()) {
-  return db.update(apiKeys).set({ revokedAt: now.toISOString() }).where(and(eq(apiKeys.id, id), eq(apiKeys.tenantId, tenantId), isNull(apiKeys.revokedAt))).returning().get();
+  return await getOne(db.update(apiKeys).set({ revokedAt: now.toISOString() }).where(and(eq(apiKeys.id, id), eq(apiKeys.tenantId, tenantId), isNull(apiKeys.revokedAt))).returning());
 }
