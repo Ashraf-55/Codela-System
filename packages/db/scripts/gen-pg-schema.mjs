@@ -30,9 +30,29 @@ export function translate(src) {
   return out;
 }
 export const PG_SCHEMA_FILE = path.join(dir, 'schema.pg.ts');
+export const TABLES_FILE = path.join(dir, 'tables.ts');
 export function generate() { return translate(readFileSync(path.join(dir, 'schema.ts'), 'utf8')); }
+/** tables.ts: what `@codela/db` exports. Each table is the SQLite one, or the PostgreSQL one when DATABASE_URL is postgres (same names,
+ *  same SQLite-typed API); the types are schema.ts's. */
+export function generateTables() {
+  const src = readFileSync(path.join(dir, 'schema.ts'), 'utf8');
+  const values = [...src.matchAll(/^export const (\w+) = /gm)].map((m) => m[1]);
+  const tables = [...src.matchAll(/^export const (\w+) = sqliteTable\(/gm)].map((m) => m[1]);
+  const other = values.filter((v) => !tables.includes(v));
+  if (other.length) throw new Error(`tables.ts: schema.ts exports values that are not tables: ${other.join(', ')}`);
+  const types = [...src.matchAll(/^export (?:interface|type) (\w+)/gm)].map((m) => m[1]);
+  return `// GENERATED from schema.ts by packages/db/scripts/gen-pg-schema.mjs. Do not edit: change schema.ts and run npm run gen:pg-schema -w @codela/db.
+import * as lite from './schema';
+import * as pgs from './schema.pg';
+import { DIALECT } from './query';
+
+const S = (DIALECT === 'pg' ? pgs : lite) as unknown as typeof lite;
+export type { ${types.join(', ')} } from './schema';
+${tables.map((t) => `export const ${t} = S.${t};`).join('\n')}
+`;
+}
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  writeFileSync(PG_SCHEMA_FILE, generate());
-  console.log(`wrote ${path.relative(process.cwd(), PG_SCHEMA_FILE)}`);
+  writeFileSync(PG_SCHEMA_FILE, generate()); writeFileSync(TABLES_FILE, generateTables());
+  console.log(`wrote ${path.relative(process.cwd(), PG_SCHEMA_FILE)} and ${path.relative(process.cwd(), TABLES_FILE)}`);
 }

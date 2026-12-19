@@ -1,5 +1,6 @@
 export * from './client';
-export * from './schema';
+export * from './tables'; // the tables of the database in use (schema.ts on SQLite, schema.pg.ts on PostgreSQL)
+export { createPgDb, PG_MIGRATIONS_FOLDER } from './client.pg';
 export * from './scoped';
 export * from './seed';
 export * from './migration-backup';
