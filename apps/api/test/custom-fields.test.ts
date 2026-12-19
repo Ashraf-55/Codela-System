@@ -36,7 +36,7 @@ describe('custom fields', () => {
   });
   it('a business without fields keeps the shared definition untouched; another business never sees mine', async () => {
     const { db, app, t } = await biz('cf3'); const other = await tenantClient(app, 'cf3b', 'business'); await add(t, tier);
-    expect(withCustomFields(db, other.tenantId, PRODUCTS.business)).toBe(PRODUCTS.business);
+    expect(await withCustomFields(db, other.tenantId, PRODUCTS.business)).toBe(PRODUCTS.business);
     expect(PRODUCTS.business.entities.find((e) => e.key === 'customer')!.fields.cf_1).toBeUndefined(); // the shared definition is never changed
     expect((await other.agent.get(F)).body.data).toEqual([]);
     const meta = (await other.agent.get('/api/v1/tenant/p-meta')).body.data.entities.find((e: { key: string }) => e.key === 'customer');
