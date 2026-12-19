@@ -1,4 +1,5 @@
 'use client';
+import { amountStep, fromMinor, parseAmount } from '@codela/shared';
 import { useEffect, useState } from 'react';
 import { ApiError, api, toApiError } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
@@ -33,7 +34,7 @@ export function PayPanel({ productSlug, locale, currency, site, lookup: known, o
         const up = await fetch('/api/v1/public/customer-payment/receipt', { method: 'PUT', headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name), ...(site ? { 'x-codela-site': site } : {}) }, body: file, credentials: 'same-origin', cache: 'no-store' });
         const j = await up.json().catch(() => ({})); if (!up.ok) throw toApiError(up.status, j, up.statusText); receiptId = j.data.receiptId;
       }
-      await api('/public/actions/submitPayment', { method: 'POST', site, body: { ...lookup, method, amount: Math.round(Number(f.get('amount')) * 100), reference: String(f.get('reference') ?? '').trim() || undefined, payerName: String(f.get('payerName') ?? '').trim() || undefined, receiptId } });
+      await api('/public/actions/submitPayment', { method: 'POST', site, body: { ...lookup, method, amount: parseAmount(String(f.get('amount')), currency), reference: String(f.get('reference') ?? '').trim() || undefined, payerName: String(f.get('payerName') ?? '').trim() || undefined, receiptId } });
       form.reset(); setMsg({ ok: true, text: t('تم إرسال طلب الدفع. لن يُحتسب إلا بعد موافقة المسؤول.', 'Payment request sent. It counts only after the business approves it.') }); await load(lookup.code, lookup.phone); onSent?.();
     } catch (x) { setMsg({ ok: false, text: (x as ApiError).message }); } finally { setBusy(false); }
   }
@@ -54,7 +55,7 @@ export function PayPanel({ productSlug, locale, currency, site, lookup: known, o
             <form className="stack" onSubmit={submit}>
               <div className="row" role="group" aria-label={t('طريقة الدفع', 'Payment method')}>{due.accounts.map((a) => <button type="button" key={a.method} className={`btn sm${method === a.method ? ' primary' : ''}`} aria-pressed={method === a.method} onClick={() => setMethod(a.method)}>{METHOD[a.method][locale]}</button>)}</div>
               {acc && <div className="alert info stack" style={{ gap: 2 }}><span>{t('حوّل المبلغ إلى', 'Transfer to')}: <b className="mono ltr">{acc.handle}</b></span>{acc.accountName && <span>{t('باسم', 'Account name')}: {acc.accountName}</span>}{acc.notes && <span className="small">{acc.notes}</span>}</div>}
-              <label className="field">{t('المبلغ الذي حوّلته', 'Amount you transferred')} *<input name="amount" required type="number" min={0.01} step="0.01" className="ltr" defaultValue={((suggest && suggest < due.payable ? suggest : due.payable) / 100).toFixed(2)} /></label>
+              <label className="field">{t('المبلغ الذي حوّلته', 'Amount you transferred')} *<input name="amount" required type="number" min={0.01} step={amountStep(currency)} className="ltr" defaultValue={fromMinor(suggest && suggest < due.payable ? suggest : due.payable, currency)} /></label>
               <label className="field">{t('رقم العملية / المرجع', 'Transaction reference')}<input name="reference" minLength={4} maxLength={80} className="ltr" autoComplete="off" /></label>
               <label className="field">{t('صورة الإيصال (PNG, JPG, PDF حتى 5 ميجا)', 'Receipt (PNG, JPG or PDF, up to 5 MB)')}<input name="receipt" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" /></label>
               <p className="muted small">{t('اكتب رقم العملية أو أرفق الإيصال على الأقل.', 'Enter the reference or attach the receipt (at least one).')}</p>

@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { enumLabel, fmtMoney, type Locale } from '@/lib/i18n';
@@ -9,7 +10,7 @@ import { enumLabel, fmtMoney, type Locale } from '@/lib/i18n';
 type Msg = { ok: boolean; text: string } | null;
 const pcall = <T,>(path: string, site: string | undefined, method = 'GET', body?: unknown) => api<T>(`/public/portal/learning${path}`, { method, body, site, scope: 'portal' });
 const Alert = ({ m }: { m: Msg }) => (m ? <div className={`alert ${m.ok ? 'ok' : 'error'}`} role={m.ok ? 'status' : 'alert'}>{m.text}</div> : null);
-const day = (d: unknown, locale: Locale) => (d ? new Date(`${String(d)}T00:00:00`).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '');
+const day = (d: unknown, locale: Locale) => (d ? new Date(`${String(d)}T00:00:00`).toLocaleDateString(intlTag(locale, 'date'), { weekday: 'short', day: 'numeric', month: 'short' }) : '');
 const ATT = ['present', 'late', 'absent', 'excused'] as const;
 const attTone = (s: unknown) => (s === 'present' ? 'ok' : s === 'late' || s === 'excused' ? 'warn' : s === 'absent' ? 'bad' : '');
 

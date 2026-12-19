@@ -1,3 +1,4 @@
+import { asLocale } from '@codela/shared';
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
@@ -18,7 +19,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // Same request as the site page makes, so it is fetched once per render.
   const site = (await headers()).get('x-site-slug');
   const siteLang = site ? (await serverApi<{ locale?: string }>('/public/site', await siteHost(site))).data?.locale : undefined;
-  const lang = siteLang === undefined ? locale : siteLang === 'en' ? 'en' : 'ar';
+  const lang = siteLang === undefined ? locale : asLocale(siteLang);
   return (
     <html lang={lang} dir={dirOf(lang)}>
       <body suppressHydrationWarning><a className="skip" href="#main">{lang === 'ar' ? 'تخطَّ إلى المحتوى' : 'Skip to content'}</a><Providers locale={locale}>{children}</Providers></body>

@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -49,7 +50,7 @@ export default function EntityList() {
             {def.autoCode && <td className="mono">{r.code}</td>}{def.titleField !== '$code' && <td><b>{String(r.data[def.titleField] ?? '—')}</b></td>}
             {cols.map(([k, f]) => <td key={k}><Cell field={f} value={r.data[k]} name={k} /></td>)}</tr>))}</tbody></table></div>
       )}
-      <div className="row between"><span className="muted small">{capped ? `${total.toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-US')}+` : total} {t('results')}</span>
+      <div className="row between"><span className="muted small">{capped ? `${total.toLocaleString(intlTag(locale))}+` : total} {t('results')}</span>
         <div className="row"><button className="btn sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>{t('previous')}</button><span className="small">{page}{capped ? '' : ` ${t('of')} ${Math.max(1, Math.ceil(total / PAGE))}`}</span><button className="btn sm" disabled={!hasNext} onClick={goNext}>{t('next')}</button></div></div>
     </>
   );

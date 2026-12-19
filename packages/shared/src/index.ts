@@ -1,3 +1,4 @@
+export * from './locales';
 export * from './money';
 export * from './permissions';
 export * from './subscription';

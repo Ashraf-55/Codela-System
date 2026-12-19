@@ -1,4 +1,5 @@
 'use client';
+import { LOCALE_INFO, SUPPORTED_CURRENCIES, SUPPORTED_LOCALES } from '@codela/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api } from '@/lib/api';
 import Link from 'next/link';
@@ -13,7 +14,6 @@ type Prefs = { email?: boolean; sms?: boolean; whatsapp?: boolean; reminders?: b
 type Def = { labelAr: string; labelEn: string; hintAr?: string; hintEn?: string; min: number; max: number; default: number; groupAr: string; groupEn: string };
 interface S { name: string; currency: string; locale: string; timezone: string; taxBp: number; slug: string; notifyPrefs?: Prefs; productSettings?: Record<string, number>; productSettingDefs?: Record<string, Def>; requireMfa?: boolean; idleMinutes?: number }
 const PREF_LABELS: [keyof Prefs, string, string][] = [['email', 'رسائل البريد', 'E-mail messages'], ['sms', 'رسائل SMS', 'SMS messages'], ['whatsapp', 'رسائل واتساب', 'WhatsApp messages'], ['reminders', 'تأكيدات وتذكيرات المواعيد', 'Appointment confirmations & reminders'], ['orders', 'تحديثات حالة الطلبات', 'Order status updates']];
-const CURRENCIES = ['EGP', 'SAR', 'AED', 'KWD', 'QAR', 'BHD', 'OMR', 'USD', 'EUR'];
 const ZONES = ['Africa/Cairo', 'Asia/Riyadh', 'Asia/Dubai', 'Asia/Kuwait', 'Asia/Qatar', 'Asia/Bahrain', 'Asia/Muscat', 'Europe/London', 'UTC'];
 export default function Settings() {
   const { t, locale } = useI18n(); const app = useApp(); const res = useAsync(() => api<S>('/tenant/settings'), []); const [v, setV] = useState<S | null>(null); const [tax, setTax] = useState('0'); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -25,8 +25,8 @@ export default function Settings() {
     <><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('settings')}</h1>{msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role="alert">{msg.text}</div>}
       <form className="card stack" onSubmit={save}><div className="grid g2">
         <label className="field">{t('businessName')}<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
-        <label className="field">{locale === 'ar' ? 'العملة' : 'Currency'}<select value={v.currency} onChange={(e) => setV({ ...v, currency: e.target.value })}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select><span className="hint">{locale === 'ar' ? 'لا يمكن تغييرها بعد وجود بيانات مالية.' : 'Cannot be changed once financial data exists.'}</span></label>
-        <label className="field">{locale === 'ar' ? 'لغة الموقع' : 'Website language'}<select value={v.locale} onChange={(e) => setV({ ...v, locale: e.target.value })}><option value="ar">العربية</option><option value="en">English</option></select></label>
+        <label className="field">{locale === 'ar' ? 'العملة' : 'Currency'}<select value={v.currency} onChange={(e) => setV({ ...v, currency: e.target.value })}>{SUPPORTED_CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select><span className="hint">{locale === 'ar' ? 'لا يمكن تغييرها بعد وجود بيانات مالية.' : 'Cannot be changed once financial data exists.'}</span></label>
+        <label className="field">{locale === 'ar' ? 'لغة الموقع' : 'Website language'}<select value={v.locale} onChange={(e) => setV({ ...v, locale: e.target.value })}>{SUPPORTED_LOCALES.map((l) => <option key={l} value={l}>{LOCALE_INFO[l].nativeName}</option>)}</select></label>
         <label className="field">{locale === 'ar' ? 'المنطقة الزمنية' : 'Time zone'}<select value={v.timezone} onChange={(e) => setV({ ...v, timezone: e.target.value })}>{[...new Set([v.timezone, ...ZONES])].map((z) => <option key={z}>{z}</option>)}</select></label>
         <label className="field">{locale === 'ar' ? 'الضريبة الافتراضية للطلبات أونلاين (%)' : 'Default tax for online orders (%)'}<input className="ltr" inputMode="decimal" value={tax} onChange={(e) => setTax(e.target.value)} /></label></div>
         <fieldset className="stack" style={{ gridColumn: '1 / -1', border: 0, padding: 0 }}><legend><b>{locale === 'ar' ? 'الإشعارات الصادرة للعملاء' : 'Outgoing customer notifications'}</b></legend>

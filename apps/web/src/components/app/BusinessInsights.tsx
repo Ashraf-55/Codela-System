@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared';
 import { useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { ErrorBox, useApp, useAsync } from '@/components/app/AppShell';
@@ -30,7 +31,7 @@ export function BusinessInsights() {
   if (res.error) return <ErrorBox error={res.error} retry={res.reload} />;
   if (res.data === null) return null; // no reports permission: the page shows the other reports only
   const d = res.data; const qs = `from=${range[0]}&to=${range[1]}&lang=${locale}`;
-  const num = (n: number) => n.toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-US');
+  const num = (n: number) => n.toLocaleString(intlTag(locale));
   const tile = (label: string, cur: number, prev: number, money: boolean, higherIsGood = true) => {
     const diff = prev ? Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10 : null; const up = cur > prev, same = cur === prev; const good = same ? null : up === higherIsGood;
     return (<div className="card kpi ins-kpi" key={label}><span>{label}</span><b className="mono">{money ? m(cur) : num(cur)}</b>
@@ -38,7 +39,7 @@ export function BusinessInsights() {
       <small className="muted">{t('الفترة السابقة', 'Previous period')}: <span className="mono">{money ? m(prev) : num(prev)}</span></small></div>);
   };
   const max = d ? Math.max(1, ...d.trend.flatMap((x) => [x.revenue, x.expenses])) : 1;
-  const monthName = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+  const monthName = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString(intlTag(locale), { month: 'short', year: '2-digit', timeZone: 'UTC' });
   const bar = (v: number, top: number) => <span className="ins-meter" aria-hidden><i style={{ width: `${top > 0 ? Math.max(2, Math.round((Math.max(0, v) / top) * 100)) : 0}%` }} /></span>;
   return (
     <section className="ins" aria-label={t('أداء الشركة', 'Company performance')}>

@@ -7,12 +7,12 @@ import { Router, type Request } from 'express';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { addresses, auditLogs, parties, partyLinks, partyRoles, tenants, users, type Db, getOne, withTransaction } from '@codela/db';
-import { hasPermission } from '@codela/shared';
+import { fromMinor, hasPermission, intlTag } from '@codela/shared';
 import { HttpError, badRequest, forbidden, notFound } from '../errors';
 import { assertWithinLimit, assertWritable } from '../entitlements';
 import { requirePermission } from '../auth';
 import { getProduct } from './registry';
-import { tenantLocalNow, type EntityDef, type ProductDef } from './framework';
+import { tenantCurrency, tenantLocalNow, type EntityDef, type ProductDef } from './framework';
 import { alternativesOf } from './defs/automotive-ext';
 import { openBooks } from './defs/business-books';
 import { accountingSummary } from './shared/books';
@@ -272,7 +272,7 @@ export function productTenantRouter(db: Db) {
       const t = req.auth!.tenantId; const p = await productOf(db, t); if (p.slug !== 'business') throw notFound('Not available for this product'); need(req, entityOf(p, kind === 'contract' ? 'contract' : 'invoice'), 'read');
       const rec = await getRecord(db, t, String(req.params.id)); const ar = req.query.lang !== 'en'; const h = escHtml;
       const firm = await getOne(db.select({ n: tenants.name, cur: tenants.currency }).from(tenants).where(eq(tenants.id, t))); const co = firm?.n;
-      const money = (n: unknown) => `${(Number(n ?? 0) / 100).toFixed(2)} ${firm?.cur ?? ''}`.trim();
+      const money = (n: unknown) => `${fromMinor(Math.round(Number(n ?? 0)), firm?.cur ?? 'EGP')} ${firm?.cur ?? ''}`.trim();
       if (kind === 'contract') { // the agreement as both sides read it: parties, value, period, terms and the signature
         if (!rec || rec.entityType !== 'contract') throw notFound('Not found');
         const cu = await getRecord(db, t, String(rec.data.customerId)); const pj = rec.data.projectId ? await getRecord(db, t, String(rec.data.projectId)) : undefined;
@@ -352,7 +352,7 @@ export function productTenantRouter(db: Db) {
   r.get('/business/insights/print', async (req, res, next) => {
     try {
       const x = await insightsOf(req); const ar = req.query.lang !== 'en'; const h = escHtml; const cur = x.data.currency;
-      const fmt = (v: unknown) => (typeof v === 'number' ? v.toLocaleString(ar ? 'ar-EG' : 'en-US', { maximumFractionDigits: 2 }) : String(v ?? ''));
+      const fmt = (v: unknown) => (typeof v === 'number' ? v.toLocaleString(intlTag(ar ? 'ar' : 'en'), { maximumFractionDigits: 2 }) : String(v ?? ''));
       const sheets = insightSheets(x.data, ar); const trendMax = Math.max(1, ...x.data.trend.map((m) => Math.max(m.revenue, m.expenses, m.invoiced)));
       const bars = `<div class="trend">${x.data.trend.map((m) => `<div class="m"><div class="b"><i style="height:${Math.round((m.revenue / trendMax) * 100)}%" class="r"></i><i style="height:${Math.round((m.expenses / trendMax) * 100)}%" class="e"></i></div><span>${h(m.month)}</span></div>`).join('')}</div>`
         + `<p class="k"><i class="r"></i> ${ar ? 'الإيرادات' : 'Revenue'} &nbsp; <i class="e"></i> ${ar ? 'المصروفات' : 'Expenses'}</p>`;
@@ -402,7 +402,7 @@ export function productTenantRouter(db: Db) {
       const p = await productOf(db, req.auth!.tenantId); const E = (k: string) => p.entities.find((e) => e.key === k); const pay = E('feePayment'), inv = E('feeInvoice'), st = E('student'); if (!pay || !inv || !st) throw notFound('Unknown receipt');
       need(req, pay, 'read'); const repo = repoFor(db, req.auth!.tenantId); void repo; const pr = await getRecord(db, req.auth!.tenantId, String(req.params.paymentId)); if (!pr || pr.entityType !== 'feePayment') throw notFound('Receipt not found');
       const iv = (await getRecord(db, req.auth!.tenantId, String(pr.data.invoiceId)))!, stu = await getRecord(db, req.auth!.tenantId, String(iv.data.studentId)); const ar = req.query.lang !== 'en'; const h = escHtml;
-      const money = (n: unknown) => (Number(n) / 100).toFixed(2); const row = (a: string, e: string, v: unknown) => `<tr><th>${ar ? a : e}</th><td>${h(v)}</td></tr>`;
+      const cur = await tenantCurrency({ db, tenantId: req.auth!.tenantId }); const money = (n: unknown) => fromMinor(Math.round(Number(n)), cur); const row = (a: string, e: string, v: unknown) => `<tr><th>${ar ? a : e}</th><td>${h(v)}</td></tr>`;
       res.type('html').send(`<!doctype html><html lang="${ar ? 'ar' : 'en'}" dir="${ar ? 'rtl' : 'ltr'}"><meta charset="utf-8"><title>${h(pr.code)}</title><style>body{font-family:system-ui,sans-serif;max-width:420px;margin:24px auto}table{width:100%;border-collapse:collapse}th,td{padding:6px;border-bottom:1px solid #ccc;text-align:start}</style><h2>${ar ? 'إيصال دفع' : 'Payment receipt'} ${h(pr.code)}</h2><table>${row('الطالب', 'Student', stu?.data.name)}${row('الفاتورة', 'Invoice', iv.code)}${row('المبلغ المدفوع', 'Amount paid', money(pr.data.amount))}${row('طريقة الدفع', 'Method', pr.data.method)}${row('التاريخ', 'Date', String(pr.data.paidAt ?? pr.createdAt).slice(0, 10))}${row('إجمالي الفاتورة', 'Invoice total', money(iv.data.total))}${row('المتبقي', 'Remaining', money(iv.data.dueAmount))}</table>`);
     } catch (e) { next(e); }
   });

@@ -10,7 +10,7 @@ import { FontLinks } from '@/components/FontLinks';
 import { hasTracker } from '@/lib/track';
 import { serverApi, siteHost } from '@/lib/server-api';
 import { fieldLabel, fmtMoney, type Locale } from '@/lib/i18n';
-import { SITE_VISUALS, templateByKey, type SiteLocale } from '@codela/shared';
+import { asLocale, localeDir, SITE_VISUALS, type SiteLocale, templateByKey } from '@codela/shared';
 import { HeroV2, type Trust } from '@/components/site2/HeroV2';
 import { SectionV2, CatalogCardV2 } from '@/components/site2/SectionsV2';
 import { RevealRoot } from '@/components/site2/Motion';
@@ -39,7 +39,7 @@ const SAFE = /^#[0-9a-fA-F]{6}$/;
 export default async function TenantSite(props: { params: Promise<{ slug: string }>; searchParams?: Promise<{ preview?: string }> }) {
   const params = await props.params; const h = await siteHost(params.slug); const sp = props.searchParams ? await props.searchParams : {}; const pvTok = typeof sp.preview === 'string' ? sp.preview : undefined;
   const site = await serverApi<Site>(`/public/site${previewQs(pvTok)}`, h); if (!site.data) notFound();
-  const s = site.data; const meta = (await serverApi<Meta>('/public/site-meta', h)).data; const locale = s.locale === 'en' ? 'en' : 'ar'; const brand = s.brand;
+  const s = site.data; const meta = (await serverApi<Meta>('/public/site-meta', h)).data; const locale = asLocale(s.locale); const brand = s.brand;
   const primary = SAFE.test(brand.primaryColor ?? '') ? brand.primaryColor : '#0f766e'; const accent = SAFE.test(brand.secondaryColor ?? '') ? brand.secondaryColor : '#b45309';
   const CUSTOM: Record<string, string[]> = { medical: ['doctor', 'doctorSchedule', 'faq', 'article', 'specialty', 'branch', 'insuranceCompany'], restaurant: ['menuCategory', 'menuItem', 'modifierGroup'], ecommerce: ['category', 'product', 'variant', 'shippingMethod', 'paymentMethod', 'policy'], realestate: ['property', 'unit', 'project', 'broker', 'location', 'propertyType'], automotive: ['service', 'sparePart'], learning: ['category', 'instructor', 'course', 'faq', 'review'], construction: ['project', 'service', 'teamMember'], business: ['service', 'industry', 'portfolioItem', 'teamMember', 'job', 'servicePackage'] }; const custom = CUSTOM[s.productSlug] ?? [];
   const all = async (entity: string, maxPages = 10) => { const out: any[] = []; for (let p = 1; p <= maxPages; p++) { const r = await serverApi<any[]>(`/public/catalog/${entity}?pageSize=50&page=${p}`, h); out.push(...(r.data ?? [])); if (out.length >= ((r as any).meta?.total ?? 0) || !(r.data ?? []).length) break; } return out; };
@@ -76,7 +76,7 @@ export default async function TenantSite(props: { params: Promise<{ slug: string
   const preview = params.slug === '_host' ? undefined : params.slug; const orderHref = params.slug === '_host' ? '/order' : `/sites/${params.slug}/order`;
   return (
     <div className={`tsite tpl-${s.templateKey}`} data-product={s.productSlug} data-font={(s.theme?.font && s.theme.font !== 'default') || !dv ? (s.theme?.font ?? 'default') : tplD?.font ?? 'default'} data-layout={s.theme?.layout ?? 'standard'} data-header={(s.theme?.header && s.theme.header !== 'solid') || !dv ? (s.theme?.header ?? 'solid') : tplD?.header ?? 'solid'}
-      {...(dv && tplD ? { 'data-dv': '2', 'data-hero': tplD.hero, 'data-cards': tplD.cards, 'data-buttons': tplD.buttons, 'data-surface': tplD.surface, 'data-density': tplD.density, 'data-cols': String(tplD.columns) } : {})} dir={locale === 'ar' ? 'rtl' : 'ltr'} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
+      {...(dv && tplD ? { 'data-dv': '2', 'data-hero': tplD.hero, 'data-cards': tplD.cards, 'data-buttons': tplD.buttons, 'data-surface': tplD.surface, 'data-density': tplD.density, 'data-cols': String(tplD.columns) } : {})} dir={localeDir(locale)} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
       <FontLinks slug={s.productSlug} />
       {s.preview && <div className="preview-banner" role="status">{t('معاينة بدون نشر — هكذا سيظهر موقعك بهذا القالب.', 'Preview, not published — this is how your site would look with this template.')} <a href="/app/site">{t('العودة للتعديل', 'Back to editing')}</a></div>}
       {dv && <RevealRoot />}
@@ -116,7 +116,7 @@ export default async function TenantSite(props: { params: Promise<{ slug: string
             {shop && <div className="card stack"><b>{t('تتبّع طلبك أو ادفع ثمنه', 'Track or pay for your order')}</b><span className="muted small">{t('برقم الطلب ورقم هاتفك.', 'With the order code and your phone.')}</span><a className="btn primary" href={orderHref} style={{ alignSelf: 'start' }}>{t('صفحة طلبي', 'My order page')}</a></div>}
             {hasTracker(s.productSlug) && !['booking', 'ecommerce'].includes(s.productSlug) && <TrackWidget productSlug={s.productSlug} locale={locale} site={preview} />}
             {s.productSlug === 'fleet' && <QuoteWidget services={(catalogs.find((x) => x.c.entity === 'shippingFeeRule')?.rows ?? []).map((r) => ({ serviceType: String(r.serviceType), name: String(r.name) }))} currency={s.currency} locale={locale} site={preview} />}</div>
-            <div className="stack">{build && <div className="card stack"><b>{t('عرض سعر أو معاينة أو استفسار', 'A quote, an inspection or a question')}</b><span className="muted small">{t('نموذج واحد لكل طلباتك، ونرد عليك سريعًا.', 'One form for any request; we reply quickly.')}</span><a className="btn primary" href="#request" style={{ alignSelf: 'start' }}>{t('أرسل طلبك', 'Send your request')}</a></div>}{(meta?.forms ?? []).filter((f) => !OWN_FORMS[s.productSlug]?.includes(f.key)).map((f) => <PublicForm key={f.key} formKey={f.key} label={locale === 'ar' ? f.labelAr : f.labelEn} fields={f.fields} refs={refs} locale={locale} site={preview} />)}</div></div></div></section>
+            <div className="stack">{build && <div className="card stack"><b>{t('عرض سعر أو معاينة أو استفسار', 'A quote, an inspection or a question')}</b><span className="muted small">{t('نموذج واحد لكل طلباتك، ونرد عليك سريعًا.', 'One form for any request; we reply quickly.')}</span><a className="btn primary" href="#request" style={{ alignSelf: 'start' }}>{t('أرسل طلبك', 'Send your request')}</a></div>}{(meta?.forms ?? []).filter((f) => !OWN_FORMS[s.productSlug]?.includes(f.key)).map((f) => <PublicForm key={f.key} formKey={f.key} label={locale === 'ar' ? f.labelAr : f.labelEn} fields={f.fields} refs={refs} locale={locale} currency={s.currency} site={preview} />)}</div></div></div></section>
       </main>
       <SiteFooter brand={brand} hours={shop && !s.sections.some((x) => x.enabled && x.type === 'hours') ? null : s.hours} locale={locale} columns={s.theme?.footer === 'columns'} />
     </div>

@@ -1,4 +1,5 @@
 'use client';
+import { amountStep, minorToNumber, parseAmount } from '@codela/shared';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ApiError, api } from '@/lib/api';
@@ -17,7 +18,7 @@ export function InvoicePay({ invoice, onChanged }: { invoice: Rec; onChanged: ()
   const open = OPEN.includes(String(invoice.data.status)) && due > 0;
   async function pay() {
     setBusy(true); setMsg(null);
-    try { await api('/tenant/p/payment', { method: 'POST', body: { invoiceId: invoice.id, amount: Math.round(Number(amount || due / 100) * 100), method } }); setAmount(''); setMsg({ ok: true, text: t('تم تسجيل الدفعة.', 'Payment recorded.') }); onChanged(); }
+    try { await api('/tenant/p/payment', { method: 'POST', body: { invoiceId: invoice.id, amount: amount ? parseAmount(amount, app.currency) : due, method } }); setAmount(''); setMsg({ ok: true, text: t('تم تسجيل الدفعة.', 'Payment recorded.') }); onChanged(); }
     catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } finally { setBusy(false); }
   }
   return (
@@ -32,7 +33,7 @@ export function InvoicePay({ invoice, onChanged }: { invoice: Rec; onChanged: ()
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
       {invoice.data.status === 'draft' && <p className="small muted" style={{ margin: 0 }}>{t('أصدر الفاتورة أولًا (زر «صادرة» بالأعلى) ثم سجّل الدفع هنا.', 'Issue the invoice first (the “Issued” button above), then take the payment here.')}</p>}
       {open && payDef?.canCreate && <div className="row" style={{ alignItems: 'end' }}>
-        <label className="stack small">{t('المبلغ', 'Amount')}<input type="number" min={0} step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={String(due / 100)} style={{ width: 140 }} /></label>
+        <label className="stack small">{t('المبلغ', 'Amount')}<input type="number" min={0} step={amountStep(app.currency)} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={String(minorToNumber(due, app.currency))} style={{ width: 140 }} /></label>
         <label className="stack small">{t('طريقة الدفع', 'Method')}<select value={method} onChange={(e) => setMethod(e.target.value)} style={{ width: 'auto' }}>{methods.map((m) => <option key={m} value={m}>{enumLabel(m, app.locale, payDef?.fields.method)}</option>)}</select></label>
         <button className="btn primary" disabled={busy || (amount !== '' && !(Number(amount) > 0))} onClick={pay}>{busy ? '…' : amount ? t('سجّل الدفعة', 'Record payment') : t('ادفع المتبقي', 'Pay what is left')}</button></div>}
       {pays.data && pays.data.data.length > 0 && <div className="table-wrap"><table><thead><tr><th>{t('الإيصال', 'Receipt')}</th><th>{t('التاريخ', 'Date')}</th><th>{t('الطريقة', 'Method')}</th><th>{t('المبلغ', 'Amount')}</th></tr></thead>

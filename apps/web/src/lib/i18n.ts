@@ -1,6 +1,8 @@
-export type Locale = 'ar' | 'en';
-export const LOCALES: Locale[] = ['ar', 'en'];
-export const dirOf = (l: Locale) => (l === 'ar' ? 'rtl' : 'ltr');
+import { intlTag, localeDir, minorDigits, SUPPORTED_LOCALES, type SupportedLocale } from '@codela/shared';
+/** The languages come from one registry (packages/shared/src/locales.ts); this file is the web dictionary for them. */
+export type Locale = SupportedLocale;
+export const LOCALES: Locale[] = [...SUPPORTED_LOCALES];
+export const dirOf = (l: Locale) => localeDir(l);
 
 type Dict = Record<string, { ar: string; en: string }>;
 const D: Dict = {
@@ -59,6 +61,8 @@ const D: Dict = {
   installmentsCount: { ar: 'عدد الأقساط', en: 'Instalments' }, everyMonths: { ar: 'كل (شهر)', en: 'Every (months)' }, installmentAmount: { ar: 'قيمة القسط', en: 'Instalment' }, completedAt: { ar: 'تاريخ الإتمام', en: 'Completed on' }, reportedOn: { ar: 'تاريخ البلاغ', en: 'Reported on' }, priority: { ar: 'الأولوية', en: 'Priority' },
   taxBp: { ar: 'نسبة الضريبة (نقطة أساس)', en: 'Tax (basis points)' }, serviceBp: { ar: 'نسبة الخدمة (نقطة أساس)', en: 'Service (basis points)' }, durationMin: { ar: 'المدة (دقيقة)', en: 'Duration (min)' }, bufferMin: { ar: 'فاصل (دقيقة)', en: 'Buffer (min)' },
 };
+/** The English source texts of the web dictionary: what a language pack for an added language has to cover (i18n-completeness test). */
+export const dictionaryEnglish = (): string[] => Object.values(D).map((v) => v.en);
 export function t(key: string, locale: Locale): string { return D[key]?.[locale] ?? humanize(key); }
 export function humanize(key: string): string { return key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()); }
 type LabelCarrier = { labelAr?: string; labelEn?: string; valueLabels?: Record<string, readonly [string, string]> };
@@ -71,10 +75,10 @@ const ENUM_AR: Record<string, string> = { contracted: 'تم التعاقد', urg
   low: 'منخفضة', normal: 'عادية', high: 'عالية', won: 'تم الكسب', lost: 'خسارة', scheduled: 'مجدول', no_show: 'لم يحضر', available: 'متاح', sold: 'مباع', rented: 'مؤجر', reserved: 'محجوز',
 };
 export const enumLabel = (v: string, locale: Locale, field?: LabelCarrier) => { const own = field?.valueLabels?.[v]; if (own) return locale === 'ar' ? own[0] : own[1]; return locale === 'ar' ? ENUM_AR[v] ?? humanize(v) : humanize(v); };
-export const dateFmt = (iso: string | Date, locale: Locale, opts: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }) => new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-GB', opts).format(typeof iso === 'string' ? new Date(iso) : iso);
-export const numFmt = (n: number, locale: Locale) => new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-US').format(n);
+export const dateFmt = (iso: string | Date, locale: Locale, opts: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }) => new Intl.DateTimeFormat(intlTag(locale, 'date'), opts).format(typeof iso === 'string' ? new Date(iso) : iso);
+export const numFmt = (n: number, locale: Locale) => new Intl.NumberFormat(intlTag(locale)).format(n);
 export const fmtMoney = (minor: number, currency: string, locale: Locale) => {
-  const d = ['KWD', 'BHD', 'OMR'].includes(currency) ? 3 : currency === 'JPY' ? 0 : 2; const neg = minor < 0; const abs = Math.abs(minor);
-  const s = new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).format(abs / 10 ** d);
+  const d = minorDigits(currency); const neg = minor < 0; const abs = Math.abs(minor);
+  const s = new Intl.NumberFormat(intlTag(locale), { minimumFractionDigits: d, maximumFractionDigits: d }).format(abs / 10 ** d);
   return `${neg ? '-' : ''}${s} ${currency}`;
 };

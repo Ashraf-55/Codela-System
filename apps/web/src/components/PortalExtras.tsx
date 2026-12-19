@@ -1,4 +1,5 @@
 'use client';
+import { intlTag } from '@codela/shared';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api, toApiError } from '@/lib/api';
 import { enumLabel, fmtMoney, type Locale } from '@/lib/i18n';
@@ -44,7 +45,7 @@ export function NotificationsCard({ site, locale }: { site?: string; locale: Loc
       {err && <div className="alert error" role="alert">{err}</div>}
       {!rows && <div role="status" aria-busy="true">{t('جارٍ التحميل…', 'Loading…')}</div>}
       {rows && rows.length === 0 && !err && <p className="muted">{t('لا توجد إشعارات بعد.', 'No notifications yet.')}</p>}
-      {rows?.map((n) => <details key={n.id}><summary><b>{n.subject}</b> <span className="muted small">— {new Date(n.createdAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')} — {label[n.delivery]}</span></summary><p style={{ whiteSpace: 'pre-wrap' }}>{n.body}</p></details>)}
+      {rows?.map((n) => <details key={n.id}><summary><b>{n.subject}</b> <span className="muted small">— {new Date(n.createdAt).toLocaleString(intlTag(locale, 'date'))} — {label[n.delivery]}</span></summary><p style={{ whiteSpace: 'pre-wrap' }}>{n.body}</p></details>)}
     </section>
   );
 }
@@ -63,7 +64,7 @@ export function PaymentsCard({ site, locale }: { site?: string; locale: Locale }
       {!d && !err && <div role="status" aria-busy="true">{t('جارٍ التحميل…', 'Loading…')}</div>}
       {d && d.rows.length === 0 && <p className="muted">{t('لا توجد مدفوعات بعد.', 'No payments yet.')}</p>}
       {d && d.rows.length > 0 && <div className="table-wrap"><table><thead><tr><th>{t('الكود', 'Code')}</th><th>{t('التاريخ', 'Date')}</th><th>{t('الإجمالي', 'Total')}</th><th>{t('المدفوع', 'Paid')}</th><th>{t('المتبقي', 'Balance')}</th><th>{t('الحالة', 'Status')}</th></tr></thead>
-        <tbody>{d.rows.map((r) => <tr key={r.id}><td className="mono">{r.code ?? ''}</td><td>{new Date(r.date).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</td><td>{money(r.total)}</td><td>{money(r.paid)}</td><td>{money(r.balance)}</td><td>{enumLabel(r.status, locale)}</td></tr>)}</tbody></table></div>}
+        <tbody>{d.rows.map((r) => <tr key={r.id}><td className="mono">{r.code ?? ''}</td><td>{new Date(r.date).toLocaleDateString(intlTag(locale, 'date'))}</td><td>{money(r.total)}</td><td>{money(r.paid)}</td><td>{money(r.balance)}</td><td>{enumLabel(r.status, locale)}</td></tr>)}</tbody></table></div>}
     </section>
   );
 }
@@ -113,7 +114,7 @@ export function LearningCard({ site, locale, enrollments }: { site?: string; loc
             </div>}</li>))}</ol>
 
         {c.sessions.length > 0 && <><h4>{t('الجلسات المباشرة', 'Live sessions')}</h4>
-          <ul>{c.sessions.map((s) => <li key={s.id}>{s.title} — {new Date(s.startsAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')} {safeUrl(s.joinUrl) && <a href={safeUrl(s.joinUrl)!} target="_blank" rel="noopener noreferrer">{t('انضم', 'Join')}</a>}</li>)}</ul></>}
+          <ul>{c.sessions.map((s) => <li key={s.id}>{s.title} — {new Date(s.startsAt).toLocaleString(intlTag(locale, 'date'))} {safeUrl(s.joinUrl) && <a href={safeUrl(s.joinUrl)!} target="_blank" rel="noopener noreferrer">{t('انضم', 'Join')}</a>}</li>)}</ul></>}
 
         {c.exams.length > 0 && <><h4>{t('الاختبارات', 'Exams')}</h4>
           {c.exams.map((x) => <div key={x.id} className="row between"><span>{x.title} — {t('النجاح من', 'pass at')} {x.passScore}% — {x.attemptsUsed}/{x.maxAttempts} {t('محاولات', 'attempts')}{x.best !== null ? ` — ${t('أفضل نتيجة', 'best')} ${x.best}%` : ''} {x.passed ? '✓' : ''}</span>

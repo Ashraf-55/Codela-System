@@ -1,3 +1,4 @@
+import { asLocale, localeDir } from '@codela/shared';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { contrastRatio } from '@codela/design';
@@ -24,11 +25,11 @@ export async function generateMetadata(props: { params: Promise<{ slug: string; 
 
 export default async function SitePage(props: { params: Promise<{ slug: string; page: string }> }) {
   const { slug, page } = await props.params; const d = await load(slug, page); if (!d) notFound();
-  const { site: s, doc } = d!; const brand = s.brand; const locale = s.locale === 'en' ? 'en' : 'ar'; const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
+  const { site: s, doc } = d!; const brand = s.brand; const locale = asLocale(s.locale); const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const primary = SAFE.test(brand.primaryColor ?? '') ? brand.primaryColor : '#0f766e'; const accent = SAFE.test(brand.secondaryColor ?? '') ? brand.secondaryColor : '#b45309';
   const base = slug === '_host' ? '' : `/sites/${slug}`; const sections = doc.sections.filter((x) => x.enabled);
   return (
-    <div className={`tsite tpl-${s.templateKey}`} data-product={s.productSlug} data-font={s.theme?.font ?? 'default'} data-layout={s.theme?.layout ?? 'standard'} data-header={s.theme?.header ?? 'solid'} dir={locale === 'ar' ? 'rtl' : 'ltr'} lang={locale}
+    <div className={`tsite tpl-${s.templateKey}`} data-product={s.productSlug} data-font={s.theme?.font ?? 'default'} data-layout={s.theme?.layout ?? 'standard'} data-header={s.theme?.header ?? 'solid'} dir={localeDir(locale)} lang={locale}
       style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
       <FontLinks slug={s.productSlug} />
       <header className="top"><div className="container row between">
