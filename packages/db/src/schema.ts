@@ -628,7 +628,7 @@ export const automationRuns = sqliteTable('automation_runs', {
   detail: text('detail', { mode: 'json' }).$type<Record<string, unknown>>().notNull().default({}),
   createdAt: createdAt(),
 }, (t) => [index('automation_runs_tenant_ix').on(t.tenantId, t.createdAt), index('automation_runs_rule_ix').on(t.ruleId, t.createdAt)]);
-/** A business's own extra field on one of its record types (migration 0035b). Values live in records.data under `key`; a removed field is only hidden, its data stays. */
+/** A business's own extra field on one of its record types (migration 0036). Values live in records.data under `key`; a removed field is only hidden, its data stays. */
 export interface CustomFieldOption { value: string; ar: string; en: string }
 export const customFields = sqliteTable('custom_fields', {
   id: id(),
@@ -644,7 +644,7 @@ export const customFields = sqliteTable('custom_fields', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('custom_fields_key_uq').on(t.tenantId, t.entity, t.key)]);
-/** A report a business builds itself (migration 0035c): the same definition as a built-in report, run by the same engine. */
+/** A report a business builds itself (migration 0037): the same definition as a built-in report, run by the same engine. */
 export interface CustomReportDef { entity: string; groupBy: string; agg: 'count' | 'sum'; field?: string; where?: Record<string, string | number | boolean | (string | number)[]> }
 export const customReports = sqliteTable('custom_reports', {
   id: id(),
