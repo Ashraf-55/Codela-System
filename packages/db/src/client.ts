@@ -15,7 +15,7 @@ export interface CreateDbOptions { /** where the pre-migration copy goes (defaul
 /** Open a SQLite database (WAL, FK on, busy timeout) and apply migrations. A database that gets a NEW migration is copied first (plan M-3);
  *  if that copy fails this throws PreMigrationBackupError and no migration is applied. */
 export function createDb(file: string, opts: CreateDbOptions = {}): Db {
-  if (DIALECT === 'pg') return createPgDbSync(process.env.DATABASE_URL!); // PostgreSQL: DATABASE_URL (tests: a fresh database per call)
+  if (DIALECT === 'pg') return createPgDbSync(process.env.DATABASE_URL!, file, opts as { migrate?: boolean }); // PostgreSQL: DATABASE_URL (':memory:': a fresh database)
   const sqlite = new Database(file);
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma('busy_timeout = 5000');
