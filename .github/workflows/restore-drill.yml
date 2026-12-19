@@ -1,0 +1,58 @@
+# Weekly restore drill (plan M-2 / M-3): backup and restore with the real commands against a real S3-compatible server started here
+# (RustFS, with signature checks), plus the backup, migration-upgrade and storage tests with the age command-line tool installed.
+# It proves the code path against an S3 implementation; it is NOT a check of the production bucket: for that the owner runs
+# `npm run backup:live-check` on the server once the real credentials exist (docs/PRODUCTION.md 5.3).
+name: restore-drill
+on:
+  schedule:
+    - cron: '41 3 * * 1'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'apps/api/src/backup.ts'
+      - 'apps/api/src/s3.ts'
+      - 'apps/api/src/uploads.ts'
+      - 'packages/db/src/migration-backup.ts'
+      - 'packages/db/migrations/**'
+      - 'scripts/restore-drill.mts'
+      - '.github/workflows/restore-drill.yml'
+concurrency:
+  group: restore-drill-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      S3_TEST_ENDPOINT: http://127.0.0.1:9000
+      S3_TEST_BUCKET: drill
+      S3_TEST_REGION: us-east-1
+      S3_TEST_ACCESS_KEY_ID: drillaccess
+      S3_TEST_SECRET_ACCESS_KEY: drill-secret-not-real-123
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: age command-line tool (interoperability check)
+        run: sudo apt-get update -q && sudo apt-get install -y -q age
+      - name: S3-compatible server
+        run: |
+          docker run -d --name s3 -p 127.0.0.1:9000:9000 -e RUSTFS_ACCESS_KEY="$S3_TEST_ACCESS_KEY_ID" -e RUSTFS_SECRET_KEY="$S3_TEST_SECRET_ACCESS_KEY" rustfs/rustfs
+          for i in $(seq 1 60); do code=$(curl -s -o /dev/null -w '%{http_code}' "$S3_TEST_ENDPOINT/" || true); [ "$code" = "403" ] || [ "$code" = "200" ] && break; sleep 1; done
+          sleep 3
+      - name: Backup, upgrade, storage and real-S3 tests
+        run: npx vitest run apps/api/test/s3-real.test.ts apps/api/test/backup.test.ts apps/api/test/upload-storage.test.ts apps/api/test/upgrade-api.test.ts packages/db/test/upgrade.test.ts
+      - name: Restore drill (real commands, archive downloaded back from the bucket)
+        run: npx tsx scripts/restore-drill.mts
+        env:
+          BACKUP_S3_ENDPOINT: ${{ env.S3_TEST_ENDPOINT }}
+          BACKUP_S3_BUCKET: ${{ env.S3_TEST_BUCKET }}
+          BACKUP_S3_REGION: ${{ env.S3_TEST_REGION }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ env.S3_TEST_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ env.S3_TEST_SECRET_ACCESS_KEY }}
+          BACKUP_S3_PREFIX: drill/

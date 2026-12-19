@@ -1,5 +1,5 @@
 [Unit]
-Description=Codela database backup
+Description=Codela backup (database + uploaded files, encrypted, sent off the server when BACKUP_S3_* is set)
 
 [Service]
 Type=oneshot
