@@ -18,7 +18,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import request from 'supertest';
-import { createDb } from '@codela/db';
+import { closeDb, createDb, createPgDatabase, DIALECT, dropPgDatabase, pgDatabaseUrl } from '@codela/db';
 import { createApp } from '../../src/app';
 import { PRODUCTS } from '../../src/products/registry';
 
@@ -47,7 +47,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const today = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
 function norm(v: unknown, key = ''): unknown {
   if (Array.isArray(v)) { const a = v.map((x) => norm(x)); return a.every((x) => x && typeof x === 'object') ? a.sort((x, y) => (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1)) : a; }
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [UUID.test(k) ? '<id>' : k, norm(x, k)]));
+  // keys keep the order the API sends them in: a client may depend on it, so the comparison covers it (PostgreSQL json keeps it as SQLite does)
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [UUID.test(k) ? '<id>' : k, norm(x, k)]));
   if (typeof v !== 'string') return v;
   if (UUID.test(v)) return '<id>';
   if (/cursor|token|csrf|secret|hash/i.test(key) && v.length >= 8) return '<token>';
@@ -72,7 +73,8 @@ async function allRows(agent: ReturnType<typeof request.agent>, url: string): Pr
 
 async function capture(): Promise<Record<string, unknown>> {
   const dir = mkdtempSync(path.join(tmpdir(), 'codela-eq-')); const file = path.join(dir, 'eq.db');
-  const env = { ...process.env, DATABASE_FILE: file, HEAVY_WORKERS: '0', NODE_ENV: 'development', DEMO_PASSWORD: PASSWORD };
+  const pg = await freshPgDatabase(); // PostgreSQL (DATABASE_URL set): an empty database per capture, used by the seed and the API
+  const env = { ...process.env, ...(pg ? { DATABASE_URL: pg.url } : {}), DATABASE_FILE: file, HEAVY_WORKERS: '0', NODE_ENV: 'development', DEMO_PASSWORD: PASSWORD };
   // the demo seed is the create/update flow of every product; its complaints (a sample the API refused) are part of the snapshot
   let seedLog = '';
   try { execFileSync(path.join(ROOT, 'node_modules', '.bin', 'tsx'), ['--import', path.join(ROOT, 'apps/api/test/equivalence/clock.ts'), path.join(ROOT, 'apps/api/src/seed-demo.ts')], { env, cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }); }
@@ -124,15 +126,23 @@ async function capture(): Promise<Record<string, unknown>> {
     snap['employee:dashboard'] = shot(await ea.get(`${T}/dashboard`));
     out[slug] = snap;
   }
-  db.$client.close();
+  await closeDb(db); await pg?.drop();
   return out;
+}
+async function freshPgDatabase() {
+  const base = process.env.DATABASE_URL; if (DIALECT !== 'pg' || !base) return null;
+  const name = `c20eq_${process.pid}_${Date.now()}`; const url = pgDatabaseUrl(base, name);
+  await createPgDatabase(base, name); process.env.DATABASE_URL = url; // createDb() below opens it
+  return { url, drop: async () => { process.env.DATABASE_URL = base; await dropPgDatabase(base, name); } };
 }
 
 const diff = (a: unknown, b: unknown, at: string, acc: string[], max = 40) => {
   if (acc.length > max) return;
   if (JSON.stringify(a) === JSON.stringify(b)) return;
   if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+    const n = acc.length;
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) diff((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], `${at}.${k}`, acc, max);
+    if (acc.length === n) acc.push(`${at}: expected key order ${JSON.stringify(Object.keys(a)).slice(0, 300)} got ${JSON.stringify(Object.keys(b)).slice(0, 300)}`);
     return;
   }
   acc.push(`${at}: expected ${JSON.stringify(a)?.slice(0, 300)} got ${JSON.stringify(b)?.slice(0, 300)}`);

@@ -24,9 +24,9 @@ describe('architecture', () => {
   it('database access is async: no synchronous driver calls outside the data-layer files (CODELA 2.0 stage 2)', () => {
     // Every query is awaited (a drizzle query builder is awaitable) or goes through @codela/db's getOne / runQuery / raw* / withTransaction, so the
     // PostgreSQL driver only replaces those helpers. These files talk to SQLite itself on purpose (helpers, startup seed, worker-thread reads,
-    // index upkeep, backups, the local demo bulk loader and the load test) and are what the PostgreSQL move translates:
+    // index upkeep, backups and the load test) and are what the PostgreSQL move translates:
     const DATA_LAYER = new Set(['packages/db/src/query.ts', 'packages/db/src/seed.ts', 'packages/db/src/client.ts', 'packages/db/src/client.pg.ts', 'packages/db/src/migration-backup.ts', 'apps/api/src/heavy.ts', 'apps/api/src/perf.ts',
-      'apps/api/src/backup.ts', 'apps/api/src/seed-demo.ts', 'apps/api/src/bench/loadtest.ts']);
+      'apps/api/src/backup.ts', 'apps/api/src/bench/loadtest.ts']);
     const CLIENT = new Set([...DATA_LAYER, 'apps/api/src/server.ts']); // server.ts: the periodic `pragma optimize`
     const bad: string[] = [];
     for (const f of [...files(join(ROOT, 'apps/api/src')), ...files(join(ROOT, 'packages/db/src'))]) {

@@ -55,7 +55,7 @@ export function createPgDbSync(url: string, file = '', opts: { migrate?: boolean
   gate.ready = setupScope.run(true, async () => {
     if (fresh) { await copyTemplate(url, name!); return; }
     await prev?.catch(() => {});
-    if (perFile) await createOnce(url, name!); // empty, as a new SQLite file is: the instance that migrates fills it
+    if (perFile) await createPgDatabase(url, name!); // empty, as a new SQLite file is: the instance that migrates fills it
     if (opts.migrate === false) { await assertNoPendingMigrations(pool); return; } // only one instance migrates (MIGRATE_ON_START=0 on the others)
     await migrate(base, { migrationsFolder: PG_MIGRATIONS_FOLDER });
   });
@@ -80,12 +80,17 @@ async function assertNoPendingMigrations(pool: pg.Pool) {
   const pending = journal.filter((e) => e.when > last).map((e) => e.tag);
   if (pending.length) throw migrationsPending(pending);
 }
-async function createOnce(url: string, name: string) {
+/** PostgreSQL databases on the server `url` points at (tests, the equivalence check, restore): create (no error if it exists), drop. */
+export async function createPgDatabase(url: string, name: string) {
   const admin = new pg.Client({ connectionString: url }); await admin.connect();
   try { await admin.query(`create database ${name}`); } catch (e) { if ((e as { code?: string }).code !== '42P04') throw e; } // 42P04: made already (another instance)
   finally { await admin.end(); }
 }
-const withDb = (url: string, name: string) => { const u = new URL(url); u.pathname = `/${name}`; return u.toString(); };
+export async function dropPgDatabase(url: string, name: string) {
+  const admin = new pg.Client({ connectionString: url }); await admin.connect();
+  try { await admin.query(`drop database if exists ${name} with (force)`); } finally { await admin.end(); }
+}
+export const withDb = (url: string, name: string) => { const u = new URL(url); u.pathname = `/${name}`; return u.toString(); };
 /** The migrated template for test databases: one per set of migrations, built once (an advisory lock keeps parallel workers in step). */
 export const templateName = () => { const h = createHash('sha256').update(readFileSync(path.join(PG_MIGRATIONS_FOLDER, 'meta', '_journal.json')));
   for (const f of readdirSync(PG_MIGRATIONS_FOLDER).filter((x) => x.endsWith('.sql')).sort()) h.update(readFileSync(path.join(PG_MIGRATIONS_FOLDER, f)));
