@@ -20,6 +20,8 @@ for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
     const page = await b.ctx.newPage(); await page.setViewportSize({ width: w, height: 900 }); await page.goto('/app');
     const links = await menuLinks(page); const hrefs = links.map((l) => l.href);
     for (const h of ['/app/attendance', '/app/e/attendance', '/app/quotations', '/app/board?b=quotations']) expect(hrefs, h).toContain(h);
+    // the day sheet and the records list are told apart by their names, not by one letter
+    expect(links.find((l) => l.href === '/app/e/attendance')?.name).toBe(locale === 'ar' ? 'سجل الحضور' : 'Attendance records');
     const dup = (k: 'href' | 'name') => links.filter((l, i) => links.findIndex((m) => m[k] === l[k]) !== i).map((l) => `${l.name} → ${l.href}`);
     expect(dup('href')).toEqual([]); expect(dup('name')).toEqual([]);
     await b.ctx.close();
