@@ -40,6 +40,8 @@ const CASES: Case[] = [
   { product: 'fleet', entity: 'transportLine', setup: async (mk) => ({ hub: await mk('branch', { name: 'Hub A', kind: 'hub' }) }), fill: (ids) => ({ fromHubId: ids.hub, toHubId: ids.hub, departureTime: '08:00', durationHours: '5', capacityKg: '100' }), field: 'toHubId' },
   { product: 'business', entity: 'campaign', fill: { name: 'Launch', platform: 'facebook', budget: '100', startDate: '2026-12-01', impressions: '10', clicks: '20' }, field: 'clicks' },
   { product: 'automotive', entity: 'carModel', setup: async (mk) => ({ make: await mk('supportedMake', { make: 'Toyota' }) }), fill: (ids) => ({ makeId: ids.make, name: 'Corolla', yearFrom: '2020', yearTo: '2010' }), field: 'yearTo' },
+  // shared record types (Egyptian e-invoicing profile, used by the garage): the same rule marks the same field in every product that has it
+  { product: 'automotive', entity: 'etaProfile', fill: { companyName: 'Garage Co', rin: '12345', activityCode: '4520', governate: 'Cairo', regionCity: 'Nasr City', street: 'Abbas', buildingNumber: '5', defaultItemCode: 'EG-1-1' }, field: 'rin' },
 ];
 for (const c of CASES) for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
   test(`${c.product}: ${c.entity} form marks «${c.field}» when its rule fails [${locale} ${w}px]`, async ({ browser, baseURL }) => {

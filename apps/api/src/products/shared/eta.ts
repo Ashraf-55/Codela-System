@@ -11,8 +11,8 @@ export const etaProfile: EntityDef = { key: 'etaProfile', module: 'eInvoice', la
     defaultItemCode: { type: 'string', required: true, max: 100 }, environment: { type: 'enum', values: ['preprod', 'prod'], default: 'preprod', valueLabels: { preprod: ['تجريبية (ما قبل الإنتاج)', 'Pre-production (test)'], prod: ['فعلية (الإنتاج)', 'Production'] } }, clientId: { type: 'string', max: 100 } },
   beforeSave: async (ctx, { action, data }) => {
     if (action === 'create' && (await ctx.find('etaProfile', {})).length) ctx.fail(409, 'ALREADY_EXISTS', 'The e-invoice registration already exists; edit it instead');
-    if (!/^[0-9]{9}$/.test(String(data.rin ?? ''))) ctx.fail(400, 'VALIDATION_ERROR', 'The tax registration number is 9 digits');
-    if (!/^[0-9]{4}$/.test(String(data.activityCode ?? ''))) ctx.fail(400, 'VALIDATION_ERROR', 'The activity code is 4 digits');
+    if (!/^[0-9]{9}$/.test(String(data.rin ?? ''))) ctx.fail(400, 'VALIDATION_ERROR', 'The tax registration number is 9 digits', 'rin');
+    if (!/^[0-9]{4}$/.test(String(data.activityCode ?? ''))) ctx.fail(400, 'VALIDATION_ERROR', 'The activity code is 4 digits', 'activityCode');
     return data;
   } };
 

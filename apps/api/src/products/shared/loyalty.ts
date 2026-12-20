@@ -16,8 +16,8 @@ export function loyaltyEntryDef(refField: string, refEntity: string): EntityDef 
     fields: { customerId: { type: 'ref', entity: 'customer', required: true }, type: { type: 'enum', values: ['earn', 'redeem', 'refund', 'adjust_up', 'adjust_down'], required: true }, points: { type: 'int', min: 1, required: true },
       balanceAfter: { type: 'int', readonly: true }, reason: { type: 'string' }, [refField]: { type: 'ref', entity: refEntity, readonly: true } },
     beforeSave: async (ctx, { data }) => {
-      if (!['adjust_up', 'adjust_down'].includes(String(data.type))) ctx.fail(400, 'VALIDATION_ERROR', 'Points are earned and redeemed automatically with visits; only manual adjustments can be added');
-      if (!String(data.reason ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'A reason is required for a manual points adjustment');
+      if (!['adjust_up', 'adjust_down'].includes(String(data.type))) ctx.fail(400, 'VALIDATION_ERROR', 'Points are earned and redeemed automatically with visits; only manual adjustments can be added', 'type');
+      if (!String(data.reason ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'A reason is required for a manual points adjustment', 'reason');
       const bal = await pointsOf(ctx, String(data.customerId)); const delta = data.type === 'adjust_up' ? Number(data.points) : -Number(data.points);
       if (bal + delta < 0) ctx.fail(409, 'INSUFFICIENT_POINTS', `Only ${bal} points available`);
       return { ...data, balanceAfter: bal + delta };
