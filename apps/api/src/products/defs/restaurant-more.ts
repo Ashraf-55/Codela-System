@@ -52,7 +52,7 @@ export const branchPrice: EntityDef = { key: 'branchPrice', module: 'menuItems',
   fields: { branchId: { type: 'ref', entity: 'branch', required: true }, itemId: { type: 'ref', entity: 'menuItem', required: true }, price: { type: 'money', min: 0 }, available: { type: 'bool', default: true } },
   beforeSave: async (ctx, { data, existing }) => {
     if ((await ctx.find('branchPrice', { branchId: String(data.branchId), itemId: String(data.itemId) })).some((x) => x.id !== existing?.id)) ctx.fail(409, 'DUPLICATE', 'This item already has a price for this branch');
-    if (data.available !== false && (data.price === undefined || data.price === null)) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the branch price, or mark the item as not sold at this branch');
+    if (data.available !== false && (data.price === undefined || data.price === null)) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the branch price, or mark the item as not sold at this branch', 'price');
     return data;
   } };
 /** The price of an item at a branch: the branch's own row if it has one. Fails when the branch does not sell it. */
@@ -75,7 +75,7 @@ export const purchaseReturn: EntityDef = { key: 'purchaseReturn', module: 'purch
     for (const r of await ctx.find('purchaseReturn', { purchaseId: p.id })) for (const l of r.data.lines as RLine[]) done.set(l.ingredientId, (done.get(l.ingredientId) ?? 0) + l.qty);
     let amount = 0;
     for (const l of data.lines as RLine[]) {
-      const b = bought.filter((x) => x.ingredientId === l.ingredientId); if (!b.length) ctx.fail(400, 'VALIDATION_ERROR', 'This ingredient is not on the purchase');
+      const b = bought.filter((x) => x.ingredientId === l.ingredientId); if (!b.length) ctx.fail(400, 'VALIDATION_ERROR', 'This ingredient is not on the purchase', 'lines');
       const left = b.reduce((a, x) => a + x.qty, 0) - (done.get(l.ingredientId) ?? 0); if (l.qty > left) ctx.fail(409, 'RETURN_TOO_MUCH', `Only ${left} can still be returned`);
       done.set(l.ingredientId, (done.get(l.ingredientId) ?? 0) + l.qty); amount += l.qty * b[0].unitCost;
     }

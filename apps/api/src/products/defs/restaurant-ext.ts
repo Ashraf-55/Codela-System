@@ -26,7 +26,7 @@ export const station: EntityDef = { key: 'station', module: 'stations', labelEn:
 export const modifierGroup: EntityDef = { key: 'modifierGroup', module: 'modifierGroups', labelEn: 'Option group', labelAr: 'مجموعة إضافات', titleField: 'name', searchFields: ['name'], filterable: ['active'],
   fields: { name: { type: 'string', required: true, unique: true }, minSelect: { type: 'int', min: 0, max: 20, default: 0 }, maxSelect: { type: 'int', min: 1, max: 20, default: 1 },
     options: { type: 'lines', required: true, max: 40, fields: { name: { type: 'string', required: true }, price: { type: 'money', default: 0 } } }, active: { type: 'bool', default: true } },
-  beforeSave: (ctx, { data }) => { if (Number(data.minSelect ?? 0) > Number(data.maxSelect ?? 1)) ctx.fail(400, 'VALIDATION_ERROR', 'minSelect cannot exceed maxSelect'); return data; },
+  beforeSave: (ctx, { data }) => { if (Number(data.minSelect ?? 0) > Number(data.maxSelect ?? 1)) ctx.fail(400, 'VALIDATION_ERROR', 'minSelect cannot exceed maxSelect', 'minSelect'); return data; },
   public: { fields: ['name', 'minSelect', 'maxSelect', 'options'], filter: { active: true } } };
 
 export interface OPart { itemId: string; qty: number }
@@ -42,23 +42,23 @@ export async function priceMenuLine(ctx: HookCtx, it: RecordRow, l: { qty: numbe
   }
   const sizes = (d.sizes as { name: string; price: number }[] | undefined) ?? [];
   let base = Number(d.price), size: string | undefined;
-  if (sizes.length) { const s = l.size ? sizes.find((x) => x.name.toLowerCase() === String(l.size).trim().toLowerCase()) : sizes[0]; if (!s) ctx.fail(400, 'VALIDATION_ERROR', `Unknown size "${l.size}" for ${name}`); base = s!.price; size = s!.name; }
+  if (sizes.length) { const s = l.size ? sizes.find((x) => x.name.toLowerCase() === String(l.size).trim().toLowerCase()) : sizes[0]; if (!s) ctx.fail(400, 'VALIDATION_ERROR', `Unknown size "${l.size}" for ${name}`, 'lines'); base = s!.price; size = s!.name; }
   else if (channel === 'online' && d.onlinePrice !== undefined && d.onlinePrice !== null && d.onlinePrice !== '') base = Number(d.onlinePrice);
   const groups = (await mapSeq(((d.groupIds as { groupId: string }[] | undefined) ?? []), async (g) => await ctx.get(g.groupId))).filter((g): g is RecordRow => !!g && g.data.active !== false);
   const chosen = String(l.modifiers ?? '').split(',').map((s) => s.trim()).filter(Boolean); const per = new Map<string, number>(); let modifierTotal = 0; const names: string[] = [];
   for (const c of chosen) {
     const g = groups.find((x) => ((x.data.options as { name: string }[]) ?? []).some((o) => o.name.toLowerCase() === c.toLowerCase()));
-    if (!g) ctx.fail(400, 'VALIDATION_ERROR', `Unknown option "${c}" for ${name}`);
+    if (!g) ctx.fail(400, 'VALIDATION_ERROR', `Unknown option "${c}" for ${name}`, 'lines');
     const o = (g!.data.options as { name: string; price: number }[]).find((x) => x.name.toLowerCase() === c.toLowerCase())!; per.set(g!.id, (per.get(g!.id) ?? 0) + 1); modifierTotal += Number(o.price ?? 0); names.push(o.name);
   }
   for (const g of groups) {
     const n = per.get(g.id) ?? 0;
-    if (n < Number(g.data.minSelect ?? 0)) ctx.fail(400, 'VALIDATION_ERROR', `Choose at least ${g.data.minSelect} from "${g.data.name}" for ${name}`);
-    if (n > Number(g.data.maxSelect ?? 1)) ctx.fail(400, 'VALIDATION_ERROR', `Choose at most ${g.data.maxSelect} from "${g.data.name}" for ${name}`);
+    if (n < Number(g.data.minSelect ?? 0)) ctx.fail(400, 'VALIDATION_ERROR', `Choose at least ${g.data.minSelect} from "${g.data.name}" for ${name}`, 'lines');
+    if (n > Number(g.data.maxSelect ?? 1)) ctx.fail(400, 'VALIDATION_ERROR', `Choose at most ${g.data.maxSelect} from "${g.data.name}" for ${name}`, 'lines');
   }
   let parts: OPart[] = [{ itemId: it.id, qty: l.qty }];
   if (d.isCombo === true) {
-    const comps = (d.comboItems as { itemId: string; qty: number }[] | undefined) ?? []; if (!comps.length) ctx.fail(400, 'VALIDATION_ERROR', `${name} is a combo with no items`);
+    const comps = (d.comboItems as { itemId: string; qty: number }[] | undefined) ?? []; if (!comps.length) ctx.fail(400, 'VALIDATION_ERROR', `${name} is a combo with no items`, 'lines');
     parts = await mapSeq(comps, async (c) => { const p = await ctx.get(c.itemId); if (!p || p.entityType !== 'menuItem') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown menu item'); if (p!.data.available === false) ctx.fail(409, 'NOT_AVAILABLE', `${p!.data.name} is not available`); return { itemId: p!.id, qty: Number(c.qty) * l.qty }; });
   }
   return { base, modifierTotal, extra: { ...(size ? { size } : {}), modifiers: names, parts, ...(d.stationId ? { stationId: String(d.stationId) } : {}), ...(d.prepTimeMin ? { prepTimeMin: Number(d.prepTimeMin) } : {}) } };
