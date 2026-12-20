@@ -86,7 +86,7 @@ export function EntityForm({ def, record, prefill, onSaved }: { def: EntityMeta;
     return <input id={id} type={inputType(f.type)} inputMode={f.type === 'int' || f.type === 'money' ? 'decimal' : undefined} className={['email', 'phone', 'url', 'money', 'int', 'date', 'time', 'datetime'].includes(f.type) ? 'ltr' : undefined} value={v ?? ''} onChange={(e) => on(e.target.value)} onBlur={k === 'phone' || k === 'email' ? () => void checkDup() : undefined} />;
   };
   const renderField = ([k, f]: [string, FieldMeta]) => {
-    if (k === 'address' && f.type === 'string') return <AddressField key={k} value={String(vals[k] ?? '')} onChange={(v) => set(k, v)} />;
+    if (k === 'address' && f.type === 'string') return <AddressField key={k} value={String(vals[k] ?? '')} onChange={(v) => set(k, v)} error={errs[k]} />;
     if (f.type === 'lines') return (
           <fieldset key={k} className="card flat" style={{ gridColumn: '1 / -1' }}><legend>{fieldLabel(k, locale, f)}</legend>
             <div className="stack">{(vals[k] as Raw[]).map((row, i) => (

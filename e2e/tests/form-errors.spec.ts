@@ -62,3 +62,20 @@ for (const c of CASES) for (const [locale, w] of [['ar', 390], ['en', 1440]] as 
     await b.ctx.close();
   });
 }
+
+/** The address field (governorate, city, area, street) shows its error under it, like every other field. */
+for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
+  test(`address field: its error is shown under it [${locale} ${w}px]`, async ({ browser, baseURL }) => {
+    const b = await business(browser, 'booking'); await b.ctx.addCookies([{ name: 'locale', value: locale, url: baseURL ?? 'http://localhost:3000' }]);
+    const page = await b.ctx.newPage(); await page.setViewportSize({ width: w, height: 900 });
+    await page.goto('/app/e/supplier/new'); await page.locator('#f-name').fill('Beauty Supplies');
+    const box = page.getByRole('group', { name: locale === 'ar' ? 'العنوان' : 'Address' });
+    if (!(await box.isVisible())) await page.locator('details.more-details').evaluate((d) => { (d as HTMLDetailsElement).open = true; });
+    await box.getByLabel(locale === 'ar' ? 'الشارع / التفاصيل' : 'Street / details').fill('x'.repeat(301)); // the address may hold 300 characters
+    await page.getByRole('button', { name: locale === 'ar' ? 'حفظ' : 'Save', exact: true }).click();
+    await expect(box.locator('.err')).toBeVisible(); await expect(box.locator('.err')).not.toHaveText('');
+    await expect(notice(page).first()).toContainText(locale === 'ar' ? 'تأكد من الحقول المميّزة' : 'Please fix the highlighted fields');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await b.ctx.close();
+  });
+}

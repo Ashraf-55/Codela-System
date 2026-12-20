@@ -9,7 +9,7 @@ const compose = (p: Record<'governorate' | 'city' | 'area' | 'street' | 'landmar
 
 /** One address, entered once: governorate -> city -> area (suggestions from what this business already used), street, landmark.
  *  The line is written into the entity's own `address` field; the parts are also saved once as a reusable address. */
-export function AddressField({ value, onChange }: { value: string; onChange: (text: string) => void }) {
+export function AddressField({ value, onChange, error }: { value: string; onChange: (text: string) => void; error?: string[] }) {
   const { locale } = useI18n(); const ar = locale === 'ar'; const uid = useId(); const box = useRef<HTMLDivElement>(null);
   const [parts, setParts] = useState({ governorate: '', city: '', area: '', street: value ?? '', landmark: '' }); // an existing free-text address lands in "street" so nothing is lost
   const [govs, setGovs] = useState<Gov[]>([]); const [opts, setOpts] = useState<{ cities: string[]; areas: string[] }>({ cities: [], areas: [] }); const [saved, setSaved] = useState<Saved[]>([]);
@@ -36,6 +36,7 @@ export function AddressField({ value, onChange }: { value: string; onChange: (te
         <label className="field">{L('الشارع / التفاصيل', 'Street / details')}<input value={parts.street} onChange={(e) => upd('street', e.target.value)} /></label>
         <label className="field">{L('علامة مميزة', 'Landmark')}<input value={parts.landmark} onChange={(e) => upd('landmark', e.target.value)} /></label>
       </div>
+      {error?.length ? <div className="field"><span className="err" role="alert">{error.join(', ')}</span></div> : null /* styled like the other fields' errors */}
     </div>
   );
 }
