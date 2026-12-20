@@ -9,7 +9,7 @@ for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
     const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
     await b.mk('propertyType', { name: 'شقة' }); await b.mk('location', { name: 'التجمع', governorate: 'cairo', city: 'القاهرة الجديدة' });
     const page = await b.ctx.newPage(); await page.setViewportSize({ width: w, height: 900 });
-    await page.goto('/app/e/property/new');
+    await page.goto('/app/e/property/new?purpose=sale'); // the generic form (a plain link opens the wizard, which checks these before saving)
     await page.locator('#f-purpose').selectOption('sale'); await page.locator('#f-price').fill('1000');
     const save = page.getByRole('button', { name: t('حفظ', 'Save'), exact: true });
     await save.click();
