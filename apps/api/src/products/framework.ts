@@ -16,6 +16,8 @@ export interface FieldDef {
   valueLabels?: Record<string, readonly [string, string]>;
   /** a business's own extra field (products/custom-fields.ts); `inList` shows it as a list column */
   custom?: boolean; inList?: boolean;
+  /** this text holds the e-mail or mobile number for the channel chosen in the named enum field (the form asks for that, not a postal address) */
+  contactOf?: string;
 }
 export interface RecordRow { id: string; tenantId: string; entityType: string; code: string | null; data: Record<string, unknown>; createdAt: string; updatedAt: string }
 
