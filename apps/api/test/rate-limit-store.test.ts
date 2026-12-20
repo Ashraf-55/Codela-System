@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { createDb, MigrationsPendingError, rateLimitHits, seedPlatform } from '@codela/db';
+import { closeDb, createDb, DIALECT, MigrationsPendingError, rateLimitHits, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
 import { DatabaseRateLimitStore, pruneRateLimitHits, rateLimitStoreKind } from '../src/rate-limit-store';
 
@@ -37,7 +37,7 @@ describe('database rate-limit store', () => {
     const hits: number[] = [];
     for (let i = 0; i < 6; i++) hits.push((await (i % 2 ? s2 : s1).increment('9.9.9.9')).totalHits);
     expect(hits).toEqual([1, 2, 3, 4, 5, 6]);
-    d1.$client.close(); d2.$client.close();
+    await closeDb(d1); await closeDb(d2);
   });
 
   it('RATE_LIMIT_STORE: unset or memory keeps the in-memory store, database shares it, anything else stops the start', () => {
@@ -51,7 +51,7 @@ describe('two API instances on one database', () => {
   const twoApps = (kind: 'memory' | 'database') => {
     const file = tmpFile(); const d1 = createDb(file); seedPlatform(d1); const d2 = createDb(file);
     const mk = (db: typeof d1) => createApp({ db, secureCookies: false, authRateLimitMax: 4, globalRateLimitMax: 1_000_000, publicFormRateLimitMax: 1000, rateLimitStore: kind, uploadDir: mkdtempSync(path.join(tmpdir(), 'codela-up-')) });
-    return { a: mk(d1), b: mk(d2), close: () => { d1.$client.close(); d2.$client.close(); } };
+    return { a: mk(d1), b: mk(d2), close: async () => { await closeDb(d1); await closeDb(d2); } };
   };
   const wrongLogin = (app: ReturnType<typeof createApp>) => request(app).post('/api/v1/auth/login').send({ email: 'nobody@nowhere.test', password: 'Wrong-Pass-1!' });
 
@@ -61,7 +61,7 @@ describe('two API instances on one database', () => {
     for (let i = 0; i < 6; i++) codes.push((await wrongLogin(i % 2 ? b : a)).status);
     expect(codes.slice(0, 4).every((c) => c === 401 || c === 400)).toBe(true);
     expect(codes.slice(4)).toEqual([429, 429]);
-    close();
+    await close();
   });
 
   it('memory store (one instance, the default): each process counts only its own, as before', async () => {
@@ -69,7 +69,7 @@ describe('two API instances on one database', () => {
     const codes: number[] = [];
     for (let i = 0; i < 6; i++) codes.push((await wrongLogin(i % 2 ? b : a)).status);
     expect(codes).not.toContain(429); // 3 per instance, under each instance's 4: this is why more than one instance needs the database store
-    close();
+    await close();
   });
 
   it('a session created on one instance is valid on the other (sessions live in the database)', async () => {
@@ -82,15 +82,16 @@ describe('two API instances on one database', () => {
     const out = await request(b).post('/api/v1/auth/logout').set('Cookie', cookie).set('x-csrf-token', r.body.data.csrfToken);
     expect(out.status).toBeLessThan(300);
     expect((await request(a).get('/api/v1/auth/me').set('Cookie', cookie)).status).toBe(401); // signed out on B = signed out on A
-    close();
+    await close();
   });
 });
 
 describe('only one instance migrates', () => {
-  it('MIGRATE_ON_START=0 refuses to start while a migration is pending, and starts once it is applied', async () => {
+  // PostgreSQL finds a pending migration at the first query, not in createDb(): multi-instance.test.ts checks the exit code there
+  it.skipIf(DIALECT === 'pg')('MIGRATE_ON_START=0 refuses to start while a migration is pending, and starts once it is applied', async () => {
     const file = tmpFile();
     expect(() => createDb(file, { migrate: false })).toThrow(MigrationsPendingError);
-    createDb(file).$client.close(); // the migrating instance
-    const db = createDb(file, { migrate: false }); expect(await db.select().from(rateLimitHits)).toEqual([]); db.$client.close();
+    await closeDb(createDb(file)); // the migrating instance
+    const db = createDb(file, { migrate: false }); expect(await db.select().from(rateLimitHits)).toEqual([]); await closeDb(db);
   });
 });

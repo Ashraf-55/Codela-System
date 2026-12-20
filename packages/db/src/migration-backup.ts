@@ -43,6 +43,8 @@ export function snapshotSqlite(src: Database.Database, dest: string): void {
 export class PreMigrationBackupError extends Error {}
 /** An instance started with MIGRATE_ON_START=0 found migrations nobody has applied yet (more than one API instance: only one migrates). */
 export class MigrationsPendingError extends Error {}
+/** The one wording for both databases: server.ts exits 75 on it, the service manager starts the instance again. */
+export const migrationsPending = (pending: string[]) => new MigrationsPendingError(`${pending.length} migration(s) (${pending.join(', ')}) are not applied yet and this instance does not migrate (MIGRATE_ON_START=0). Start the instance that migrates first; this one will start once they are applied.`);
 
 const stampOf = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
 const PREMIGRATE = /^codela-premigrate-\d{8}-\d{6}-at-[\w-]+\.db$/;

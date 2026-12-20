@@ -52,8 +52,11 @@ describe('job runs', () => {
   it('the server jobs run through it', async () => {
     clearInterval(startAddOnScheduler(db, 3_600_000)); clearInterval(startHoldSweeper(db, 3_600_000));
     const stop = startOutboxWorker(db, {}, 20);
-    await wait(120); stop();
-    for (const name of ['addons.lifecycle', 'estate.holds', 'outbox.retry', 'outbox.reminders']) expect((await runs(name)).length, name).toBeGreaterThan(0);
+    const names = ['addons.lifecycle', 'estate.holds', 'outbox.retry', 'outbox.reminders'];
+    await wait(120); // at least a few ticks; then wait for the first runs to be recorded (slower on a busy networked database)
+    for (let i = 0; i < 100 && (await Promise.all(names.map(async (n) => (await runs(n)).length))).includes(0); i++) await wait(50);
+    stop();
+    for (const name of names) expect((await runs(name)).length, name).toBeGreaterThan(0);
     expect(await runs('outbox.reminders')).toHaveLength(1); // hourly, not every tick
   });
 });

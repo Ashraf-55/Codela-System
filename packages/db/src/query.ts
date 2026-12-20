@@ -146,3 +146,9 @@ export function uniqueViolation(e: unknown): string | null {
   return null;
 }
 export const isUniqueViolation = (e: unknown) => uniqueViolation(e) !== null;
+
+/** Closes the database's connections (SQLite file handle or PostgreSQL pool). */
+export async function closeDb(db: Db): Promise<void> {
+  if (isPg(db)) { await (db.$client as unknown as { end: () => Promise<void> }).end(); return; }
+  db.$client.close();
+}

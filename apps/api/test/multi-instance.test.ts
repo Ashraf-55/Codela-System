@@ -20,7 +20,7 @@ const ROOT = path.join(__dirname, '..', '..', '..');
 const POOL_CONFIG = path.join(ROOT, 'deploy', 'Caddyfile.api-pool');
 const dbEnv: Record<string, string> = process.env.MULTI_INSTANCE_DATABASE_URL
   ? { DATABASE_URL: process.env.MULTI_INSTANCE_DATABASE_URL }
-  : { DATABASE_FILE: path.join(mkdtempSync(path.join(tmpdir(), 'codela-multi-')), 'db.sqlite') };
+  : { DATABASE_FILE: path.join(mkdtempSync(path.join(tmpdir(), 'codela-multi-')), 'db.sqlite'), DATABASE_URL: '' }; // '': not the test run's own database
 
 function caddyBin(): string | null {
   for (const c of [process.env.CADDY_BIN, 'caddy'].filter(Boolean) as string[]) {

@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { txScope, PG } from './query';
+import { migrationsPending } from './migration-backup';
 
 /*
  * PostgreSQL (CODELA 2.0 stage 3). The API is written against the async primitives in query.ts, so the same code runs here:
@@ -38,20 +39,27 @@ export async function createPgDb(url: string, opts: PgDbOptions = {}): Promise<D
  *  - the server: the database DATABASE_URL names, migrated.
  */
 const setupScope = new AsyncLocalStorage<boolean>();
+const fileSetups = new Map<string, Promise<void>>();
 const READY = Symbol.for('codela.db.pg.ready');
 type Gate = { ready: Promise<void> };
 export function createPgDbSync(url: string, file = '', opts: { migrate?: boolean } = {}): Db {
   const fresh = file === ':memory:'; // what tests ask for; a server (or a second instance) uses the database DATABASE_URL names
-  const name = fresh ? `c20t_${process.pid}_${randomBytes(5).toString('hex')}` : null;
+  // tests: a file stands for its own database, shared by every createDb() of that path (two instances on one file), in any process
+  const perFile = !fresh && !!file && !!process.env.VITEST;
+  const name = fresh ? `c20t_${process.pid}_${randomBytes(5).toString('hex')}` : perFile ? `c20t_f_${createHash('sha256').update(path.resolve(file)).digest('hex').slice(0, 20)}` : null;
   const target = name ? withDb(url, name) : url;
   const pool = new pg.Pool({ connectionString: target, max: Number(process.env.PG_POOL_MAX ?? (fresh ? 3 : 10)), idleTimeoutMillis: fresh ? 500 : 10_000, allowExitOnIdle: true });
   const base = drizzle(pool, { schema });
   const gate: Gate = { ready: Promise.resolve() };
+  const prev = perFile ? fileSetups.get(name!) : undefined; // two createDb() of one file in this process set up one after the other
   gate.ready = setupScope.run(true, async () => {
-    if (name) { await copyTemplate(url, name); return; }
+    if (fresh) { await copyTemplate(url, name!); return; }
+    await prev?.catch(() => {});
+    if (perFile) await createOnce(url, name!); // empty, as a new SQLite file is: the instance that migrates fills it
     if (opts.migrate === false) { await assertNoPendingMigrations(pool); return; } // only one instance migrates (MIGRATE_ON_START=0 on the others)
     await migrate(base, { migrationsFolder: PG_MIGRATIONS_FOLDER });
   });
+  if (perFile) fileSetups.set(name!, gate.ready);
   const query = pool.query.bind(pool) as (...a: unknown[]) => unknown; const connect = pool.connect.bind(pool) as (...a: unknown[]) => unknown;
   (pool as unknown as { query: unknown }).query = (...a: unknown[]) => (setupScope.getStore() ? query(...a) : gate.ready.then(() => query(...a)));
   (pool as unknown as { connect: unknown }).connect = (...a: unknown[]) => (setupScope.getStore() ? connect(...a) : gate.ready.then(() => connect(...a)));
@@ -70,7 +78,12 @@ async function assertNoPendingMigrations(pool: pg.Pool) {
   const journal = (JSON.parse(readFileSync(path.join(PG_MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')) as { entries: { when: number; tag: string }[] }).entries;
   const last = await pool.query('select max(created_at) as last from drizzle.__drizzle_migrations').then((r) => Number(r.rows[0]?.last ?? -Infinity), () => -Infinity);
   const pending = journal.filter((e) => e.when > last).map((e) => e.tag);
-  if (pending.length) throw new Error(`${pending.length} PostgreSQL migration(s) (${pending.join(', ')}) are not applied yet and this instance does not migrate (MIGRATE_ON_START=0)`);
+  if (pending.length) throw migrationsPending(pending);
+}
+async function createOnce(url: string, name: string) {
+  const admin = new pg.Client({ connectionString: url }); await admin.connect();
+  try { await admin.query(`create database ${name}`); } catch (e) { if ((e as { code?: string }).code !== '42P04') throw e; } // 42P04: made already (another instance)
+  finally { await admin.end(); }
 }
 const withDb = (url: string, name: string) => { const u = new URL(url); u.pathname = `/${name}`; return u.toString(); };
 /** The migrated template for test databases: one per set of migrations, built once (an advisory lock keeps parallel workers in step). */

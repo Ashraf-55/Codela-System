@@ -37,5 +37,7 @@ if (rateLimitStoreKind() === 'database') startRateLimitPruner(db); // phase 5: s
 const relax = process.env.NODE_ENV !== 'production' && process.env.E2E_RELAX_RATE_LIMITS === '1' ? { authRateLimitMax: 10_000, publicFormRateLimitMax: 10_000, globalRateLimitMax: 100_000 } : {};
 const app = createApp({ db, providers, ...relax });
 (app.locals.ready as Promise<void>).then(() => app.listen(port, () => logLine({ level: 'info', msg: 'listening', port, db: file })), (e: unknown) => {
+  // PostgreSQL checks for pending migrations on the first query (the driver wraps the error): same answer as the SQLite check above
+  for (let c = e, i = 0; c && i < 4; c = (c as { cause?: unknown }).cause, i++) if (c instanceof MigrationsPendingError) { logLine({ level: 'warn', msg: `API not started yet: ${c.message}`, db: file }); process.exit(75); }
   logLine({ level: 'error', msg: 'startup failed', error: String(e instanceof Error ? e.message : e).slice(0, 300) }); process.exit(1);
 });
