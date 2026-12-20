@@ -1,0 +1,43 @@
+# PostgreSQL (CODELA 2.0 H-5): the whole Vitest suite, the 10-product behaviour-equivalence check and the backup/restore drill on a
+# real PostgreSQL 16, so the PostgreSQL path is checked on every push the same way verify.yml checks SQLite.
+name: postgres
+on:
+  push:
+  workflow_dispatch:
+concurrency:
+  group: postgres-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      pg:
+        image: postgres:16
+        env:
+          POSTGRES_USER: codela
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U codela" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://codela:ci-only-not-a-secret@127.0.0.1:5432/postgres
+      TEST_PG_URL: postgres://codela:ci-only-not-a-secret@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: PostgreSQL client tools (pg_dump / pg_restore 16)
+        run: sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16 age
+      - name: Vitest on PostgreSQL
+        run: npx vitest run
+      - name: 10-product behaviour equivalence on PostgreSQL (key order included)
+        run: npx tsx apps/api/test/equivalence/snapshot.ts check
+      - name: Backup and restore drill on PostgreSQL
+        run: npx tsx scripts/restore-drill.mts --dr
