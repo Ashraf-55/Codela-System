@@ -9,9 +9,9 @@ export async function tellClient(ctx: HookCtx, customerId: unknown, record: Reco
   const c = customerId ? await ctx.get(String(customerId)) : undefined; const email = typeof c?.data.email === 'string' ? c.data.email : '';
   if (email) await enqueue(ctx.db, ctx.tenantId, 'email', email, 'status_update', { code: record.code ?? '', title: record.data.title ?? '', name: c!.data.name ?? '', status });
 }
-const dates = (ctx: HookCtx, a: unknown, b: unknown, msg = 'The end date cannot be before the start date') => { if (a && b && String(a) > String(b)) ctx.fail(400, 'VALIDATION_ERROR', msg); };
+const dates = (ctx: HookCtx, a: unknown, b: unknown, msg = 'The end date cannot be before the start date') => { if (a && b && String(a) > String(b)) ctx.fail(400, 'VALIDATION_ERROR', msg, 'endDate'); }; // every caller passes startDate, endDate
 /** A record tied to a project must name the same client as the project. */
-const sameClient = async (ctx: HookCtx, projectId: unknown, customerId: unknown) => { if (!projectId) return; const p = await ctx.get(String(projectId)); if (p?.data.customerId && customerId && p.data.customerId !== customerId) ctx.fail(400, 'VALIDATION_ERROR', 'The project belongs to another customer'); };
+const sameClient = async (ctx: HookCtx, projectId: unknown, customerId: unknown) => { if (!projectId) return; const p = await ctx.get(String(projectId)); if (p?.data.customerId && customerId && p.data.customerId !== customerId) ctx.fail(400, 'VALIDATION_ERROR', 'The project belongs to another customer', 'projectId'); };
 const step = (ctx: HookCtx, noun: string, map: Record<string, string[]>, from: string, to: string) => { if (from !== to && !(map[from] ?? []).includes(to)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change ${noun} from ${from} to ${to}`); };
 
 /** What a service is sold as: a one-off package or a monthly retainer. Shown on the website when active. */
@@ -32,11 +32,11 @@ export const contract: EntityDef = { key: 'contract', module: 'contracts', label
     let d = { ...data };
     if (action === 'create') {
       if (d.status && d.status !== 'draft') ctx.fail(409, 'INVALID_TRANSITION', 'A new contract starts as a draft');
-      if (d.quotationId) { const q = (await ctx.get(String(d.quotationId)))!; if (q.data.customerId !== d.customerId) ctx.fail(400, 'VALIDATION_ERROR', 'The quotation belongs to another customer'); d = { title: q.data.title, value: q.data.total, ...d }; } // the accepted offer becomes the contract
+      if (d.quotationId) { const q = (await ctx.get(String(d.quotationId)))!; if (q.data.customerId !== d.customerId) ctx.fail(400, 'VALIDATION_ERROR', 'The quotation belongs to another customer', 'quotationId'); d = { title: q.data.title, value: q.data.total, ...d }; } // the accepted offer becomes the contract
       if (d.packageId) { const p = (await ctx.get(String(d.packageId)))!; d = { title: p.data.name, value: p.data.price, billing: p.data.billing, ...d }; }
       d.status = 'draft'; d.billing = d.billing ?? 'once'; delete d.signedBy; // no field default: a package's own billing must win
     }
-    if (!String(d.title ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'The contract needs a title'); if (d.value === undefined || d.value === null) ctx.fail(400, 'VALIDATION_ERROR', 'The contract needs a value');
+    if (!String(d.title ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'The contract needs a title', 'title'); if (d.value === undefined || d.value === null) ctx.fail(400, 'VALIDATION_ERROR', 'The contract needs a value', 'value');
     dates(ctx, d.startDate, d.endDate); await sameClient(ctx, d.projectId, d.customerId);
     if (action === 'update') {
       const e = existing!.data, from = String(e.status), to = String(d.status); step(ctx, 'contract', CT_NEXT, from, to);
@@ -79,11 +79,11 @@ export const contentItem: EntityDef = { key: 'contentItem', module: 'content', l
     status: { type: 'enum', values: ['new', 'in_progress', 'internal_review', 'client_review', 'approved', 'published'], default: 'new' }, clientNote: { type: 'text', max: 2000 }, publishedAt: { type: 'datetime', readonly: true } },
   beforeSave: async (ctx, { action, data, existing }) => {
     let d = { ...data };
-    if (d.planId) { const p = (await ctx.get(String(d.planId)))!; if (d.customerId && d.customerId !== p.data.customerId) ctx.fail(400, 'VALIDATION_ERROR', 'The plan belongs to another customer'); d.customerId = p.data.customerId; }
-    if (!d.customerId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the client or the content plan');
+    if (d.planId) { const p = (await ctx.get(String(d.planId)))!; if (d.customerId && d.customerId !== p.data.customerId) ctx.fail(400, 'VALIDATION_ERROR', 'The plan belongs to another customer', 'planId'); d.customerId = p.data.customerId; }
+    if (!d.customerId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the client or the content plan', 'customerId');
     if (action === 'create') { if (d.status && d.status !== 'new') ctx.fail(409, 'INVALID_TRANSITION', 'New content starts as new'); return { ...d, status: 'new' }; }
     const e = existing!.data, from = String(e.status), to = String(d.status); step(ctx, 'content', CONTENT_NEXT, from, to);
-    if (to === 'client_review' && from !== 'client_review' && !d.finalUrl) ctx.fail(400, 'VALIDATION_ERROR', 'Upload the final version before sending it to the client');
+    if (to === 'client_review' && from !== 'client_review' && !d.finalUrl) ctx.fail(400, 'VALIDATION_ERROR', 'Upload the final version before sending it to the client', 'finalUrl');
     if (to === 'published' && from !== 'published') d = { ...d, publishedAt: ctx.now.toISOString() }; else d = { ...d, publishedAt: e.publishedAt };
     return d;
   },
@@ -100,7 +100,7 @@ export const campaign: EntityDef = { key: 'campaign', module: 'campaigns', label
     status: { type: 'enum', values: ['planned', 'running', 'paused', 'ended'], default: 'planned' }, impressions: { type: 'int', min: 0, default: 0 }, clicks: { type: 'int', min: 0, default: 0 }, leads: { type: 'int', min: 0, default: 0 }, conversions: { type: 'int', min: 0, default: 0 }, notes: { type: 'text', max: 2000 } },
   beforeSave: async (ctx, { data }) => {
     dates(ctx, data.startDate, data.endDate); await sameClient(ctx, data.projectId, data.customerId);
-    if (Number(data.clicks ?? 0) > Number(data.impressions ?? 0) && Number(data.impressions ?? 0) > 0) ctx.fail(400, 'VALIDATION_ERROR', 'Clicks cannot be more than impressions');
+    if (Number(data.clicks ?? 0) > Number(data.impressions ?? 0) && Number(data.impressions ?? 0) > 0) ctx.fail(400, 'VALIDATION_ERROR', 'Clicks cannot be more than impressions', 'clicks');
   } };
 
 /** A photo / video shoot. A photographer cannot be booked twice at the same date and time. */
@@ -118,7 +118,7 @@ export const shootRequest: EntityDef = { key: 'shootRequest', module: 'shoots', 
 /** The conversation with a client. Staff messages are "out", messages from the client portal are "in"; neither can be edited later. */
 export const clientMessage: EntityDef = { key: 'clientMessage', module: 'clientMessages', labelEn: 'Client message', labelAr: 'رسالة عميل', titleField: '$code', subtitleField: 'direction', autoCode: 'MS-', noUpdate: true, noDelete: true, searchFields: ['body'], filterable: ['customerId', 'projectId', 'direction'], defaultSort: { field: 'createdAt', dir: 'desc' },
   fields: { customerId: { type: 'ref', entity: 'customer', required: true }, projectId: { type: 'ref', entity: 'project' }, body: { type: 'text', required: true, max: 3000 }, direction: { type: 'enum', values: ['in', 'out'], readonly: true } },
-  beforeSave: async (ctx, { data }) => { if (!String(data.body ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Write the message'); await sameClient(ctx, data.projectId, data.customerId); return { ...data, direction: ctx.userId ? 'out' : 'in' }; },
+  beforeSave: async (ctx, { data }) => { if (!String(data.body ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Write the message', 'body'); await sameClient(ctx, data.projectId, data.customerId); return { ...data, direction: ctx.userId ? 'out' : 'in' }; },
   afterSave: async (ctx, { record }) => { if (record.data.direction === 'out') await tellClient(ctx, record.data.customerId, record, 'new_message'); } };
 
 export const BUSINESS_STUDIO_ENTITIES: EntityDef[] = [servicePackage, contract, socialAccount, contentPlan, contentItem, campaign, shootRequest, clientMessage];

@@ -25,7 +25,7 @@ export const project: EntityDef = { key: 'project', module: 'projects', labelEn:
     startDate: { type: 'date' }, endDate: { type: 'date' }, budget: { type: 'money', min: 0, default: 0 }, description: { type: 'text' },
     progress: { type: 'int', readonly: true }, taskCount: { type: 'int', readonly: true }, doneCount: { type: 'int', readonly: true }, spent: { type: 'money', readonly: true }, invoiced: { type: 'money', readonly: true }, collected: { type: 'money', readonly: true } },
   beforeSave: async (ctx, { action, data, existing }) => {
-    if (data.startDate && data.endDate && String(data.startDate) > String(data.endDate)) ctx.fail(400, 'VALIDATION_ERROR', 'The end date cannot be before the start date');
+    if (data.startDate && data.endDate && String(data.startDate) > String(data.endDate)) ctx.fail(400, 'VALIDATION_ERROR', 'The end date cannot be before the start date', 'endDate');
     if (action === 'create') return { ...data, progress: 0, taskCount: 0, doneCount: 0, spent: 0, invoiced: 0, collected: 0 };
     const e = existing!.data; if (data.status === 'completed' && e.status !== 'completed' && (await ctx.find('task', { projectId: existing!.id })).some((t) => OPEN.includes(String(t.data.status)))) ctx.fail(409, 'OPEN_TASKS', 'Finish or cancel the open tasks before completing the project');
     return { ...e, ...data, progress: e.progress, taskCount: e.taskCount, doneCount: e.doneCount, spent: e.spent, invoiced: e.invoiced ?? 0, collected: e.collected ?? 0 };
@@ -50,7 +50,7 @@ export const projectCost: EntityDef = { key: 'projectCost', module: 'projectCost
 export const deliverable: EntityDef = { key: 'deliverable', module: 'deliverables', labelEn: 'Deliverable', labelAr: 'تسليم', titleField: 'title', subtitleField: 'status', searchFields: ['title'], filterable: ['projectId', 'status'], noDelete: true, immutableWhen: { field: 'status', values: ['approved'] },
   fields: { projectId: { type: 'ref', entity: 'project', required: true }, stageId: { type: 'ref', entity: 'projectStage' }, title: { type: 'string', required: true }, fileUrl: { type: 'url' }, status: { type: 'enum', values: ['draft', 'submitted', 'approved', 'rejected'], default: 'draft' }, note: { type: 'string', max: 300 }, clientNote: { type: 'text', max: 2000 }, decidedAt: { type: 'datetime', readonly: true } },
   beforeSave: async (ctx, { action, data, existing }) => {
-    if (data.stageId && (await ctx.get(String(data.stageId)))?.data.projectId !== data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'The stage belongs to another project');
+    if (data.stageId && (await ctx.get(String(data.stageId)))?.data.projectId !== data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'The stage belongs to another project', 'stageId');
     if (action === 'create') return { ...data, status: data.status === 'submitted' ? 'submitted' : 'draft' };
     const e = existing!.data; const to = String(data.status ?? e.status); if (to === e.status) return { ...e, ...data, decidedAt: e.decidedAt };
     const ok: Record<string, string[]> = { draft: ['submitted'], submitted: ['approved', 'rejected', 'draft'], rejected: ['submitted', 'draft'] }; if (!(ok[String(e.status)] ?? []).includes(to)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change deliverable from ${e.status} to ${to}`);

@@ -32,8 +32,8 @@ export const leaveRequest: EntityDef = { key: 'leaveRequest', module: 'leaves', 
   fields: { employeeId: { type: 'ref', entity: 'employee', required: true }, type: { type: 'enum', values: ['annual', 'sick', 'unpaid', 'other'], default: 'annual' }, fromDate: { type: 'date', required: true }, toDate: { type: 'date', required: true },
     days: { type: 'int', readonly: true }, reason: { type: 'text', max: 1000 }, status: { type: 'enum', values: ['pending', 'approved', 'rejected', 'cancelled'], default: 'pending' }, decidedAt: { type: 'datetime', readonly: true } },
   beforeSave: async (ctx, { action, data, existing }) => {
-    const from = String(data.fromDate), to = String(data.toDate); if (from > to) ctx.fail(400, 'VALIDATION_ERROR', 'The end date cannot be before the start date');
-    const days = daysBetween(from, to); if (days > 90) ctx.fail(400, 'VALIDATION_ERROR', 'A leave request can cover at most 90 days');
+    const from = String(data.fromDate), to = String(data.toDate); if (from > to) ctx.fail(400, 'VALIDATION_ERROR', 'The end date cannot be before the start date', 'toDate');
+    const days = daysBetween(from, to); if (days > 90) ctx.fail(400, 'VALIDATION_ERROR', 'A leave request can cover at most 90 days', 'toDate');
     const prev = existing ? String(existing.data.status) : 'pending', next = String(data.status ?? 'pending');
     if (action === 'create' && next !== 'pending') ctx.fail(409, 'INVALID_TRANSITION', 'A new leave request starts as pending');
     step(ctx, 'leave request', LV_NEXT, prev, next);
@@ -71,7 +71,7 @@ export const payrollRun: EntityDef = { key: 'payrollRun', module: 'payroll', lab
     method: { type: 'enum', values: ['cash', 'bank'], default: 'bank' }, cashAccountId: { type: 'ref', entity: 'cashAccount' }, notes: { type: 'text' },
     employeeCount: { type: 'int', readonly: true }, totalBase: { type: 'money', readonly: true }, totalNet: { type: 'money', readonly: true }, expenseId: { type: 'ref', entity: 'expense', readonly: true }, paidAt: { type: 'datetime', readonly: true } },
   beforeSave: async (ctx, { action, data, existing }) => {
-    const month = String(data.month); if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) ctx.fail(400, 'VALIDATION_ERROR', 'The month must look like 2026-12');
+    const month = String(data.month); if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) ctx.fail(400, 'VALIDATION_ERROR', 'The month must look like 2026-12', 'month');
     if ((await ctx.find('payrollRun', { month })).some((r) => r.id !== existing?.id && r.data.status !== 'cancelled')) ctx.fail(409, 'DUPLICATE', 'There is already a payroll for this month');
     const prev = existing ? String(existing.data.status) : 'draft', next = String(data.status ?? 'draft');
     if (action === 'create' && next !== 'draft') ctx.fail(409, 'INVALID_TRANSITION', 'A new payroll starts as a draft');
@@ -83,7 +83,7 @@ export const payrollRun: EntityDef = { key: 'payrollRun', module: 'payroll', lab
     const stored = new Map(((existing?.data.lines as PayLine[] | undefined) ?? []).map((l) => [l.employeeId, l] as const));
     const src: PayLine[] = fresh ? await buildLines(ctx, month) : ((data.lines as PayLine[] | undefined) ?? []).flatMap((l) => { const s = stored.get(l.employeeId); return s ? [{ ...s, allowances: l.allowances ?? s.allowances, deductions: l.deductions ?? s.deductions }] : []; });
     const lines = src.map((l) => { const base = Number(l.base ?? 0), al = Number(l.allowances ?? 0), de = Number(l.deductions ?? 0); return { ...l, base, allowances: al, deductions: de, net: Math.max(0, base + al - de) }; });
-    if (new Set(lines.map((l) => l.employeeId)).size !== lines.length) ctx.fail(400, 'VALIDATION_ERROR', 'An employee appears twice in the payroll');
+    if (new Set(lines.map((l) => l.employeeId)).size !== lines.length) ctx.fail(400, 'VALIDATION_ERROR', 'An employee appears twice in the payroll', 'lines');
     if (next === 'approved' && !lines.length) ctx.fail(409, 'EMPTY_PAYROLL', 'There is nobody to pay in this payroll');
     return { ...data, month, status: next, lines, employeeCount: lines.length, totalBase: lines.reduce((n, l) => n + l.base, 0), totalNet: lines.reduce((n, l) => n + l.net, 0) };
   },
@@ -108,7 +108,7 @@ export const performanceReview: EntityDef = { key: 'performanceReview', module: 
     overall: { type: 'int', readonly: true }, tasksDone: { type: 'int', readonly: true }, tasksOverdue: { type: 'int', readonly: true }, strengths: { type: 'text', max: 2000 }, improvements: { type: 'text', max: 2000 },
     status: { type: 'enum', values: ['draft', 'final'], default: 'draft' } },
   beforeSave: async (ctx, { data, existing }) => {
-    if (data.reviewerId && data.reviewerId === data.employeeId) ctx.fail(400, 'VALIDATION_ERROR', 'An employee cannot review themselves');
+    if (data.reviewerId && data.reviewerId === data.employeeId) ctx.fail(400, 'VALIDATION_ERROR', 'An employee cannot review themselves', 'reviewerId');
     if ((await ctx.find('performanceReview', { employeeId: data.employeeId, period: data.period })).some((r) => r.id !== existing?.id)) ctx.fail(409, 'DUPLICATE', 'This employee already has a review for this period');
     const overall = Math.round((SCORES.reduce((n, k) => n + Number(data[k]), 0) / SCORES.length) * 100); // 1.00-5.00 stored as 100-500
     const tr = await taskRecord(ctx, String(data.employeeId), today(ctx));
