@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useI18n } from '../Providers';
 import { useApp } from './AppShell';
+import { newRecordHref } from '@/lib/new-record';
 
 const GROUP_ORDER = ['customers', 'operations', 'catalog', 'inventory', 'finance', 'people', 'setup'];
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
@@ -27,7 +28,7 @@ export function QuickAdd() {
     <div ref={box} style={{ position: 'relative' }} data-tour="quickadd">
       <button className="btn sm primary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} title="Alt+N">＋ {ar ? 'إضافة' : 'Add'}</button>
       {open && <div className="dropdown" role="menu" style={{ minWidth: 240, maxHeight: 360, overflow: 'auto', insetInlineEnd: 0 }}>
-        {creatable.map((e) => <Link key={e.key} role="menuitem" href={`/app/e/${e.key}/new`} onClick={() => { setOpen(false); router.prefetch(`/app/e/${e.key}`); }}><span>{app.label(e)}</span></Link>)}</div>}
+        {creatable.map((e) => <Link key={e.key} role="menuitem" href={newRecordHref(e.key)} onClick={() => { setOpen(false); router.prefetch(`/app/e/${e.key}`); }}><span>{app.label(e)}</span></Link>)}</div>}
     </div>
   );
 }

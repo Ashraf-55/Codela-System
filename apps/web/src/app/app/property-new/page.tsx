@@ -42,7 +42,7 @@ export default function PropertyNew() {
   }
   const steps = [t('النوع والسعر والمكان', 'Type, price, place'), t('التفاصيل', 'Details'), t('الصور والفيديو', 'Photos & video'), t('مراجعة ونشر', 'Review & publish')];
   const sel = (label: string, v: string, on: (x: string) => void, opts: { v: string; l: string }[], blank = '—') => <label className="stack small">{label}<select value={v} onChange={(e) => on(e.target.value)}><option value="">{blank}</option>{opts.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</select></label>;
-  const nav = () => <div className="row between"><button className="btn" disabled={step === 1} onClick={() => setStep(step - 1)}>{t('رجوع', 'Back')}</button><button className="btn primary" disabled={step === 1 && !ok1} onClick={() => setStep(step + 1)}>{t('التالي', 'Next')}</button></div>;
+  const nav = () => <div className="row between"><button className="btn" disabled={step === 1} onClick={() => setStep(step - 1)}>{t('رجوع', 'Back')}</button><div className="row"><button className="btn" disabled={!ok1 || busy} onClick={save}>{f.publish ? t('حفظ ونشر الآن', 'Save & publish now') : t('حفظ الآن', 'Save now')}</button><button className="btn primary" disabled={step === 1 && !ok1} onClick={() => setStep(step + 1)}>{t('التالي', 'Next')}</button></div></div>; // the details, photos and review are optional: the property can be saved as soon as its type, price and place are in
 
   return (
     <>

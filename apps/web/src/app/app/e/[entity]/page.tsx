@@ -7,6 +7,7 @@ import { enumLabel, fieldLabel } from '@/lib/i18n';
 import { Cell } from '@/components/app/Cells';
 import { ErrorBox, Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
+import { newRecordHref } from '@/lib/new-record';
 
 const PAGE = 20;
 export default function EntityList() {
@@ -30,7 +31,7 @@ export default function EntityList() {
   const goNext = () => { if (meta?.nextCursor) setCursors((c) => { const n = c.slice(0, page - 1); n[page - 1] = meta.nextCursor!; return n; }); setPage(page + 1); };
   return (
     <>
-      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{app.label(def)}</h1><div className="row">{def.canExport && (['xlsx', 'csv'] as const).map((fmt) => <a key={fmt} className="btn" href={`/api/v1/tenant/p/${entity}/export.${fmt}?${new URLSearchParams([...(dq ? [['q', dq]] : []), ...Object.entries(filters).filter(([, v]) => v), ['lang', locale]]).toString()}`} download>{fmt === 'xlsx' ? (locale === 'ar' ? '📊 تصدير Excel' : '📊 Export Excel') : 'CSV'}</a>)}{entity === 'noteTemplate' && app.me.tenant.productSlug === 'medical' && def.canCreate && <ReadyTemplates onDone={res.reload} />}{def.canCreate && <Link className="btn primary" href={`/app/e/${entity}/new`}>{t('create')}</Link>}</div></div>
+      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{app.label(def)}</h1><div className="row">{def.canExport && (['xlsx', 'csv'] as const).map((fmt) => <a key={fmt} className="btn" href={`/api/v1/tenant/p/${entity}/export.${fmt}?${new URLSearchParams([...(dq ? [['q', dq]] : []), ...Object.entries(filters).filter(([, v]) => v), ['lang', locale]]).toString()}`} download>{fmt === 'xlsx' ? (locale === 'ar' ? '📊 تصدير Excel' : '📊 Export Excel') : 'CSV'}</a>)}{entity === 'noteTemplate' && app.me.tenant.productSlug === 'medical' && def.canCreate && <ReadyTemplates onDone={res.reload} />}{def.canCreate && <Link className="btn primary" href={newRecordHref(entity)}>{t('create')}</Link>}</div></div>
       <div className="row" style={{ flexWrap: 'wrap' }}>
         <input type="search" className="grow" style={{ maxWidth: 360, minWidth: 'min(100%, 220px)' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} aria-label={t('search')} />
         {def.filterable.filter((k) => ['enum', 'bool', 'ref'].includes(def.fields[k]?.type) && !def.fields[k]?.hidden).map((k) => { const f = def.fields[k]; return (
@@ -39,7 +40,7 @@ export default function EntityList() {
             {f.type === 'enum' && f.values!.map((o) => <option key={o} value={o}>{enumLabel(o, locale, f)}</option>)}{f.type === 'bool' && <><option value="true">{t('yes')}</option><option value="false">{t('no')}</option></>}
             {f.type === 'ref' && app.refOptions(f.entity!).map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>); })}
       </div>
-      {res.error ? <ErrorBox error={res.error} retry={res.reload} /> : res.loading && !res.data ? <Loading /> : !res.data?.data.length ? <div className="card" style={{ textAlign: 'center' }}><p className="muted">{t('empty')}</p>{def.canCreate && <Link className="btn primary" href={`/app/e/${entity}/new`}>{t('create')}</Link>}</div> : (
+      {res.error ? <ErrorBox error={res.error} retry={res.reload} /> : res.loading && !res.data ? <Loading /> : !res.data?.data.length ? <div className="card" style={{ textAlign: 'center' }}><p className="muted">{t('empty')}</p>{def.canCreate && <Link className="btn primary" href={newRecordHref(entity)}>{t('create')}</Link>}</div> : (
         <div className="table-wrap"><table><thead><tr>
           {def.autoCode && <th className={`sortable`} onClick={() => setSort({ f: 'code', d: sort?.f === 'code' && sort.d === 'asc' ? 'desc' : 'asc' })}>{t('code')}</th>}
           {def.titleField !== '$code' && <th className="sortable" onClick={() => setSort({ f: def.titleField, d: sort?.f === def.titleField && sort.d === 'asc' ? 'desc' : 'asc' })}>{fieldLabel(def.titleField, locale, def.fields[def.titleField])}</th>}

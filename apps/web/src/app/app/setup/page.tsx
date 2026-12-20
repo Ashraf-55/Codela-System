@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { Loading, useApp, useAsync } from '@/components/app/AppShell';
 import { useI18n } from '@/components/Providers';
+import { newRecordHref } from '@/lib/new-record';
 
 // the few records every product needs before it is usable (same list the dashboard checklist uses)
 const CORE: Record<string, string[]> = {
@@ -33,7 +34,7 @@ export default function Setup() {
   const lead = isSalon ? [{ id: 'profile', ok: manual.includes('profile'), href: '/app/settings', title: L('هوية النشاط: الاسم والدولة والعملة والتوقيت', 'Business identity: name, country, currency and time zone'), hint: L('راجع بيانات نشاطك في الإعدادات ثم ارجع هنا.', 'Review your business details in settings, then come back.'), manual: true }] : [];
   const steps = [...lead, ...keys.flatMap((k) => (isSalon && k === 'staff' ? [k, 'staffSkills'] : [k])).map((k) => k === 'staffSkills'
       ? { id: k, ok: !!done[k], href: '/app/e/staff', title: L('اربط الموظفين بالخدمات التي يؤدونها', 'Link staff to the services they perform'), hint: L('افتح الموظف وأضف الخدمات في حقل المهارات، وإلا لن تظهر له مواعيد.', 'Open a staff member and add services in the skills field, otherwise no slots will be offered.') }
-      : { id: k, ok: !!done[k], href: `/app/e/${k}/new`, title: `${L('أضف', 'Add')}: ${app.label(app.entity(k)!)}`, hint: L('أدخل الأساسيات فقط الآن، ويمكنك إكمال التفاصيل لاحقًا.', 'Enter the basics now; you can complete the details later.') }),
+      : { id: k, ok: !!done[k], href: newRecordHref(k), title: `${L('أضف', 'Add')}: ${app.label(app.entity(k)!)}`, hint: L('أدخل الأساسيات فقط الآن، ويمكنك إكمال التفاصيل لاحقًا.', 'Enter the basics now; you can complete the details later.') }),
     { id: 'site', ok: published, href: '/app/site', title: L('خصّص موقعك وانشره', 'Customise and publish your website'), hint: L('اختر الشكل والمحتوى ثم اضغط نشر.', 'Pick the look and content, then press publish.') }];
   const pending = steps.filter((s) => !s.ok && !skipped.includes(s.id)); const current = pending[0]; const doneCount = steps.filter((s) => s.ok).length;
   const skip = (id: string) => { const next = [...skipped, id]; setSkipped(next); try { localStorage.setItem(skipKey, JSON.stringify(next)); } catch { /* ignore */ } };
