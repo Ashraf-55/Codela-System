@@ -30,7 +30,7 @@ export const supplierBill: EntityDef = { key: 'supplierBill', module: 'supplierB
       if ((await ctx.find('supplierBill', { supplierId: data.supplierId })).some((b) => String(b.data.billNo).toLowerCase() === String(data.billNo).toLowerCase() && b.data.status !== 'void')) ctx.fail(409, 'CONFLICT', 'This supplier bill number was already entered');
       const total = (data.lines as BLine[]).reduce((a, l) => a + Number(l.amount), 0);
       if (data.purchaseOrderId) {
-        const po = (await ctx.get(String(data.purchaseOrderId)))!; if (po.data.supplierId !== data.supplierId) ctx.fail(400, 'VALIDATION_ERROR', 'The purchase order belongs to another supplier');
+        const po = (await ctx.get(String(data.purchaseOrderId)))!; if (po.data.supplierId !== data.supplierId) ctx.fail(400, 'VALIDATION_ERROR', 'The purchase order belongs to another supplier', 'purchaseOrderId');
         const billed = (await ctx.find('supplierBill', { purchaseOrderId: po.id })).filter((b) => b.data.status !== 'void').reduce((a, b) => a + Number(b.data.total), 0);
         if (billed + total > await receivedValue(ctx, po)) ctx.fail(409, 'BILL_EXCEEDS_RECEIVED', 'The bill is for more than the goods received on this order');
       }
@@ -65,7 +65,7 @@ export const purchaseReturn: EntityDef = { key: 'purchaseReturn', module: 'purch
     const seen = new Set<string>(); let value = 0;
     for (const l of data.lines as Qty[]) {
       const ord = (po.data.lines as PoLine[]).find((x) => x.partId === l.partId); if (!ord) ctx.fail(409, 'NOT_ORDERED', 'This part is not on the purchase order');
-      if (seen.has(l.partId)) ctx.fail(400, 'VALIDATION_ERROR', 'Each part can appear once in a return'); seen.add(l.partId);
+      if (seen.has(l.partId)) ctx.fail(400, 'VALIDATION_ERROR', 'Each part can appear once in a return', 'lines'); seen.add(l.partId);
       const can = (got.get(l.partId) ?? 0) - (back.get(l.partId) ?? 0); if (l.qty > can) ctx.fail(409, 'RETURN_TOO_MANY', `Only ${can} can still be returned`);
       value += l.qty * ord!.unitCost;
     }
