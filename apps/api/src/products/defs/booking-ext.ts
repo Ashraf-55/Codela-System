@@ -70,7 +70,7 @@ export const stockMovement: EntityDef = { key: 'stockMovement', module: 'invento
     reason: { type: 'string' }, unitCost: { type: 'money', readonly: true }, appointmentId: { type: 'ref', entity: 'appointment', readonly: true },
     branchId: { type: 'ref', entity: 'branch' }, purchaseOrderId: { type: 'ref', entity: 'purchaseOrder', readonly: true } }, // the branch's store (none = the main store)
   beforeSave: async (ctx, { data }) => {
-    if (data.type === 'consume') ctx.fail(400, 'VALIDATION_ERROR', 'Service usage is recorded automatically when a visit is completed');
+    if (data.type === 'consume') ctx.fail(400, 'VALIDATION_ERROR', 'Service usage is recorded automatically when a visit is completed', 'type');
     const p = (await ctx.get(String(data.productId)))!; const cur = Number(p.data.stock ?? 0);
     if (!PLUS.includes(String(data.type))) { const here = (await stockByBranch(ctx.db, ctx.tenantId, p.id)).find((x) => (x.branchId ?? '') === String(data.branchId ?? ''))?.qty ?? 0; if (Number(data.qty) > here) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${Math.max(0, here)} in stock for ${p.data.name} in this branch`); }
     if (!PLUS.includes(String(data.type)) && Number(data.qty) > cur) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${cur} in stock for ${p.data.name}`);

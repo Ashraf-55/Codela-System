@@ -92,7 +92,7 @@ export const purchaseOrder: EntityDef = { key: 'purchaseOrder', module: 'purchas
     total: { type: 'money', readonly: true }, status: { type: 'enum', values: ['draft', 'ordered', 'received', 'cancelled'], default: 'draft' }, receivedAt: { type: 'datetime', readonly: true }, notes: { type: 'text', max: 1000 } },
   beforeSave: async (ctx, { action, data, existing }) => {
     const lines = (data.lines as { productId: string; qty: number; unitCost: number }[] | undefined) ?? [];
-    if (!lines.length) ctx.fail(400, 'VALIDATION_ERROR', 'Add at least one item');
+    if (!lines.length) ctx.fail(400, 'VALIDATION_ERROR', 'Add at least one item', 'lines');
     if (action === 'update' && existing!.data.status !== 'draft' && JSON.stringify(lines) !== JSON.stringify(existing!.data.lines)) ctx.fail(409, 'IMMUTABLE', 'An ordered purchase cannot be changed; cancel it and make a new one');
     for (const l of lines) { const p = await ctx.get(l.productId); if (!p || p.entityType !== 'product') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown product'); }
     return { ...data, total: lines.reduce((a, l) => a + Number(l.qty) * Number(l.unitCost), 0) };

@@ -26,10 +26,10 @@ const staff: EntityDef = { key: 'staff', module: 'staffMembers', labelEn: 'Staff
 export const OWN_STAFF = { roles: ['service_staff'], field: 'staffId', from: 'staff' };
 const schedule: EntityDef = { key: 'schedule', module: 'schedules', labelEn: 'Working schedule', labelAr: 'جدول عمل', titleField: 'weekday', filterable: ['staffId', 'weekday'], ownRows: OWN_STAFF,
   fields: { staffId: { type: 'ref', entity: 'staff', required: true }, weekday: { type: 'int', min: 0, max: 6, required: true }, from: { type: 'time', required: true }, to: { type: 'time', required: true } },
-  beforeSave: (ctx, { data }) => { if (hm(String(data.from)) >= hm(String(data.to))) ctx.fail(400, 'VALIDATION_ERROR', 'from must be before to'); } };
+  beforeSave: (ctx, { data }) => { if (hm(String(data.from)) >= hm(String(data.to))) ctx.fail(400, 'VALIDATION_ERROR', 'from must be before to', 'to'); } };
 const timeOff: EntityDef = { key: 'timeOff', module: 'timeOff', labelEn: 'Time off', labelAr: 'إجازة', titleField: 'reason', filterable: ['staffId'], ownRows: OWN_STAFF,
   fields: { staffId: { type: 'ref', entity: 'staff', required: true }, fromDate: { type: 'date', required: true }, toDate: { type: 'date', required: true }, reason: { type: 'string' } },
-  beforeSave: (ctx, { data }) => { if (String(data.toDate) < String(data.fromDate)) ctx.fail(400, 'VALIDATION_ERROR', 'toDate cannot be before fromDate'); } };
+  beforeSave: (ctx, { data }) => { if (String(data.toDate) < String(data.fromDate)) ctx.fail(400, 'VALIDATION_ERROR', 'toDate cannot be before fromDate', 'toDate'); } };
 const customer = customerEntity('bookingCustomers', { name: field.name(), phone: field.phone({ required: true, unique: true }), email: field.email(), notes: field.notes(), points: { type: 'int', readonly: true },
   acceptsMarketing: { type: 'bool', default: true } }); // offers and campaigns only go to customers who accept them
 const policy: EntityDef = { key: 'policy', module: 'policies', labelEn: 'Cancellation policy', labelAr: 'سياسة الإلغاء', titleField: 'name',
@@ -288,7 +288,7 @@ export const booking: ProductDef = {
     { key: 'waitlist', method: 'POST', write: true, status: 201, handler: async (ctx, b) => {
       const svc = await ctx.get(String(b.serviceId ?? '')); if (!svc || svc.entityType !== 'service' || svc.data.active === false) ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown service');
       const v = validateData({ fields: custFields }, b.customer, { partial: false }); if (Object.keys(v.errors).length) ctx.fail(400, 'VALIDATION_ERROR', Object.entries(v.errors).map(([k, m]) => `${k} ${m}`).join('; '));
-      const date = String(b.date ?? ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) ctx.fail(400, 'VALIDATION_ERROR', 'date must be YYYY-MM-DD');
+      const date = String(b.date ?? ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) ctx.fail(400, 'VALIDATION_ERROR', 'date must be YYYY-MM-DD', 'date');
       if (date < (await tenantLocalNow(ctx)).date) ctx.fail(409, 'PAST_DATE', 'The appointment time is in the past');
       const cust = (await ctx.find('customer', { phone: v.data.phone }))[0] ?? await ctx.createFull('customer', v.data);
       if ((await ctx.find('waitlistEntry', { customerId: cust.id, serviceId: svc!.id, date })).some((w) => ['waiting', 'notified'].includes(String(w.data.status)))) ctx.fail(409, 'CONFLICT', 'You are already on the waitlist for this day');

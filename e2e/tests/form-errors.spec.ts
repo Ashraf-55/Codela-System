@@ -36,6 +36,7 @@ const CASES: Case[] = [
   { product: 'restaurant', entity: 'modifierGroup', fill: { name: 'Sauces', minSelect: '3', maxSelect: '1' }, field: 'minSelect' },
   { product: 'learning', entity: 'feeDiscountRule', fill: { name: 'Siblings', kind: 'fixed' }, field: 'amount' },
   { product: 'construction', entity: 'project', setup: async (mk) => ({ client: await mk('client', { name: 'Nile Co' }) }), fill: (ids) => ({ name: 'Tower', clientId: ids.client, startDate: '2026-12-10', endDate: '2026-12-01' }), field: 'endDate' },
+  { product: 'booking', entity: 'timeOff', setup: async (mk) => ({ staff: await mk('staff', { name: 'Hala' }) }), fill: (ids) => ({ staffId: ids.staff, fromDate: '2026-12-10', toDate: '2026-12-01' }), field: 'toDate' },
   { product: 'automotive', entity: 'carModel', setup: async (mk) => ({ make: await mk('supportedMake', { make: 'Toyota' }) }), fill: (ids) => ({ makeId: ids.make, name: 'Corolla', yearFrom: '2020', yearTo: '2010' }), field: 'yearTo' },
 ];
 for (const c of CASES) for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
