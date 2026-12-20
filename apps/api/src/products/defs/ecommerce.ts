@@ -78,7 +78,7 @@ const coupon: EntityDef = { key: 'coupon', module: 'coupons', labelEn: 'Coupon',
   fields: { code: { type: 'string', required: true, unique: true, max: 40 }, type: { type: 'enum', values: ['percent', 'fixed'], required: true }, value: { type: 'int', min: 1, required: true },
     minOrder: { type: 'money', default: 0 }, maxUses: { type: 'int', min: 1 }, usedCount: { type: 'int', readonly: true }, startsAt: { type: 'date' }, endsAt: { type: 'date' }, active: { type: 'bool', default: true } },
   beforeSave: (ctx, { action, data, existing }) => {
-    if (data.type === 'percent' && Number(data.value) > 100) ctx.fail(400, 'VALIDATION_ERROR', 'percent value cannot exceed 100');
+    if (data.type === 'percent' && Number(data.value) > 100) ctx.fail(400, 'VALIDATION_ERROR', 'percent value cannot exceed 100', 'value');
     return { ...data, code: String(data.code).toUpperCase(), usedCount: action === 'create' ? 0 : existing!.data.usedCount };
   } };
 
@@ -88,7 +88,7 @@ interface Item { variantId: string; sku: string; name: string; unitPrice: number
 export async function computeOrder(ctx: Reader, input: { lines: { variantId: string; qty: number }[]; couponCode?: unknown; shippingMethodId?: unknown; taxBp?: unknown; city?: unknown; shipCity?: unknown }) {
   const merged = new Map<string, number>();
   for (const l of input.lines ?? []) merged.set(l.variantId, (merged.get(l.variantId) ?? 0) + Number(l.qty));
-  if (!merged.size) ctx.fail(400, 'VALIDATION_ERROR', 'lines are required');
+  if (!merged.size) ctx.fail(400, 'VALIDATION_ERROR', 'lines are required', 'lines');
   const items: Item[] = [];
   for (const [id, qty] of merged) {
     const v = await ctx.get(id); if (!v || v.entityType !== 'variant') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown variant');
@@ -223,12 +223,12 @@ const returnRequest: EntityDef = { key: 'returnRequest', module: 'returns', labe
       if (next === 'exchanged') { // an exchange ends with a replacement order for the same customer, never with money going out
         if (existing!.data.kind !== 'exchange') ctx.fail(409, 'INVALID_TRANSITION', 'Only an exchange request can be completed as exchanged');
         const rep = data.replacementOrderId ? await ctx.get(String(data.replacementOrderId)) : undefined; const orig = (await ctx.get(String(existing!.data.orderId)))!;
-        if (!rep || rep.entityType !== 'order' || rep.data.customerId !== orig.data.customerId || rep.id === orig.id) ctx.fail(400, 'VALIDATION_ERROR', "replacementOrderId must be another order of the same customer");
+        if (!rep || rep.entityType !== 'order' || rep.data.customerId !== orig.data.customerId || rep.id === orig.id) ctx.fail(400, 'VALIDATION_ERROR', "replacementOrderId must be another order of the same customer", 'replacementOrderId');
         return { ...existing!.data, status: 'exchanged', replacementOrderId: rep!.id };
       }
       if (next === 'refunded') {
         if (existing!.data.kind === 'exchange') ctx.fail(409, 'INVALID_TRANSITION', 'An exchange is not refunded');
-        if (data.refundAmount === undefined) ctx.fail(400, 'VALIDATION_ERROR', 'refundAmount is required to refund');
+        if (data.refundAmount === undefined) ctx.fail(400, 'VALIDATION_ERROR', 'refundAmount is required to refund', 'refundAmount');
         const o = (await ctx.get(String(data.orderId)))!;
         if (Number(data.refundAmount) > Number(o.data.total) - await sumRefunds(ctx, o.id)) ctx.fail(409, 'OVER_REFUND', 'Refund exceeds the amount paid');
       }
@@ -260,7 +260,7 @@ const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payme
   beforeSave: async (ctx, { data }) => {
     const o = (await ctx.get(String(data.orderId)))!; if (['cancelled', 'returned'].includes(String(o.data.status)) || o.data.paymentStatus === 'refunded') ctx.fail(409, 'NOT_PAYABLE', 'This order cannot take payments');
     const paid = (await ctx.find('payment', { orderId: o.id })).reduce((a, x) => a + Number(x.data.amount), 0); const rest = Number(o.data.total) - paid;
-    if (Number(data.amount) <= 0) ctx.fail(400, 'VALIDATION_ERROR', 'amount must be positive'); if (Number(data.amount) > rest) ctx.fail(409, 'OVERPAYMENT', `Only ${rest} is outstanding`);
+    if (Number(data.amount) <= 0) ctx.fail(400, 'VALIDATION_ERROR', 'amount must be positive', 'amount'); if (Number(data.amount) > rest) ctx.fail(409, 'OVERPAYMENT', `Only ${rest} is outstanding`);
   },
   afterSave: async (ctx, { record }) => { const o = (await ctx.get(String(record.data.orderId)))!; const paid = (await ctx.find('payment', { orderId: o.id })).reduce((a, x) => a + Number(x.data.amount), 0); if (paid >= Number(o.data.total) && o.data.paymentStatus === 'unpaid') await markPaid(ctx, o); } };
 const policy: EntityDef = { key: 'policy', module: 'policies', labelEn: 'Store policy', labelAr: 'سياسة المتجر', titleField: 'title', searchFields: ['title'], filterable: ['kind', 'active'], defaultSort: { field: 'position', dir: 'asc' },

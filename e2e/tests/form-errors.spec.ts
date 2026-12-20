@@ -32,6 +32,7 @@ type Case = { product: string; entity: string; setup?: (mk: (e: string, d: objec
 const CASES: Case[] = [
   { product: 'medical', entity: 'appointmentType', fill: { name: 'Checkup', color: 'red' }, field: 'color' },
   { product: 'realestate', entity: 'expense', fill: { category: 'marketing', amount: '0' }, field: 'amount' },
+  { product: 'ecommerce', entity: 'coupon', fill: { code: 'TEN', type: 'percent', value: '150' }, field: 'value' },
 ];
 for (const c of CASES) for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
   test(`${c.product}: ${c.entity} form marks «${c.field}» when its rule fails [${locale} ${w}px]`, async ({ browser, baseURL }) => {
