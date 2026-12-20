@@ -527,6 +527,13 @@ export const jobRuns = pgTable('job_runs', {
   error: text('error'),
 }, (t) => [uniqueIndex('job_runs_running_uq').on(t.name).where(sql`${t.status} = 'running'`), index('job_runs_name_ix').on(t.name, t.startedAt)]);
 
+/** Rate-limiter counters shared by every API instance (RATE_LIMIT_STORE=database): one row per limiter and client, reset when reset_at (ms) passes. */
+export const rateLimitHits = pgTable('rate_limit_hits', {
+  key: text('key').primaryKey(),
+  count: bigint('count', { mode: 'number' }).notNull(),
+  resetAt: bigint('reset_at', { mode: 'number' }).notNull(),
+}, (t) => [index('rate_limit_hits_reset_ix').on(t.resetAt)]);
+
 // ---------- Codela AI (CODELA 2.0 phase 2, migration 0033) ----------
 /** Per business: the assistant is off until the owner turns it on; an optional lower monthly cap; the separate consent for medical data. */
 export const aiSettings = pgTable('ai_settings', {
@@ -603,7 +610,8 @@ export type AutomationAction =
   | { type: 'notify_team'; title: string; body?: string }
   | { type: 'notify_customer'; via?: string }
   | { type: 'set_field'; field: string; value: unknown }
-  | { type: 'create_record'; entity: string; data: Record<string, AutomationValue> };
+  | { type: 'create_record'; entity: string; data: Record<string, AutomationValue> }
+  | { type: 'send_webhook'; endpointId: string }; // to one of the business's webhook endpoints (Codela Connect)
 export const automationRules = pgTable('automation_rules', {
   id: id(),
   tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
@@ -656,4 +664,20 @@ export const customReports = pgTable('custom_reports', {
   createdBy: text('created_by'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index('custom_reports_tenant_ix').on(t.tenantId, t.createdAt)]);
+  // Advanced reports (migration 0038): a scheduled export runs with the permissions of the person who scheduled it
+  schedule: json('schedule').$type<ReportSchedule>(),
+  nextRunAt: text('next_run_at'),
+}, (t) => [index('custom_reports_tenant_ix').on(t.tenantId, t.createdAt), index('custom_reports_due_ix').on(t.nextRunAt)]);
+export interface ReportSchedule { every: 'daily' | 'weekly' | 'monthly'; by: string }
+/** A scheduled report's figures at the time it ran (Advanced reports, migration 0038): kept so the business can download or compare them later. */
+export interface ReportExportRow { key: string; labelAr: string; labelEn: string; value: number }
+export const reportExports = pgTable('report_exports', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  reportId: text('report_id').notNull(), // no foreign key: an export stays when its report is deleted
+  name: text('name').notNull(),
+  money: boolean('money').notNull().default(false),
+  rows: json('rows').$type<ReportExportRow[]>().notNull(),
+  createdBy: text('created_by'),
+  createdAt: createdAt(),
+}, (t) => [index('report_exports_tenant_ix').on(t.tenantId, t.createdAt), index('report_exports_report_ix').on(t.reportId, t.createdAt)]);

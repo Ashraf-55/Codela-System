@@ -153,15 +153,15 @@ describe('automation: permissions', () => {
       expect((await t.agent.get(A)).body.meta.webhooks).toEqual([{ id: ep.id, label: 'CRM' }]);
       const r = (await send(ep.id)).body.data as { id: string };
       const c = (await t.create('customer', { name: 'Mona', email: 'mona@x.test' })).body.data;
-      const rows = () => db.select().from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, t.tenantId), eq(notificationOutbox.template, 'automation.triggered'))).all();
-      expect(rows().map((x) => [x.toAddr, x.status, (x.payload as { rule: { id: string } }).rule.id, (x.payload as { data: { id: string; entity: string } }).data.id])).toEqual([[ep.id, 'queued', r.id, c.id]]);
-      db.update(webhookEndpoints).set({ status: 'disabled' }).where(eq(webhookEndpoints.id, ep.id)).run();
+      const rows = async () => await db.select().from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, t.tenantId), eq(notificationOutbox.template, 'automation.triggered')));
+      expect((await rows()).map((x) => [x.toAddr, x.status, (x.payload as { rule: { id: string } }).rule.id, (x.payload as { data: { id: string; entity: string } }).data.id])).toEqual([[ep.id, 'queued', r.id, c.id]]);
+      await db.update(webhookEndpoints).set({ status: 'disabled' }).where(eq(webhookEndpoints.id, ep.id));
       expect((await t.create('customer', { name: 'Off' })).status).toBe(201); // the save stands; the run fails and says why
-      const emp = db.select().from(users).where(eq(users.email, 'emp@aw2.test')).get()!;
-      db.update(webhookEndpoints).set({ status: 'active' }).where(eq(webhookEndpoints.id, ep.id)).run(); db.update(automationRules).set({ ownerId: emp.id }).where(eq(automationRules.id, r.id)).run();
+      const emp = (await getOne(db.select().from(users).where(eq(users.email, 'emp@aw2.test'))))!;
+      await db.update(webhookEndpoints).set({ status: 'active' }).where(eq(webhookEndpoints.id, ep.id)); await db.update(automationRules).set({ ownerId: emp.id }).where(eq(automationRules.id, r.id));
       await t.create('customer', { name: 'Emp' });
-      expect(runs(db, t).map((x) => [x.status, (x.detail as { error?: { code: string }; missing?: string }).error?.code ?? (x.detail as { missing?: string }).missing ?? null])).toEqual([['ok', null], ['failed', 'CONFLICT'], ['no_permission', 'developers.manage']]);
-      expect(rows()).toHaveLength(1);
+      expect((await runs(db, t)).map((x) => [x.status, (x.detail as { error?: { code: string }; missing?: string }).error?.code ?? (x.detail as { missing?: string }).missing ?? null])).toEqual([['ok', null], ['failed', 'CONFLICT'], ['no_permission', 'developers.manage']]);
+      expect(await rows()).toHaveLength(1);
     } finally { delete process.env.SECRETS_KEY; }
   });
   it('an owner whose account is suspended or disabled no longer runs rules (the one member check: activeRole)', async () => {

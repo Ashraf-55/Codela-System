@@ -10,7 +10,7 @@ import { setup, tenantClient, employeeAgent, type TC } from './_helpers';
  */
 let ctx: ReturnType<typeof setup>;
 beforeEach(() => { ctx = setup(); });
-const biz = (slug = 'alpha') => tenantClient(ctx.app, slug, 'business');
+const biz = async (slug = 'alpha') => await tenantClient(ctx.app, slug, 'business');
 
 async function issuedInvoice(b: TC) {
   const cust = (await b.create('customer', { name: 'Acme Co', phone: '01001234567' })).body.data;

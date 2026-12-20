@@ -15,6 +15,13 @@
       "when": 1797708586750,
       "tag": "0001_sqlite_semantics",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797755151170,
+      "tag": "0002_reports_rate_limits",
+      "breakpoints": true
     }
   ]
 }
