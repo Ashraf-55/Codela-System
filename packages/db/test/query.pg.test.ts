@@ -4,7 +4,7 @@ import pg from 'pg';
 import { eq, sql } from 'drizzle-orm';
 import { createPgDb } from '../src/client.pg';
 import { tenants, records } from '../src/schema.pg';
-import { getOne, rawGet, runQuery, uniqueViolation, withTransaction } from '../src/query';
+import { DIALECT, getOne, rawGet, runQuery, uniqueViolation, withTransaction } from '../src/query';
 import { json } from '../src/json';
 import type { Db } from '../src/client';
 
@@ -69,7 +69,8 @@ describe.skipIf(!ADMIN)('async data-layer primitives on PostgreSQL', () => {
     expect((await getOne(db.select().from(R).where(eq(R.id, 'ctr'))))!.data).toEqual({ n: 12 });
   });
 
-  it('json.* reads keys of a JSON column as SQLite does (true is 1, numbers add up, the key order of the stored JSON is kept)', async () => {
+  // json.* emits SQL for the database in use (DIALECT), so this one runs in the PostgreSQL test run
+  it.skipIf(DIALECT !== 'pg')('json.* reads keys of a JSON column as SQLite does (true is 1, numbers add up, the key order of the stored JSON is kept)', async () => {
     await db.insert(R).values({ id: 'j1', tenantId: 'a', entityType: 'x', data: { kind: 'gold', n: 3, vip: true, b: 1, a: 2 }, code: null });
     await db.insert(R).values({ id: 'j2', tenantId: 'a', entityType: 'x', data: { kind: 'silver', n: '4', vip: false }, code: null });
     const ids = async (cond: ReturnType<typeof sql>) => (await db.select({ id: R.id }).from(R).where(sql`${R.entityType} = 'x' and ${cond}`)).map((r) => r.id).sort();

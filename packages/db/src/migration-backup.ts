@@ -47,7 +47,17 @@ export class MigrationsPendingError extends Error {}
 export const migrationsPending = (pending: string[]) => new MigrationsPendingError(`${pending.length} migration(s) (${pending.join(', ')}) are not applied yet and this instance does not migrate (MIGRATE_ON_START=0). Start the instance that migrates first; this one will start once they are applied.`);
 
 const stampOf = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
-const PREMIGRATE = /^codela-premigrate-\d{8}-\d{6}-at-[\w-]+\.db$/;
+const PREMIGRATE = /^codela-premigrate-\d{8}-\d{6}-at-[\w-]+\.(db|pgdump)$/;
+/** Where the pre-migration copy goes (`ext`: db for SQLite, pgdump for PostgreSQL); two starts in the same second never collide. */
+export function premigrateTarget(dir: string, lastApplied: string | null, ext: 'db' | 'pgdump', now = new Date()): string {
+  const base = path.join(dir, `codela-premigrate-${stampOf(now)}-at-${(lastApplied ?? 'none').split('_')[0]}`);
+  let dest = `${base}.${ext}`; for (let i = 2; existsSync(dest); i++) dest = `${base}-${i}.${ext}`; return dest;
+}
+/** Keeps the newest N pre-migration copies (BACKUP_KEEP), never `dest` (the one just written). */
+export function prunePremigrate(dir: string, dest: string, keep = backupKeep()) {
+  for (const f of readdirSync(dir).filter((n) => PREMIGRATE.test(n)).sort().reverse().slice(Math.max(1, keep))) if (path.join(dir, f) !== dest) rmSync(path.join(dir, f), { force: true });
+}
+export const premigrateFailed = (e: unknown, pending: string[]) => new PreMigrationBackupError(`pre-migration backup failed: ${(e as Error).message}. ${pending.length} pending migration(s) (${pending.join(', ')}) were NOT applied. Fix BACKUP_DIR or free disk space and start again.`);
 
 /**
  * Called by createDb before migrate(): a database that already has migrations and is about to get new ones is copied first.
@@ -58,19 +68,15 @@ export function backupBeforeMigrate(sqlite: Database.Database, file: string, o: 
   const st = migrationStatus(sqlite, o.folder);
   if (st.applied === 0 || st.pending.length === 0) return null; // a new database has nothing to lose; an up-to-date one has nothing to apply
   const dir = o.dir ?? defaultBackupDir(); const t0 = Date.now();
-  const at = (st.lastApplied ?? 'none').split('_')[0];
-  const base = path.join(dir, `codela-premigrate-${stampOf(o.now ?? new Date())}-at-${at}`);
-  let dest = `${base}.db`; for (let i = 2; existsSync(dest); i++) dest = `${base}-${i}.db`; // two starts in the same second never collide
+  const dest = premigrateTarget(dir, st.lastApplied, 'db', o.now);
   try {
     mkdirSync(dir, { recursive: true });
     const size = statSync(file).size; const fs = statfsSync(dir); const free = Number(fs.bavail) * Number(fs.bsize);
     if (free < size * 1.1 + 16 * 1024 * 1024) throw new Error(`not enough free disk space in ${dir} (${Math.round(free / 1048576)} MB free, the database is ${Math.round(size / 1048576)} MB)`);
     snapshotSqlite(sqlite, dest);
   } catch (e) {
-    throw new PreMigrationBackupError(`pre-migration backup failed: ${(e as Error).message}. ${st.pending.length} pending migration(s) (${st.pending.join(', ')}) were NOT applied. Fix BACKUP_DIR or free disk space and start again.`);
+    throw premigrateFailed(e, st.pending);
   }
-  // keep the newest N pre-migration copies (BACKUP_KEEP), never the one just written
-  const keep = Math.max(1, o.keep ?? backupKeep());
-  for (const f of readdirSync(dir).filter((n) => PREMIGRATE.test(n)).sort().reverse().slice(keep)) if (path.join(dir, f) !== dest) rmSync(path.join(dir, f), { force: true });
+  prunePremigrate(dir, dest, o.keep ?? backupKeep());
   return { file: dest, pending: st.pending, ms: Date.now() - t0 };
 }

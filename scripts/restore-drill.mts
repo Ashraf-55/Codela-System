@@ -18,30 +18,43 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateX25519Identity, identityToRecipient } from 'age-encryption';
 import Database from 'better-sqlite3';
+import pg from 'pg';
+import { createPgDatabase, dropPgDatabase, isPgUrl, pgCounts, pgDatabaseUrl } from '@codela/db';
 import { databaseCounts } from '../apps/api/src/backup';
 import { getObject, s3ConfigFromEnv } from '../apps/api/src/s3';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const W = mkdtempSync(path.join(tmpdir(), 'codela-drill-')); const DB = path.join(W, 'live.db'); const UP = path.join(W, 'uploads'); const OUT = path.join(W, 'backups');
+const W = mkdtempSync(path.join(tmpdir(), 'codela-drill-')); const UP = path.join(W, 'uploads'); const OUT = path.join(W, 'backups');
+// PostgreSQL (DATABASE_URL=postgres://… of a server whose user may create databases): the same drill on two NEW databases, live and restored
+const PG = isPgUrl(process.env.DATABASE_URL ?? '') ? process.env.DATABASE_URL! : null; const tag = `codela_drill_${Date.now()}`;
+const DB = PG ? pgDatabaseUrl(PG, tag) : path.join(W, 'live.db');
+const NEWDB = PG ? pgDatabaseUrl(PG, `${tag}_restored`) : path.join(W, 'restored', 'codela.db');
+const dbEnv = (t: string): Record<string, string> => (PG ? { DATABASE_URL: t } : { DATABASE_FILE: t, DATABASE_URL: '' });
+/** One query on either database ($1, $2 … placeholders). */
+async function q<T>(t: string, sqlText: string, params: unknown[] = []): Promise<T[]> {
+  if (PG) { const c = new pg.Client({ connectionString: t }); await c.connect(); try { return (await c.query(sqlText, params)).rows as T[]; } finally { await c.end(); } }
+  const d = new Database(t); try { const st = d.prepare(sqlText.replace(/\$\d+/g, '?')); return (st.reader ? st.all(...params) : (st.run(...params), [])) as T[]; } finally { d.close(); }
+}
+const countsOf = async (t: string) => { if (!PG) return databaseCounts(t); const c = new pg.Client({ connectionString: t }); await c.connect(); try { return await pgCounts(c); } finally { await c.end(); } };
+if (PG) await createPgDatabase(PG, tag);
 const fail = (m: string): never => { console.error(`restore drill: FAILED: ${m}`); process.exit(1); };
 const run = (args: string[], env: Record<string, string>) => { const r = spawnSync('npm', args, { cwd: ROOT, env: { ...process.env, ...env }, encoding: 'utf8' }); if (r.status !== 0) fail(`npm ${args.join(' ')}\n${r.stdout}\n${r.stderr}`); return r.stdout; };
 const sha = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex');
 const filesUnder = (d: string) => readdirSync(d, { recursive: true }).map(String).filter((f) => statSync(path.join(d, f)).isFile()).sort();
 
-console.log(`restore drill in ${W}`);
-run(['run', 'seed:demo'], { DATABASE_FILE: DB, NODE_ENV: 'development' });
+console.log(`restore drill in ${W}${PG ? ` on PostgreSQL (databases ${tag}, ${tag}_restored)` : ''}`);
+run(['run', 'seed:demo'], { ...dbEnv(DB), NODE_ENV: 'development' });
 // a few uploaded files, registered exactly as the API registers them (files rows + bytes under <tenant>/<key>)
 const DR = process.argv.includes('--dr');
-const d = new Database(DB); const tenants = d.prepare("select id, slug from tenants order by slug limit 3").all() as { id: string; slug: string }[];
-tenants.forEach((t, i) => { const body = Buffer.from(`%PDF-1.7\n% drill file ${i}\n`); const key = `${createHash('md5').update(String(i)).digest('hex')}.pdf`; mkdirSync(path.join(UP, t.id), { recursive: true }); writeFileSync(path.join(UP, t.id, key), body);
-  d.prepare("insert into files (id, tenant_id, purpose, original_name, mime, size, sha256, storage_key, visibility) values (?, ?, 'document', 'drill.pdf', 'application/pdf', ?, ?, ?, 'private')").run(crypto.randomUUID(), t.id, body.length, createHash('sha256').update(body).digest('hex'), key); });
-d.close();
-const before = databaseCounts(DB);
+const tenants = await q<{ id: string; slug: string }>(DB, 'select id, slug from tenants order by slug limit 3');
+for (const [i, t] of tenants.entries()) { const body = Buffer.from(`%PDF-1.7\n% drill file ${i}\n`); const key = `${createHash('md5').update(String(i)).digest('hex')}.pdf`; mkdirSync(path.join(UP, t.id), { recursive: true }); writeFileSync(path.join(UP, t.id, key), body);
+  await q(DB, "insert into files (id, tenant_id, purpose, original_name, mime, size, sha256, storage_key, visibility) values ($1, $2, 'document', 'drill.pdf', 'application/pdf', $3, $4, $5, 'private')", [crypto.randomUUID(), t.id, body.length, createHash('sha256').update(body).digest('hex'), key]); }
+const before = await countsOf(DB);
 
 const backupAt = Date.now();
 const id = await generateX25519Identity(); const rcpt = await identityToRecipient(id); const keyFile = path.join(W, 'drill-key.txt'); writeFileSync(keyFile, `${id}\n`, { mode: 0o600 });
 const s3 = s3ConfigFromEnv('BACKUP');
-run(['run', 'backup'], { DATABASE_FILE: DB, UPLOAD_DIR: UP, BACKUP_DIR: OUT, BACKUP_AGE_RECIPIENT: rcpt });
+run(['run', 'backup'], { ...dbEnv(DB), UPLOAD_DIR: UP, BACKUP_DIR: OUT, BACKUP_AGE_RECIPIENT: rcpt });
 const archives = readdirSync(OUT).filter((f) => f.endsWith('.tar.age')); if (archives.length !== 1) fail(`expected one archive, found ${archives.join(', ')}`);
 let archive = path.join(OUT, archives[0]);
 if (s3) { // restore the copy that is in the bucket, not the local one
@@ -49,13 +62,13 @@ if (s3) { // restore the copy that is in the bucket, not the local one
   if (sha(remote) !== sha(archive)) fail('the copy in the bucket differs from the local archive');
   archive = remote; console.log(`downloaded ${s3.prefix}${archives[0]} from ${s3.endpoint}/${s3.bucket}`);
 }
-if (DR) { const l = new Database(DB); l.prepare("insert into audit_logs (id, action, meta) values (?, 'dr.after_backup', '{}')").run('dr-marker-after-backup'); l.close(); } // written after the backup: lost in a disaster
+if (DR) await q(DB, "insert into audit_logs (id, action, meta) values ($1, 'dr.after_backup', '{}')", ['dr-marker-after-backup']); // written after the backup: lost in a disaster
 const restoreStart = Date.now();
-const NEWDB = path.join(W, 'restored', 'codela.db'); const NEWUP = path.join(W, 'restored', 'uploads');
-run(['run', 'restore', '--', archive, NEWDB, '--uploads', NEWUP, '--identity', keyFile], {});
+const NEWUP = path.join(W, 'restored', 'uploads');
+run(['run', 'restore', '--', archive, NEWDB, '--uploads', NEWUP, '--identity', keyFile], { DATABASE_URL: '' });
 // the backup's own job_runs row ("running") is in the snapshot by design; every other table must match the database as it was before the backup
-const strip = (c: ReturnType<typeof databaseCounts>) => JSON.stringify({ ...c, tables: { ...c.tables, job_runs: 0 } });
-const after = databaseCounts(NEWDB);
+const strip = (c: Awaited<ReturnType<typeof countsOf>>) => JSON.stringify({ ...c, tables: { ...c.tables, job_runs: 0 } });
+const after = await countsOf(NEWDB);
 if (after.tables.job_runs !== (before.tables.job_runs ?? 0) + 1) fail('the backup run is not recorded in job_runs');
 if (strip(after) !== strip(before)) fail(`row counts differ after restore\nbefore ${JSON.stringify(before.tables)}\nafter  ${JSON.stringify(after.tables)}`);
 const a = filesUnder(UP); const b = filesUnder(NEWUP);
@@ -66,13 +79,12 @@ console.log(`restore drill: OK (${Object.values(before.tables).reduce((x, y) => 
 if (DR) {
   const { spawn } = await import('node:child_process'); const { createServer } = await import('node:net');
   const port = await new Promise<number>((r) => { const sv = createServer(); sv.listen(0, '127.0.0.1', () => { const p = (sv.address() as { port: number }).port; sv.close(() => r(p)); }); });
-  const restored = new Database(NEWDB, { readonly: true });
-  if (restored.prepare("select 1 from audit_logs where id = 'dr-marker-after-backup'").get()) fail('a change made after the backup is in the restored copy');
-  const sample = restored.prepare("select f.id, f.tenant_id as t, f.storage_key as k, t.slug from files f join tenants t on t.id = f.tenant_id where f.original_name = 'drill.pdf' order by t.slug limit 1").get() as { id: string; t: string; k: string; slug: string };
-  const slugs = (restored.prepare("select slug from tenants where slug like 'demo-%' order by slug").all() as { slug: string }[]).map((x) => x.slug); restored.close();
+  if ((await q(NEWDB, "select 1 from audit_logs where id = 'dr-marker-after-backup'")).length) fail('a change made after the backup is in the restored copy');
+  const [sample] = await q<{ id: string; t: string; k: string; slug: string }>(NEWDB, "select f.id, f.tenant_id as t, f.storage_key as k, t.slug from files f join tenants t on t.id = f.tenant_id where f.original_name = 'drill.pdf' order by t.slug limit 1");
+  const slugs = (await q<{ slug: string }>(NEWDB, "select slug from tenants where slug like 'demo-%' order by slug")).map((x) => x.slug);
   if (!sample || slugs.length === 0) fail("the restored copy has no demo business or no drill file to check");
   const api = spawn(process.execPath, ['--import', 'tsx', path.join(ROOT, 'apps/api/src/server.ts')], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, NODE_ENV: 'development', PORT: String(port), DATABASE_FILE: NEWDB, UPLOAD_DIR: NEWUP, BACKUP_DIR: path.join(W, 'restored', 'premigrate'), MIGRATE_ON_START: '1', E2E_RELAX_RATE_LIMITS: '1', SECRETS_KEY: process.env.SECRETS_KEY ?? 'dr-drill-only-secrets-key-not-for-production' } });
+    env: { ...process.env, NODE_ENV: 'development', PORT: String(port), ...dbEnv(NEWDB), UPLOAD_DIR: NEWUP, BACKUP_DIR: path.join(W, 'restored', 'premigrate'), MIGRATE_ON_START: '1', E2E_RELAX_RATE_LIMITS: '1', SECRETS_KEY: process.env.SECRETS_KEY ?? 'dr-drill-only-secrets-key-not-for-production' } });
   const log: string[] = []; api.stdout!.on('data', (x) => log.push(String(x))); api.stderr!.on('data', (x) => log.push(String(x)));
   const stop = (m?: string) => { api.kill('SIGTERM'); if (m) fail(`${m}\n${log.join('').slice(-3000)}`); };
   const B = `http://127.0.0.1:${port}/api/v1`;
@@ -94,3 +106,4 @@ if (DR) {
   console.log(`DR drill: OK — new API on the restored copy, ${slugs.length} businesses signed in, a restored file served with the same bytes, the change after the backup is gone`);
   console.log(`DR drill: recovery time ${report.recoveryTimeSeconds} s (restore start -> sign-ins served), restored data age ${report.restoredDataAgeSeconds} s; report ${reportFile}`);
 }
+if (PG && !process.env.DRILL_KEEP) { await dropPgDatabase(PG, tag); await dropPgDatabase(PG, `${tag}_restored`); } // DRILL_KEEP=1 keeps both to look at

@@ -42,7 +42,7 @@ const setupScope = new AsyncLocalStorage<boolean>();
 const fileSetups = new Map<string, Promise<void>>();
 const READY = Symbol.for('codela.db.pg.ready');
 type Gate = { ready: Promise<void> };
-export function createPgDbSync(url: string, file = '', opts: { migrate?: boolean } = {}): Db {
+export function createPgDbSync(url: string, file = '', opts: { migrate?: boolean; backupDir?: string; backupKeep?: number } = {}): Db {
   const fresh = file === ':memory:'; // what tests ask for; a server (or a second instance) uses the database DATABASE_URL names
   // tests: a file stands for its own database, shared by every createDb() of that path (two instances on one file), in any process
   const perFile = !fresh && !!file && !!process.env.VITEST;
@@ -57,6 +57,11 @@ export function createPgDbSync(url: string, file = '', opts: { migrate?: boolean
     await prev?.catch(() => {});
     if (perFile) await createPgDatabase(url, name!); // empty, as a new SQLite file is: the instance that migrates fills it
     if (opts.migrate === false) { await assertNoPendingMigrations(pool); return; } // only one instance migrates (MIGRATE_ON_START=0 on the others)
+    if (!perFile) { // the server: a database that gets a NEW migration is copied first (plan M-3); if that fails nothing is applied
+      const { backupBeforeMigratePg } = await import('./pg-dump');
+      const pre = await backupBeforeMigratePg(url, { dir: opts.backupDir, keep: opts.backupKeep });
+      if (pre) console.log(JSON.stringify({ time: new Date().toISOString(), level: 'info', msg: 'pre-migration backup written', file: pre.file, pending: pre.pending, ms: pre.ms }));
+    }
     await migrate(base, { migrationsFolder: PG_MIGRATIONS_FOLDER });
   });
   if (perFile) fileSetups.set(name!, gate.ready);
