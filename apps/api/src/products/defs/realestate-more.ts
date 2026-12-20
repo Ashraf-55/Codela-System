@@ -15,7 +15,7 @@ export const projectPhase: EntityDef = { key: 'projectPhase', module: 'projects'
 
 export const building: EntityDef = { key: 'building', module: 'projects', labelEn: 'Building', labelAr: 'مبنى', titleField: 'name', subtitleField: 'projectId', filterable: ['projectId', 'phaseId'],
   fields: { projectId: { type: 'ref', entity: 'project', required: true, essential: true }, phaseId: { type: 'ref', entity: 'projectPhase', essential: true }, name: { type: 'string', required: true, max: 120 }, floors: { type: 'int', min: 1, max: 200 } },
-  beforeSave: async (ctx, { data }) => { if (data.phaseId && (await ctx.get(String(data.phaseId)))?.data.projectId !== data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'This phase belongs to another project'); }, };
+  beforeSave: async (ctx, { data }) => { if (data.phaseId && (await ctx.get(String(data.phaseId)))?.data.projectId !== data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'This phase belongs to another project', 'phaseId'); }, };
 
 /* ---- a unit held for a client for a few hours or days; it is released by itself when the time is up ---- */
 const nowIso = (ctx: HookCtx) => ctx.now.toISOString();
@@ -69,12 +69,12 @@ export const priceQuote: EntityDef = { key: 'priceQuote', module: 'quotes', labe
     if (action === 'update' && existing!.data.status !== 'draft' && QUOTE_PRICING.some((k) => String(data[k] ?? '') !== String(existing!.data[k] ?? ''))) ctx.fail(409, 'QUOTE_LOCKED', 'A sent quote cannot be changed; make a new one');
     const p = action === 'create' || st === 'accepted' ? await buyable(ctx, String(data.propertyId), data.clientId) : (await ctx.get(String(data.propertyId)))!;
     const list = action === 'create' ? Number(p.data.price ?? 0) : Number(existing!.data.listPrice ?? 0); const discount = Number(data.discount ?? 0);
-    if (discount < 0 || discount >= list) ctx.fail(400, 'VALIDATION_ERROR', 'The discount must be less than the price');
+    if (discount < 0 || discount >= list) ctx.fail(400, 'VALIDATION_ERROR', 'The discount must be less than the price', 'discount');
     const net = list - discount; const down = Number(data.downPayment ?? 0); const n = Number(data.installmentsCount ?? 0);
-    if (down < 0 || down > net) ctx.fail(400, 'VALIDATION_ERROR', 'The down payment cannot be more than the price');
-    if (down < net && n === 0) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the number of instalments, or make the down payment the full price');
+    if (down < 0 || down > net) ctx.fail(400, 'VALIDATION_ERROR', 'The down payment cannot be more than the price', 'downPayment');
+    if (down < net && n === 0) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the number of instalments, or make the down payment the full price', 'installmentsCount');
     if (st === 'accepted' && existing?.data.status !== 'accepted') {
-      if (!data.brokerId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the broker before accepting the quote');
+      if (!data.brokerId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the broker before accepting the quote', 'brokerId');
       if (data.validUntil && String(data.validUntil) < today) ctx.fail(409, 'QUOTE_EXPIRED', 'This quote is past its validity date; make a new one');
     }
     return { ...data, listPrice: list, netPrice: net, installmentAmount: n > 0 ? Math.floor((net - down) / n) : 0, validUntil: data.validUntil ?? (action === 'create' ? addDaysIso(today, 7) : existing!.data.validUntil) };
@@ -105,8 +105,8 @@ export const estateExpense: EntityDef = { key: 'expense', module: 'expenses', la
       if ((await ctx.find('expense', { reversesId: o!.id })).length) ctx.fail(409, 'ALREADY_REVERSED', 'This expense was already cancelled');
       return { ...data, date, category: o!.data.category, amount: -Number(o!.data.amount), propertyId: o!.data.propertyId, note: data.note ?? `${o!.code}` };
     }
-    if (!data.category) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the expense category');
-    if (!(Number(data.amount) > 0)) ctx.fail(400, 'VALIDATION_ERROR', 'The amount must be more than zero');
+    if (!data.category) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the expense category', 'category');
+    if (!(Number(data.amount) > 0)) ctx.fail(400, 'VALIDATION_ERROR', 'The amount must be more than zero', 'amount');
     return { ...data, date };
   } };
 
@@ -114,7 +114,7 @@ export const estateExpense: EntityDef = { key: 'expense', module: 'expenses', la
 export const salesTarget: EntityDef = { key: 'salesTarget', module: 'brokers', labelEn: 'Sales target', labelAr: 'تارجت المبيعات', titleField: 'month', subtitleField: 'brokerId', filterable: ['brokerId', 'month'], defaultSort: { field: 'month', dir: 'desc' },
   fields: { brokerId: { type: 'ref', entity: 'broker', required: true }, month: { type: 'string', required: true, max: 7 }, target: { type: 'money', required: true, min: 1 }, dealsTarget: { type: 'int', min: 0, max: 1000 }, note: { type: 'string', max: 200 } },
   beforeSave: async (ctx, { data, existing }) => {
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(data.month))) ctx.fail(400, 'VALIDATION_ERROR', 'The month is written as YYYY-MM');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(data.month))) ctx.fail(400, 'VALIDATION_ERROR', 'The month is written as YYYY-MM', 'month');
     if ((await ctx.find('salesTarget', { brokerId: String(data.brokerId), month: String(data.month) })).some((x) => x.id !== existing?.id)) ctx.fail(409, 'DUPLICATE', 'This broker already has a target for this month');
   } };
 

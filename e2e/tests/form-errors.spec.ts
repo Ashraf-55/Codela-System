@@ -31,6 +31,7 @@ for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
 type Case = { product: string; entity: string; setup?: (mk: (e: string, d: object) => Promise<string>) => Promise<Record<string, string>>; fill: Record<string, string> | ((ids: Record<string, string>) => Record<string, string>); field: string };
 const CASES: Case[] = [
   { product: 'medical', entity: 'appointmentType', fill: { name: 'Checkup', color: 'red' }, field: 'color' },
+  { product: 'realestate', entity: 'expense', fill: { category: 'marketing', amount: '0' }, field: 'amount' },
 ];
 for (const c of CASES) for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
   test(`${c.product}: ${c.entity} form marks «${c.field}» when its rule fails [${locale} ${w}px]`, async ({ browser, baseURL }) => {
