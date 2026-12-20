@@ -28,7 +28,7 @@ for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
 }
 
 /** Every product: a rule its own record type checks marks the field it is about (ctx.fail with a field), like the built-in checks. */
-type Case = { product: string; entity: string; setup?: (mk: (e: string, d: object) => Promise<string>) => Promise<Record<string, string>>; fill: Record<string, string> | ((ids: Record<string, string>) => Record<string, string>); field: string };
+type Case = { product: string; entity: string; setup?: (mk: (e: string, d: object) => Promise<string>) => Promise<Record<string, string>>; fill: Record<string, string> | ((ids: Record<string, string>) => Record<string, string>); field: string; also?: string[] };
 const CASES: Case[] = [
   { product: 'medical', entity: 'appointmentType', fill: { name: 'Checkup', color: 'red' }, field: 'color' },
   { product: 'realestate', entity: 'expense', fill: { category: 'marketing', amount: '0' }, field: 'amount' },
@@ -40,6 +40,8 @@ const CASES: Case[] = [
   { product: 'fleet', entity: 'transportLine', setup: async (mk) => ({ hub: await mk('branch', { name: 'Hub A', kind: 'hub' }) }), fill: (ids) => ({ fromHubId: ids.hub, toHubId: ids.hub, departureTime: '08:00', durationHours: '5', capacityKg: '100' }), field: 'toHubId' },
   { product: 'business', entity: 'campaign', fill: { name: 'Launch', platform: 'facebook', budget: '100', startDate: '2026-12-01', impressions: '10', clicks: '20' }, field: 'clicks' },
   { product: 'automotive', entity: 'carModel', setup: async (mk) => ({ make: await mk('supportedMake', { make: 'Toyota' }) }), fill: (ids) => ({ makeId: ids.make, name: 'Corolla', yearFrom: '2020', yearTo: '2010' }), field: 'yearTo' },
+  // a rule about two fields marks both (here: the hours an item is sold need a start and an end)
+  { product: 'restaurant', entity: 'menuItem', setup: async (mk) => ({ cat: await mk('menuCategory', { name: 'Mains' }) }), fill: (ids) => ({ name: 'Koshari', categoryId: ids.cat, price: '50', availableFrom: '12:00' }), field: 'availableFrom', also: ['availableTo'] },
   // shared record types (Egyptian e-invoicing profile, used by the garage): the same rule marks the same field in every product that has it
   { product: 'automotive', entity: 'etaProfile', fill: { companyName: 'Garage Co', rin: '12345', activityCode: '4520', governate: 'Cairo', regionCity: 'Nasr City', street: 'Abbas', buildingNumber: '5', defaultItemCode: 'EG-1-1' }, field: 'rin' },
 ];
@@ -56,6 +58,7 @@ for (const c of CASES) for (const [locale, w] of [['ar', 390], ['en', 1440]] as 
     }
     await page.getByRole('button', { name: locale === 'ar' ? 'حفظ' : 'Save', exact: true }).click();
     const err = page.locator(`label[for="f-${c.field}"] .err`); await expect(err).toBeVisible(); await expect(err).not.toHaveText('');
+    for (const o of c.also ?? []) await expect(page.locator(`label[for="f-${o}"] .err`)).toHaveText((await err.textContent()) ?? '');
     await expect(notice(page).first()).toContainText(locale === 'ar' ? 'تأكد من الحقول المميّزة' : 'Please fix the highlighted fields');
     await expect(page).toHaveURL(/\/new$/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);

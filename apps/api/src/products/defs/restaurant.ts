@@ -21,7 +21,7 @@ const menuItem: EntityDef = { key: 'menuItem', module: 'menuItems', labelEn: 'Me
     groupIds: { type: 'lines', max: 10, fields: { groupId: { type: 'ref', entity: 'modifierGroup', required: true } } },
     isCombo: { type: 'bool', default: false }, comboItems: { type: 'lines', max: 20, fields: { itemId: { type: 'ref', entity: 'menuItem', required: true }, qty: { type: 'int', min: 1, max: 20, required: true } } },
     onlinePrice: { type: 'money' }, availableFrom: { type: 'time' }, availableTo: { type: 'time' }, stationId: { type: 'ref', entity: 'station' } },
-  beforeSave: (ctx, { data }) => { if (!!data.availableFrom !== !!data.availableTo) ctx.fail(400, 'VALIDATION_ERROR', 'Set both the start and the end of the hours this item is sold'); if (data.isCombo === true && !(data.comboItems as unknown[] | undefined)?.length) ctx.fail(400, 'VALIDATION_ERROR', 'A combo needs at least one item', 'comboItems'); return data; },
+  beforeSave: (ctx, { data }) => { if (!!data.availableFrom !== !!data.availableTo) ctx.fail(400, 'VALIDATION_ERROR', 'Set both the start and the end of the hours this item is sold', ['availableFrom', 'availableTo']); if (data.isCombo === true && !(data.comboItems as unknown[] | undefined)?.length) ctx.fail(400, 'VALIDATION_ERROR', 'A combo needs at least one item', 'comboItems'); return data; },
   public: { fields: ['name', 'categoryId', 'description', 'price', 'image', 'extras', 'prepTimeMin', 'sizes', 'groupIds', 'isCombo', 'comboItems', 'onlinePrice', 'availableFrom', 'availableTo'], filter: { available: true }, filterable: ['categoryId'] } };
 const branch = branchEntity({ name: field.name(), address: field.address(), phone: field.phone(), hours: field.hours(), mapUrl: field.url() },
   { public: { fields: ['name', 'address', 'phone', 'hours', 'mapUrl'] } });
@@ -184,8 +184,8 @@ const order: EntityDef = { key: 'order', module: 'orders', labelEn: 'Order', lab
         if (!data.tableId) ctx.fail(400, 'VALIDATION_ERROR', 'tableId is required for dine-in orders', 'tableId');
         if ((await ctx.get(String(data.tableId)))!.data.status === 'out_of_service') ctx.fail(409, 'TABLE_UNAVAILABLE', 'This table is out of service');
       }
-      if (type === 'delivery' && (!data.customerPhone || !data.address)) ctx.fail(400, 'VALIDATION_ERROR', 'Delivery orders need customerPhone and address');
-      if (type === 'pickup' && (!data.customerPhone || !data.pickupAt)) ctx.fail(400, 'VALIDATION_ERROR', 'A pickup order needs the customer phone and the pickup time');
+      if (type === 'delivery' && (!data.customerPhone || !data.address)) ctx.fail(400, 'VALIDATION_ERROR', 'Delivery orders need customerPhone and address', ['customerPhone', 'address']);
+      if (type === 'pickup' && (!data.customerPhone || !data.pickupAt)) ctx.fail(400, 'VALIDATION_ERROR', 'A pickup order needs the customer phone and the pickup time', ['customerPhone', 'pickupAt']);
       const items = await priceLines(ctx, data.lines as never, String(data.channel ?? 'pos'), data.branchId);
       const taxBp = data.taxBp === undefined || data.taxBp === null ? await tenantTaxBp(ctx) : Number(data.taxBp); // a POS order that does not state a rate gets the business's default tax
       const c = data.customerPhone ? await dinerFor(ctx, data.customerPhone, data.customerName) : undefined;

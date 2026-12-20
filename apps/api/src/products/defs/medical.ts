@@ -341,7 +341,7 @@ export const medical: ProductDef = {
     { key: 'reschedule', method: 'POST', write: true, status: 200, handler: async (ctx, b) => {
       const { a, p } = await apptOf(ctx, b.code, b.phone);
       if (!['scheduled', 'confirmed'].includes(String(a.data.status))) ctx.fail(409, 'NOT_RESCHEDULABLE', 'This appointment can no longer be rescheduled');
-      const date = String(b.date ?? ''), time = String(b.startTime ?? ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) ctx.fail(400, 'VALIDATION_ERROR', 'date and startTime are required');
+      const date = String(b.date ?? ''), time = String(b.startTime ?? ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) ctx.fail(400, 'VALIDATION_ERROR', 'date and startTime are required', ['date', 'startTime']);
       const free = await doctorSlots(ctx, String(a.data.doctorId), date, Number(a.data.durationMin ?? 30), a.id);
       if (!free.has(time)) ctx.fail(409, 'SLOT_TAKEN', 'This time is not available');
       await ctx.patch(a.id, { date, startTime: time, ...(free.get(time) ? { branchId: free.get(time) } : {}) });
