@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { inflateRawSync } from 'node:zlib';
-import { and, eq } from 'drizzle-orm';
-import { notificationOutbox, notifications } from '@codela/db';
+import { and, eq, sql } from 'drizzle-orm';
+import { notificationOutbox, notifications, rawRun } from '@codela/db';
 import request from 'supertest';
 import { setup, tenantClient, employeeAgent, type TC } from './_helpers';
 import { queueBusinessAlerts } from '../src/business-alerts';
@@ -123,10 +123,10 @@ describe('alerts', () => {
     const pj = (await g.create('project', { name: 'Shop', managerId: m.id, status: 'active', endDate: day(2) })).body.data;
     await g.create('task', { title: 'Late one', projectId: pj.id, assigneeId: e.id, dueDate: day(-3) }); await g.create('task', { title: 'Fine', assigneeId: e.id, dueDate: day(3) }); await g.create('task', { title: 'Done late', assigneeId: e.id, dueDate: day(-3), status: 'done' });
     const n1 = await queueBusinessAlerts(db); expect(n1).toBeGreaterThan(0); expect(await queueBusinessAlerts(db)).toBe(0);
-    const mail = db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, g.tenantId)).all().map((x) => [x.toAddr, x.template]);
+    const mail = (await db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, g.tenantId))).map((x) => [x.toAddr, x.template]);
     expect(mail).toEqual(expect.arrayContaining([['eve@alpha.test', 'task_overdue'], ['mona@alpha.test', 'task_overdue'], ['mona@alpha.test', 'deadline_soon']]));
     expect(mail.filter(([, t]) => t === 'task_overdue')).toHaveLength(2); // the done task and the future one are not late
-    expect(db.select().from(notifications).where(and(eq(notifications.tenantId, g.tenantId), eq(notifications.type, 'task_overdue'))).all()).toHaveLength(1);
+    expect(await db.select().from(notifications).where(and(eq(notifications.tenantId, g.tenantId), eq(notifications.type, 'task_overdue')))).toHaveLength(1);
   });
 });
 
@@ -233,7 +233,7 @@ describe('editing keeps the creation date (migration 0022)', () => {
   it('a record edit moves updatedAt only', async () => {
     const { app, db } = setup(); const c = await tenantClient(app, 'upd-keep', 'business');
     const id = (await c.create('customer', { name: 'Old Customer', phone: '01011112222' })).body.data.id as string;
-    db.$client.prepare("update records set created_at = '2020-01-01T00:00:00.000Z', updated_at = '2020-01-01T00:00:00.000Z' where id = ?").run(id);
+    (await rawRun(db, sql`update records set created_at = '2020-01-01T00:00:00.000Z', updated_at = '2020-01-01T00:00:00.000Z' where id = ${id}`));
     expect((await c.patch('customer', id, { name: 'Renamed Customer' })).status).toBe(200);
     const row = (await c.get('customer', id)).body.data;
     expect(row.createdAt).toBe('2020-01-01T00:00:00.000Z');

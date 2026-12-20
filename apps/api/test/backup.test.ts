@@ -7,16 +7,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import request from 'supertest';
-import { createDb, seedPlatform, tenants } from '@codela/db';
+import { createDb, seedPlatform, tenants, DIALECT } from '@codela/db';
 import { createApp } from '../src/app';
 import { backupDatabase, createBackup, databaseCounts, liveCheck, restoreBackup, restoreDatabase } from '../src/backup';
 import { s3Storage } from '../src/uploads';
 import { startFakeS3 } from './fake-s3';
 
 describe('backup', () => {
-  it('writes a consistent, integrity-checked copy and keeps only the newest N', async () => {
+  it.skipIf(DIALECT === 'pg')('writes a consistent, integrity-checked copy and keeps only the newest N', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'codela-bk-')); const file = path.join(dir, 'live.db'); const db = createDb(file); seedPlatform(db);
-    db.insert(tenants).values({ slug: 'bk', name: 'Backup Co', productSlug: 'medical', status: 'active' }).run();
+    await db.insert(tenants).values({ slug: 'bk', name: 'Backup Co', productSlug: 'medical', status: 'active' });
     const out = path.join(dir, 'backups');
     for (let i = 0; i < 4; i++) await backupDatabase(file, out, 2, new Date(Date.UTC(2030, 0, 1, 0, 0, i)));
     expect(readdirSync(out).sort()).toEqual(['codela-20300101-000002.db', 'codela-20300101-000003.db']);
@@ -25,7 +25,7 @@ describe('backup', () => {
   });
   // P1-7 (S7): a backup is only worth something if it restores. Real data through the API, a backup, a restore to a new file,
   // then every table has the same rows and the restored database serves the same business.
-  it('backup then restore to a new file gives back every table with the same row counts, and the app works on it', async () => {
+  it.skipIf(DIALECT === 'pg')('backup then restore to a new file gives back every table with the same row counts, and the app works on it', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'codela-rs-')); const file = path.join(dir, 'live.db'); const db = createDb(file); seedPlatform(db);
     const app = createApp({ db, secureCookies: false, authRateLimitMax: 1000 }); const agent = request.agent(app);
     const reg = await agent.post('/api/v1/auth/register-business').send({ businessName: 'Restore Co', slug: 'restoreco', productSlug: 'business', name: 'Owner', email: 'o@restoreco.test', password: 'Str0ng-Pass!1' });
@@ -46,7 +46,7 @@ describe('backup', () => {
     expect((await a2.get('/api/v1/tenant/p/customer?pageSize=100')).body.data).toHaveLength(25);
   });
 
-  it('restore refuses to overwrite a database that exists and refuses a damaged backup', async () => {
+  it.skipIf(DIALECT === 'pg')('restore refuses to overwrite a database that exists and refuses a damaged backup', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'codela-rs2-')); const file = path.join(dir, 'live.db'); const db = createDb(file); seedPlatform(db);
     const backup = await backupDatabase(file, path.join(dir, 'b'));
     await expect(restoreDatabase(backup, file)).rejects.toThrow(/exists/);
@@ -78,7 +78,7 @@ async function liveSystem() {
 const key = async () => { const id = await generateX25519Identity(); return { id, rcpt: await identityToRecipient(id) }; };
 const restoredFiles = (d: string) => readdirSync(d, { recursive: true }).filter((f) => statSync(path.join(d, String(f))).isFile()).map(String).sort();
 
-describe('full backup (M-2)', () => {
+describe.skipIf(DIALECT === 'pg')('full backup (M-2)', () => {
   it('one encrypted archive restores to new locations with every row (per table and per tenant) and every file, and the app serves it', async () => {
     const s = await liveSystem(); const k = await key();
     const b = await createBackup({ dbFile: s.file, uploadDir: s.uploads, outDir: path.join(s.dir, 'backups'), recipient: k.rcpt, now: new Date(Date.UTC(2030, 0, 2)) });

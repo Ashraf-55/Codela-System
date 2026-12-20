@@ -79,3 +79,44 @@
 - **إثبات تطابق السلوك:** `apps/api/test/equivalence/snapshot.ts` بيبذر بيانات demo للمنتجات العشرة، وبيسجل أكتر من 3900 إجابة API، وبيقارنها بالـ baseline اللي اتسجل على الكود قبل التحويل.
   - الإجابات دي فيها: القوائم كاملة، وأول السجلات، ولوحة المؤشرات، وكل التقارير، وشاشات كل منتج، والبحث، وتعديل مرفوض، وتعديل حقيقي، وحذف لكل كيان، وصلاحيات موظف، والوصول من غير تسجيل دخول.
   - **الفرق المسموح بيه: صفر.**
+
+## Stage 3 design (PostgreSQL — على فرع `c20/t1-pg`)
+- **مصدر واحد للجداول:** `packages/db/src/schema.ts` لسه هو المكان الوحيد اللي الجداول بتتعرّف فيه.
+  - `schema.pg.ts` بيتولّد منه آليًا بـ `npm run gen:pg-schema -w @codela/db` (السكربت `packages/db/scripts/gen-pg-schema.mjs`).
+  - اختبار `schema-pg.test.ts` بيفشل لو الملف المتولّد قديم.
+  - التحويلات: `json` ← `json` (مش `jsonb`؛ شوف القرار تحت)، و`integer boolean` ← `boolean`، و`integer` ← `bigint` (بيرجع رقم JS)، والتواريخ والـ ids فاضلين `text` بنفس القيم ونفس الترتيب.
+  - الـ default الخاص بـ `created_at` بيكتب نفس نص ISO بالملّي ثانية.
+- **migrations منفصلة:** `packages/db/migrations-pg` (اتعملت بـ `drizzle-kit generate --config drizzle.pg.config.ts`). أول ملف هو baseline بالـ 51 جدول، واتجرّب على PostgreSQL 16.
+- **الاتصال:** `createPgDb(url)` في `client.pg.ts`.
+  - بيستخدم `pg.Pool` و drizzle node-postgres.
+  - `count(*)` و `numeric` بيرجعوا أرقام زي SQLite.
+  - الـ db اللي بيرجع بيوجّه أي query جوه `withTransaction` لاتصال الـ transaction نفسه (AsyncLocalStorage)، فالكود اللي بيكتب `db.…` جوه transaction بيفضل جواها.
+- **نفس الـ primitives:** `getOne` و `runQuery` و `raw*` و `withTransaction` و `closeDb` بيشتغلوا على الاتنين، والكود اللي بيناديهم مش بيتغير.
+  - transaction في PostgreSQL = `SERIALIZABLE` مع إعادة المحاولة عند 40001/40P01. ده المقابل لكاتب واحد في نفس الوقت في SQLite.
+  - إعادة المحاولة آمنة لأن جسم الـ transaction مش بيعمل غير شغل قاعدة بيانات. ده متضمون من المرحلة 2، والـ probe بيفحصه في كل اختبار على SQLite.
+  - الـ transaction المتداخلة = savepoint.
+- **اختيار القاعدة:** `DATABASE_URL=postgres://…` يعني PostgreSQL، وغير كده SQLite (`DATABASE_FILE`).
+- **اللي اتعمل (فرع `c20/t1-pg`، كل بند اتجرّب على PostgreSQL 16 محلي):**
+  1. `@codela/db` بيدّي جداول pg لما `DATABASE_URL` يكون postgres، و`createDb` فاضل متزامن (الـ pool بيستنى الإعداد قبل أول query).
+  2. SQL الخاص بـ SQLite بقى في مكان واحد (`json.ts` و`query.ts`): `json_extract`، و`LIKE`/`ILIKE`، وFTS5 ← pg_trgm، و`insert or replace` ← `on conflict`، وترتيب NULL، وفهارس `perf.ts`، وفحص الـ unique (`isUniqueViolation`).
+  3. Vitest كله على الاتنين: SQLite ‏1164 نجح / 0 فشل، وPostgreSQL ‏1125 نجح / 0 فشل. اللي اتخطّى على PostgreSQL هو فحوص خاصة بـ SQLite بس: نسخ الملف، والـ snapshots القديمة، وخطط الاستعلام، والـ pragmas، وملفات migrations بتاعة SQLite.
+  4. التطابق للمنتجات العشرة (`apps/api/test/equivalence`): 10/10 بصفر فروق على SQLite وعلى PostgreSQL، **وترتيب المفاتيح جوه الردود بقى جزء من المقارنة**. الـ baseline اتسجّل على `4401a09` قبل التغييرات.
+  5. نقل البيانات: `DATABASE_URL=postgres://… npm run db:to-pg -- <codela.db>`.
+     - بينسخ كل الجداول لقاعدة PostgreSQL فاضية، في transaction واحدة.
+     - بعدها بيقارن الاتنين جدول جدول ونشاط نشاط: عدد الصفوف وSHA-256 لكل الصفوف.
+     - لو فيه أي فرق بيفشل. والمصدر بيتفتح للقراءة بس.
+  6. النسخ الاحتياطي على PostgreSQL من نفس المسار (`backup.ts` و`restore-drill.mts`):
+     - الأرشيف فيه `db.pgdump` (pg_dump من snapshot واحد مع العدّ وقائمة الملفات)، بنفس التشفير ونفس الفحوص.
+     - الاسترجاع بيكتب في قاعدة **جديدة** بس، وبيمسحها تاني لو أي عدد اختلف.
+     - `npm run dr:drill` بيشتغل على PostgreSQL كمان.
+  7. نسخة قبل أي migration جديدة على PostgreSQL (`codela-premigrate-…pgdump`). لو النسخة فشلت، مفيش migration بتتطبّق والسيرفر بيقف.
+  8. أكتر من instance على نفس القاعدة: `multi-instance.test` مع `MULTI_INSTANCE_DATABASE_URL` وCaddy نجح 3/3.
+- **متبقي:** تشغيل الأداة دي على قاعدة الإنتاج الحقيقية وقت النقل. ده محتاج قاعدة PostgreSQL مُدارة، وقرار وقت نقل منك.
+- **قرار المالك (اتّخذ):** أعمدة JSON على PostgreSQL نوعها `json` مش `jsonb`، فالـ JSON بيتخزن زي ما اتكتب بالظبط، وترتيب المفاتيح في ردود الـ API هو نفسه اللي في SQLite.
+  - فهارس H-3 هي فهارس btree تعبيرية على `(data ->> 'key')`. مفيش GIN على الـ JSON.
+  - فهرس pg_trgm GIN على `search_index.keywords` (عمود نصي للبحث) فاضل زي ما هو.
+- **قراءة مفاتيح JSON في مكان واحد:** `packages/db/src/json.ts`.
+  - `val` / `text` / `num` / `eq` / `oneOf` / `cmp` / `sort` / `lineRef`، ومعاهم `order` (ترتيب NULL زي SQLite)، و`likeCi` (ILIKE)، و`greater`، و`searchHits` / `keywordsMatch` (FTS5 ← ILIKE + pg_trgm)، و`noIndex`.
+  - على SQLite بيكتبوا نفس الـ SQL القديم بالظبط.
+  - على PostgreSQL بيستخدموا `->>` والدالتين `codela_val` / `codela_num` (`migrations-pg/0001`). الدالتين دول بيدّوا نفس القيمة اللي `json_extract` بيديها: true = 1، ونص رقمي = رقم.
+  - الـ triggers بتاعة `rollups` اتنقلت هي كمان.

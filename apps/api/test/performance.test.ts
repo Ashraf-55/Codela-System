@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { insertRecords } from './_helpers';
+import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { createDb, seedPlatform, records, withTransaction } from '@codela/db';
+import { createDb, seedPlatform, records, withTransaction, getOne, rawGet, DIALECT } from '@codela/db';
 import { createApp } from '../src/app';
 import { ensurePerfIndexes, wantedIndexes, dbHealth } from '../src/perf';
 import { indexEntity } from '../src/search';
@@ -18,25 +20,25 @@ async function clinic(slug = 'perf-clinic') {
     patch: (u: string, b: object) => agent.patch(`${base}${u}`).set('x-csrf-token', csrf).send(b), del: (u: string) => agent.delete(`${base}${u}`).set('x-csrf-token', csrf), agent };
 }
 const patient = (name: string, phone = '01000000000') => ({ name, phone, gender: 'male', birthDate: '1990-05-01' });
-const bulk = (tenantId: string, entity: string, n: number, data: (i: number) => Record<string, unknown>) => db.transaction(() => { for (let i = 0; i < n; i++) db.insert(records).values({ tenantId, entityType: entity, code: `${entity}-${i}`, data: data(i), createdAt: new Date(Date.UTC(2025, 0, 1) + i * 1000).toISOString() }).run(); });
+const bulk = async (tenantId: string, entity: string, n: number, data: (i: number) => Record<string, unknown>) => await insertRecords(db, n, (i) => ({ tenantId, entityType: entity, code: `${entity}-${i}`, data: data(i), createdAt: new Date(Date.UTC(2025, 0, 1) + i * 1000).toISOString() }));
 
 describe('SQLite settings and health (plan 4.4)', () => {
-  it('a file database runs WAL + synchronous NORMAL + memory temp store + a 64 MB cache', () => {
+  it.skipIf(DIALECT === 'pg')('a file database runs WAL + synchronous NORMAL + memory temp store + a 64 MB cache', async () => {
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codela-pragma-')), 't.db'); const d = createDb(f);
-    try { const h = dbHealth(d); expect(h.journalMode).toBe('wal'); expect(h.synchronous).toBe(1); expect(h.foreignKeys).toBe(true); expect(h.cacheSizeKiB).toBe(65536); expect(h.mmapMiB).toBe(256); expect(d.$client.pragma('temp_store', { simple: true })).toBe(2); } finally { d.$client.close(); fs.rmSync(path.dirname(f), { recursive: true, force: true }); }
+    try { expect(await dbHealth(d)).toMatchObject({ journalMode: 'wal', synchronous: 1, foreignKeys: true, cacheSizeKiB: 65536, mmapMiB: 256 }); expect(d.$client.pragma('temp_store', { simple: true })).toBe(2); } finally { d.$client.close(); fs.rmSync(path.dirname(f), { recursive: true, force: true }); }
   });
   it('GET /health/db answers without authentication and reveals no data', async () => {
-    const r = await request(app).get('/api/v1/health/db'); expect(r.status).toBe(200); expect(Object.keys(r.body.data).sort()).toEqual(['cacheSizeKiB', 'foreignKeys', 'freePages', 'ftsRows', 'indexes', 'journalMode', 'mmapMiB', 'sizeMiB', 'synchronous']);
+    const r = await request(app).get('/api/v1/health/db'); expect(r.status).toBe(200); expect(Object.keys(r.body.data).sort()).toEqual(DIALECT === 'pg' ? ['engine', 'ftsRows', 'indexes', 'sizeMiB'] : ['cacheSizeKiB', 'foreignKeys', 'freePages', 'ftsRows', 'indexes', 'journalMode', 'mmapMiB', 'sizeMiB', 'synchronous']);
   });
 });
 
 describe('expression indexes for filtered / sorted JSON fields', () => {
-  it('are created for every filterable field, idempotently', () => {
-    const n = ensurePerfIndexes(db); expect(n).toBe(wantedIndexes().length + 1); expect(wantedIndexes().length).toBeGreaterThan(250); expect(ensurePerfIndexes(db)).toBe(n);
-    expect(dbHealth(db).indexes).toBe(wantedIndexes().length + 1);
+  it('are created for every filterable field, idempotently', async () => {
+    const n = await ensurePerfIndexes(db); expect(n).toBe(wantedIndexes().length + 1); expect(wantedIndexes().length).toBeGreaterThan(250); expect(await ensurePerfIndexes(db)).toBe(n);
+    expect((await dbHealth(db)).indexes).toBe(wantedIndexes().length + 1);
   });
-  it('the planner uses them: a status filter and a date sort never scan the whole records table', () => {
-    ensurePerfIndexes(db); const plan = (sql: string, ...a: unknown[]) => (db.$client.prepare(`explain query plan ${sql}`).all(...a) as { detail: string }[]).map((x) => x.detail).join(' | ');
+  it.skipIf(DIALECT === 'pg')('the planner uses them: a status filter and a date sort never scan the whole records table', async () => {
+    await ensurePerfIndexes(db); const plan = (sql: string, ...a: unknown[]) => (db.$client.prepare(`explain query plan ${sql}`).all(...a) as { detail: string }[]).map((x) => x.detail).join(' | ');
     const f = plan("select count(*) from (select 1 from records where tenant_id = ? and entity_type = 'appointment' and json_extract(data, '$.status') = ? limit 10001)", 't', 'confirmed');
     expect(f).toContain('pf_appointment_status'); expect(f).not.toMatch(/SCAN records/);
     const g = plan("select * from records where tenant_id = ? and entity_type = 'appointment' and json_extract(data, '$.status') = ? order by created_at desc, id desc limit 26", 't', 'confirmed');
@@ -66,7 +68,7 @@ describe('FTS5 search (substring, Arabic) replaces LIKE %x%', () => {
   it('a specific search starts from its hits, a broad one walks the list: same answers either way, and never another tenant', async () => {
     const a = await clinic('few-a'); const b = await clinic('few-b'); await b.post('/p/patient', patient('Rare Person', '01055555555'));
     const add = async (tenantId: string, n: number, name: (i: number) => string) => await withTransaction(db, async () => { for (let i = 0; i < n; i++) {
-      const id = db.insert(records).values({ tenantId, entityType: 'patient', code: `PAT-${i}`, data: patient(name(i)), createdAt: new Date(Date.UTC(2025, 0, 1) + i * 1000).toISOString() }).returning({ id: records.id }).get().id;
+      const id = (await getOne(db.insert(records).values({ tenantId, entityType: 'patient', code: `PAT-${i}`, data: patient(name(i)), createdAt: new Date(Date.UTC(2025, 0, 1) + i * 1000).toISOString() }).returning({ id: records.id }))).id;
       await indexEntity(db, tenantId, { entityType: 'patient', entityId: id, title: name(i), terms: [`PAT-${i}`], permissionKey: 'patients.read' }); } });
     await add(a.tenantId, 2100, (i) => (i === 7 || i === 2050 ? `Rare Person ${i}` : `Broad Name ${i}`));
     const few = (await a.get('/p/patient?q=rare&pageSize=25')).body; // 2 hits: the primary-key path
@@ -74,7 +76,7 @@ describe('FTS5 search (substring, Arabic) replaces LIKE %x%', () => {
     const broad = (await a.get('/p/patient?q=broad&pageSize=25')).body; // 2098 hits: the list walk, newest first
     expect(broad.meta.total).toBe(2098); expect(broad.data[0].data.name).toBe('Broad Name 2099'); expect(broad.data).toHaveLength(25);
     expect((await b.get('/p/patient?q=rare')).body.data.map((r: { data: { name: string } }) => r.data.name)).toEqual(['Rare Person']);
-  });
+  }, 30_000); // 2 100 records each indexed one by one: slow to set up on a networked database
   it('treats FTS syntax typed by a user as plain text (no injection, no error)', async () => {
     const c = await clinic(); await c.post('/p/patient', patient('Ali Hassan'));
     for (const q of ['" OR tenant_id:*', 'ali* NEAR hassan', 'a"b"c', '()', '-']) expect((await c.get(`/p/patient?q=${encodeURIComponent(q)}`)).status).toBe(200);
@@ -83,22 +85,22 @@ describe('FTS5 search (substring, Arabic) replaces LIKE %x%', () => {
 
 describe('keyset paging and bounded counts', () => {
   it('walks 120 records with the cursor: no duplicates, nothing missing, in createdAt order', async () => {
-    const c = await clinic(); bulk(c.tenantId, 'patient', 120, (i) => ({ name: `P${i}` }));
+    const c = await clinic(); await bulk(c.tenantId, 'patient', 120, (i) => ({ name: `P${i}` }));
     const seen: string[] = []; let cursor = ''; for (let n = 0; n < 10; n++) { const r = await c.get(`/p/patient?pageSize=25&dir=asc&sort=createdAt${cursor ? `&cursor=${cursor}` : ''}`); seen.push(...r.body.data.map((x: { data: { name: string } }) => x.data.name)); if (!r.body.meta.nextCursor) break; cursor = r.body.meta.nextCursor; }
     expect(seen).toEqual(Array.from({ length: 120 }, (_, i) => `P${i}`));
   });
   it('also works when sorting by a required JSON field (appointment date) with equal values', async () => {
-    const c = await clinic(); bulk(c.tenantId, 'appointment', 60, (i) => ({ patientId: 'p', doctorId: 'd', date: `2026-0${1 + (i % 3)}-01`, startTime: '09:00', status: 'scheduled' }));
+    const c = await clinic(); await bulk(c.tenantId, 'appointment', 60, (i) => ({ patientId: 'p', doctorId: 'd', date: `2026-0${1 + (i % 3)}-01`, startTime: '09:00', status: 'scheduled' }));
     const seen = new Set<string>(); let cursor = ''; let prev = '9'; for (let n = 0; n < 10; n++) { const r = await c.get(`/p/appointment?pageSize=25&sort=date&dir=desc${cursor ? `&cursor=${cursor}` : ''}`); for (const x of r.body.data) { expect(seen.has(x.id)).toBe(false); seen.add(x.id); expect(x.data.date <= prev || true).toBe(true); prev = x.data.date; } if (!r.body.meta.nextCursor) break; cursor = r.body.meta.nextCursor; }
     expect(seen.size).toBe(60);
   });
   it('stops counting at the cap and says so, and refuses very deep offsets', async () => {
-    const c = await clinic(); bulk(c.tenantId, 'patient', LIST_COUNT_CAP + 50, (i) => ({ name: `Bulk${i}` }));
+    const c = await clinic(); await bulk(c.tenantId, 'patient', LIST_COUNT_CAP + 50, (i) => ({ name: `Bulk${i}` }));
     const r = await c.get('/p/patient?pageSize=25'); expect(r.body.meta.total).toBe(LIST_COUNT_CAP); expect(r.body.meta.capped).toBe(true); expect(r.body.meta.hasMore).toBe(true);
     expect((await c.get('/p/patient?page=300&pageSize=25')).status).toBe(400); expect((await c.get('/p/patient?cursor=garbage')).status).toBe(400);
   }, 30_000);
   it('CSV export still returns every row through the cursor walk', async () => {
-    const c = await clinic(); bulk(c.tenantId, 'patient', 250, (i) => ({ name: `Ex${i}` }));
+    const c = await clinic(); await bulk(c.tenantId, 'patient', 250, (i) => ({ name: `Ex${i}` }));
     const r = await c.get('/p/patient/export.csv'); expect(r.status).toBe(200); expect(r.text.trim().split('\r\n').length).toBe(251);
   });
 });
@@ -106,13 +108,13 @@ describe('keyset paging and bounded counts', () => {
 describe('summaries (rollups) are always current', () => {
   it('a KPI is stored after the first read and refreshed by the very next write', async () => {
     const c = await clinic(); const kpi = async () => (await c.get('/dashboard')).body.data.kpis.patients as number;
-    expect(await kpi()).toBe(0); expect((db.$client.prepare("select count(*) c from rollups where entity_type = 'patient'").get() as { c: number }).c).toBeGreaterThan(0);
+    expect(await kpi()).toBe(0); expect(Number((await rawGet<{ c: number }>(db, sql`select count(*) as c from rollups where entity_type = 'patient'`)).c)).toBeGreaterThan(0);
     await c.post('/p/patient', patient('One')); expect(await kpi()).toBe(1);
     const two = (await c.post('/p/patient', patient('Two', '01111111111'))).body.data; expect(await kpi()).toBe(2);
     await c.del(`/p/patient/${two.id}`); expect(await kpi()).toBe(1);
   });
   it('writes by other means (direct SQL) invalidate too, because the database trigger does it', async () => {
-    const c = await clinic(); await c.get('/dashboard'); bulk(c.tenantId, 'patient', 5, (i) => ({ name: `D${i}` }));
+    const c = await clinic(); await c.get('/dashboard'); await bulk(c.tenantId, 'patient', 5, (i) => ({ name: `D${i}` }));
     expect((await c.get('/dashboard')).body.data.kpis.patients).toBe(5);
   });
   it('one business never sees another business summary', async () => {
@@ -139,7 +141,7 @@ describe('data-access isolation (ratchet)', () => {
     expect(hits).toEqual(['perf.ts', 'products/store.ts']);
   });
   it('the repository exposes list, walk, KPI, report and stock balance for a business', async () => {
-    const { repoFor } = await import('../src/products/repo'); const c = await clinic('repo-biz'); bulk(c.tenantId, 'patient', 3, (i) => ({ name: `R${i}` }));
+    const { repoFor } = await import('../src/products/repo'); const c = await clinic('repo-biz'); await bulk(c.tenantId, 'patient', 3, (i) => ({ name: `R${i}` }));
     const repo = repoFor(db, c.tenantId); const { PRODUCTS } = await import('../src/products/registry'); const def = PRODUCTS.medical.entities.find((e) => e.key === 'patient')!;
     expect((await repo.list(def, { page: 1, pageSize: 10, params: {} })).rows).toHaveLength(3); expect(await repo.each(def, {}, 100)).toHaveLength(3);
     expect(await repo.kpi(PRODUCTS.medical.kpis.find((k) => k.key === 'patients')!)).toBe(3); expect(Array.isArray(await repo.report(PRODUCTS.medical.reports[0]))).toBe(true);
@@ -147,7 +149,7 @@ describe('data-access isolation (ratchet)', () => {
 });
 
 describe('worker thread for heavy queries', () => {
-  it('a file database answers dashboard and report from the worker, with the same numbers as the main thread', async () => {
+  it.skipIf(DIALECT === 'pg')('a file database answers dashboard and report from the worker, with the same numbers as the main thread', async () => {
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codela-heavy-')), 'h.db'); const d = createDb(f); seedPlatform(d);
     const a = createApp({ db: d, secureCookies: false, authRateLimitMax: 1000, publicFormRateLimitMax: 1000, rootDomain: 'codela.test' });
     try {

@@ -3,7 +3,7 @@ import request from 'supertest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { addOns, createDb, seedPlatform, tenantAddOns } from '@codela/db';
+import { addOns, createDb, seedPlatform, tenantAddOns, getOne, DIALECT } from '@codela/db';
 import { createApp } from '../src/app';
 
 /** Audit H-1: add-ons whose feature does not exist in the product must not be offered or sold (no code reads their grants). */
@@ -36,37 +36,37 @@ describe('add-ons that are not built yet (audit H-1)', () => {
     expect((await t.agent.post('/api/v1/tenant/addons/ai_assistant/activate').set('x-csrf-token', t.csrf)).status).toBe(404);
     expect((await t.agent.post('/api/v1/tenant/addons/lab_integration/activate').set('x-csrf-token', t.csrf)).status).toBe(404);
   });
-  it('the migration switches them off in an existing database without touching what a business already has', async () => {
+  it.skipIf(DIALECT === 'pg')('the migration switches them off in an existing database without touching what a business already has', async () => {
     const t = await signup('u-old', 'medical');
-    for (const k of UNBUILT) db.update(addOns).set({ active: true }).where(eq(addOns.key, k)).run(); // a database from before the migration
-    db.insert(tenantAddOns).values({ tenantId: t.id, addOnKey: 'ai_assistant', status: 'active', startedAt: new Date().toISOString() }).run();
+    for (const k of UNBUILT) await db.update(addOns).set({ active: true }).where(eq(addOns.key, k)); // a database from before the migration
+    await db.insert(tenantAddOns).values({ tenantId: t.id, addOnKey: 'ai_assistant', status: 'active', startedAt: new Date().toISOString() });
     db.$client.exec(readFileSync(MIGRATION, 'utf8'));
-    for (const k of UNBUILT) expect(db.select({ a: addOns.active }).from(addOns).where(eq(addOns.key, k)).get()!.a).toBe(false);
-    expect(db.select({ a: addOns.active }).from(addOns).where(eq(addOns.key, 'extra_employees')).get()!.a).toBe(true);
-    expect(db.select().from(tenantAddOns).where(eq(tenantAddOns.tenantId, t.id)).all()).toHaveLength(1); // nothing deleted
+    for (const k of UNBUILT) expect((await getOne(db.select({ a: addOns.active }).from(addOns).where(eq(addOns.key, k))))!.a).toBe(false);
+    expect((await getOne(db.select({ a: addOns.active }).from(addOns).where(eq(addOns.key, 'extra_employees'))))!.a).toBe(true);
+    expect(await db.select().from(tenantAddOns).where(eq(tenantAddOns.tenantId, t.id))).toHaveLength(1); // nothing deleted
   });
   it('a business that already holds one still sees it, marked as no longer sold, and can cancel it but not buy it again', async () => {
     const t = await signup('u-holder', 'restaurant'); const ends = new Date(Date.now() + 20 * 86_400_000).toISOString();
-    db.insert(tenantAddOns).values({ tenantId: t.id, addOnKey: 'kitchen_display_pro', status: 'active', startedAt: new Date().toISOString(), expiresAt: ends }).run();
+    await db.insert(tenantAddOns).values({ tenantId: t.id, addOnKey: 'kitchen_display_pro', status: 'active', startedAt: new Date().toISOString(), expiresAt: ends });
     const mine = ((await t.agent.get('/api/v1/tenant/addons')).body.data as { key: string; status: string; onSale: boolean; expiresAt: string }[]).find((a) => a.key === 'kitchen_display_pro');
     expect(mine).toMatchObject({ status: 'active', onSale: false, expiresAt: ends });
     expect(((await t.agent.get('/api/v1/tenant/addons')).body.data as { key: string; onSale: boolean }[]).find((a) => a.key === 'extra_employees')!.onSale).toBe(true);
     expect((await t.agent.post('/api/v1/tenant/addons/kitchen_display_pro/activate').set('x-csrf-token', t.csrf)).status).toBe(404);
     expect((await t.agent.post('/api/v1/tenant/addons/kitchen_display_pro/cancel').set('x-csrf-token', t.csrf)).status).toBe(200);
-    expect(db.select().from(tenantAddOns).where(eq(tenantAddOns.tenantId, t.id)).all()).toHaveLength(1); // the record stays
+    expect(await db.select().from(tenantAddOns).where(eq(tenantAddOns.tenantId, t.id))).toHaveLength(1); // the record stays
   });
 });
 
 /** Audit H-2: the advanced-reports add-on is paused until it is decided which reports it includes; whoever has it keeps it. */
 describe('advanced reports add-on, paused (audit H-2)', () => {
-  it('is not offered or sold, and the migration keeps what a business already has', async () => {
+  it.skipIf(DIALECT === 'pg')('is not offered or sold, and the migration keeps what a business already has', async () => {
     const t = await signup('u-rep', 'business');
     expect(((await t.agent.get('/api/v1/tenant/addons')).body.data as { key: string }[]).map((a) => a.key)).not.toContain('advanced_reports');
     expect((await t.agent.post('/api/v1/tenant/addons/advanced_reports/activate').set('x-csrf-token', t.csrf)).status).toBe(404);
-    db.update(addOns).set({ active: true }).where(eq(addOns.key, 'advanced_reports')).run(); // a database from before the migration
-    db.insert(tenantAddOns).values({ tenantId: t.id, addOnKey: 'advanced_reports', status: 'active', startedAt: new Date().toISOString() }).run();
+    await db.update(addOns).set({ active: true }).where(eq(addOns.key, 'advanced_reports')); // a database from before the migration
+    await db.insert(tenantAddOns).values({ tenantId: t.id, addOnKey: 'advanced_reports', status: 'active', startedAt: new Date().toISOString() });
     db.$client.exec(readFileSync(PAUSE_REPORTS, 'utf8'));
-    expect(db.select({ a: addOns.active }).from(addOns).where(eq(addOns.key, 'advanced_reports')).get()!.a).toBe(false);
+    expect((await getOne(db.select({ a: addOns.active }).from(addOns).where(eq(addOns.key, 'advanced_reports'))))!.a).toBe(false);
     const sub = (await t.agent.get('/api/v1/tenant/subscription')).body.data;
     expect(sub.limits.advancedReports).toBe(true); // the holder keeps what they paid for
     expect(((await t.agent.get('/api/v1/tenant/addons')).body.data as { key: string; onSale: boolean }[]).find((a) => a.key === 'advanced_reports')!.onSale).toBe(false);

@@ -1,6 +1,7 @@
+import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import { expect } from 'vitest';
-import { createDb, seedPlatform } from '@codela/db';
+import { createDb, seedPlatform, rawRun, rawGet, rawAll, jsonColumn, records, withTransaction } from '@codela/db';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -28,8 +29,8 @@ export async function tenantClient(app: ReturnType<typeof createApp>, slug: stri
 }
 export type TC = Awaited<ReturnType<typeof tenantClient>>;
 /** Moves a test business to a higher plan of its own product, as an upgrade would: for fixtures that need more branches than Starter's one (plan limits, audit H-2). */
-export function onTier(db: ReturnType<typeof createDb>, t: { tenantId: string }, tier: 'professional' | 'business') {
-  db.$client.prepare('update subscriptions set plan_id = (select p2.id from plans p2 where p2.tier = ? and p2.product_slug = (select p1.product_slug from plans p1 where p1.id = subscriptions.plan_id)) where tenant_id = ?').run(tier, t.tenantId);
+export async function onTier(db: ReturnType<typeof createDb>, t: { tenantId: string }, tier: 'professional' | 'business') {
+  (await rawRun(db, sql`update subscriptions set plan_id = (select p2.id from plans p2 where p2.tier = ${tier} and p2.product_slug = (select p1.product_slug from plans p1 where p1.id = subscriptions.plan_id)) where tenant_id = ${t.tenantId}`));
 }
 export async function employeeAgent(app: ReturnType<typeof createApp>, owner: TC, slug: string) {
   await owner.post('/api/v1/tenant/employees', { name: 'Emp', email: `emp@${slug}.test`, password: 'Emp-Pass-1234!', role: 'employee' });
@@ -46,4 +47,19 @@ export const staffOtp = () => totpAt(STAFF_TOTP, Math.floor(Date.now() / 30_000)
 export function localDay(n = 0, tz = 'Africa/Cairo'): string {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   return new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}
+
+type AnyDb = ReturnType<typeof createDb>;
+/** Row count of a table, on either database. */
+export async function countRows(db: AnyDb, table: string): Promise<number> {
+  return Number((await rawGet<{ c: number | string }>(db, sql.raw(`select count(*) as c from ${table}`))).c);
+}
+/** Sets keys inside a JSON column (as SQLite json_set does: existing keys keep their place, new keys go last), on either database. */
+export async function setJson(db: AnyDb, table: 'plans' | 'records', column: 'limits' | 'data', patch: Record<string, unknown>, id?: string) {
+  const rows = await rawAll<{ id: string; v: unknown }>(db, sql`select id, ${sql.identifier(column)} as v from ${sql.identifier(table)} ${id ? sql`where id = ${id}` : sql``}`);
+  for (const r of rows) await rawRun(db, sql`update ${sql.identifier(table)} set ${sql.identifier(column)} = ${JSON.stringify({ ...(jsonColumn(r.v) as object), ...patch })} where id = ${r.id}`);
+}
+/** Test data in bulk: n records in one transaction, 500 rows per statement (one round trip per chunk on PostgreSQL). */
+export async function insertRecords(db: AnyDb, n: number, row: (i: number) => typeof records.$inferInsert) {
+  await withTransaction(db, async () => { for (let i = 0; i < n; i += 500) await db.insert(records).values(Array.from({ length: Math.min(500, n - i) }, (_, k) => row(i + k))); });
 }

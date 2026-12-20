@@ -3,7 +3,7 @@ import request from 'supertest';
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createDb, notificationOutbox, seedPlatform } from '@codela/db';
+import { createDb, notificationOutbox, seedPlatform, runQuery } from '@codela/db';
 import { createApp } from '../src/app';
 import { tenantClient } from './_helpers';
 
@@ -64,10 +64,10 @@ describe('staff profile picture', () => {
 describe('portal notifications & payment history', () => {
   it('lists only customer-facing messages sent to this account, never links, and reports delivery honestly', async () => {
     const { app, db } = build(); const o = await tenantClient(app, 'ntf', 'learning'); const c = await customer(app, 'ntf', 'n@x.com'); const other = await customer(app, 'ntf', 'm@x.com', 'Other Person');
-    const add = (to: string, template: string, status: string, payload: Record<string, unknown> = {}) => db.insert(notificationOutbox).values({ tenantId: o.tenantId, channel: 'email', toAddr: to, template, payload, status }).run();
-    add('n@x.com', 'order_update', 'sent', { code: 'ORD-1', status: 'shipped' }); add('n@x.com', 'status_update', 'no_provider', { code: 'X-2', status: 'ready' });
-    add('n@x.com', 'password_reset', 'sent', { link: 'https://secret/recover?reset=TOKEN' }); add('n@x.com', 'verify_email', 'sent', { link: 'https://secret/?verify=TOKEN' });
-    add('m@x.com', 'order_update', 'sent', { code: 'OTHER-9', status: 'x' });
+    const add = async (to: string, template: string, status: string, payload: Record<string, unknown> = {}) => await runQuery(db.insert(notificationOutbox).values({ tenantId: o.tenantId, channel: 'email', toAddr: to, template, payload, status }));
+    await add('n@x.com', 'order_update', 'sent', { code: 'ORD-1', status: 'shipped' }); await add('n@x.com', 'status_update', 'no_provider', { code: 'X-2', status: 'ready' });
+    await add('n@x.com', 'password_reset', 'sent', { link: 'https://secret/recover?reset=TOKEN' }); await add('n@x.com', 'verify_email', 'sent', { link: 'https://secret/?verify=TOKEN' });
+    await add('m@x.com', 'order_update', 'sent', { code: 'OTHER-9', status: 'x' });
     const list = (await c.get('/notifications')).body.data as { template: string; delivery: string; subject: string }[];
     expect(list.map((n) => n.template).sort()).toEqual(['order_update', 'status_update']);
     expect(list.find((n) => n.template === 'order_update')!.delivery).toBe('sent'); expect(list.find((n) => n.template === 'status_update')!.delivery).toBe('not_delivered');

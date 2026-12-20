@@ -1,13 +1,14 @@
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { Decrypter, Encrypter } from 'age-encryption';
 import * as tar from 'tar';
-import { backupKeep, defaultBackupDir, migrationStatus, snapshotSqlite, type Db } from '@codela/db';
+import { backupKeep, createPgDb, defaultBackupDir, dropRestoredPg, dumpPg, isPgUrl, migrationStatus, restorePg, snapshotSqlite, type Db } from '@codela/db';
 import { databaseFile, loadEnv, REPO_ROOT } from './env';
 import { putObject, s3ConfigFromEnv, type S3Config } from './s3';
 import { storageFor, storageFromEnv, useStorage, type FileStorage } from './uploads';
@@ -23,13 +24,16 @@ import { runJob } from './jobs';
  *                       decrypts with the private key given at restore time, verifies every hash and every row count BEFORE writing anything,
  *                       then writes a NEW database file and a NEW uploads folder (never over existing ones). Old *.db backups still restore.
  *   npm run backup:live-check -> one small encrypted test object to the real bucket (run once the owner has the credentials).
+ * PostgreSQL (DATABASE_URL=postgres://…): the same archive and checks, with db.pgdump (pg_dump custom format, from one exported
+ * snapshot together with the counts and the file list) in place of db.sqlite; restore writes a NEW database (a postgres:// target
+ * whose database does not exist yet), checks every count, and drops it again if anything does not match.
  */
 export const BACKUP_FORMAT = 'codela-backup/1';
 const ARCHIVE = /^codela-\d{8}-\d{6}\.(db|tar|tar\.age)$/;
 const stampOf = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
 
 export interface Manifest {
-  format: string; createdAt: string; appVersion: string; lastMigration: string | null; migrationsApplied: number;
+  format: string; /** absent in archives made before PostgreSQL: sqlite */ engine?: 'sqlite' | 'postgresql'; createdAt: string; appVersion: string; lastMigration: string | null; migrationsApplied: number;
   db: { size: number; sha256: string }; uploadsTar: { size: number; sha256: string };
   tables: Record<string, number>; tenants: Record<string, Record<string, number>>;
   uploads: Record<string, { size: number; sha256: string }>; missingUploads: string[];
@@ -78,7 +82,7 @@ export async function backupDatabase(src: string, dir: string, keep = 14, now = 
 }
 
 export interface BackupOptions {
-  dbFile: string; uploadDir: string; outDir: string; keep?: number; now?: Date;
+  /** the SQLite file, or with dbUrl the PostgreSQL database */ dbFile: string; dbUrl?: string; uploadDir: string; outDir: string; keep?: number; now?: Date;
   /** age public key(s) (age1...), comma separated. Without one the archive stays a local plain .tar */
   recipient?: string | null;
   s3?: S3Config | null; appVersion?: string;
@@ -94,13 +98,20 @@ export async function createBackup(o: BackupOptions): Promise<{ file: string; ma
   if (existsSync(dest)) throw new Error(`backup exists: ${dest}`);
   const stage = mkdtempSync(path.join(o.outDir, '.staging-'));
   try {
-    // 1. the database: one consistent snapshot
-    const dbCopy = path.join(stage, 'db.sqlite'); const live = new Database(o.dbFile, { readonly: true, fileMustExist: true });
-    let mig: ReturnType<typeof migrationStatus>; try { snapshotSqlite(live, dbCopy); mig = migrationStatus(live); } finally { live.close(); }
+    // 1. the database: one consistent snapshot (with its row counts and its list of uploaded files)
+    const pgDb = o.dbUrl && isPgUrl(o.dbUrl) ? o.dbUrl : null;
+    const dbCopy = path.join(stage, pgDb ? 'db.pgdump' : 'db.sqlite'); let mig: { applied: number; lastApplied: string | null };
+    let rows: { t: string; k: string }[]; let counts: ReturnType<typeof databaseCounts>;
+    if (pgDb) { const d = await dumpPg(pgDb, dbCopy); mig = { applied: d.migrationsApplied, lastApplied: d.lastMigration }; rows = d.files; counts = { tables: d.tables, tenants: d.tenants }; }
+    else {
+      const live = new Database(o.dbFile, { readonly: true, fileMustExist: true });
+      try { snapshotSqlite(live, dbCopy); mig = migrationStatus(live); } finally { live.close(); }
+      const snap = new Database(dbCopy, { readonly: true });
+      rows = snap.prepare('select tenant_id as t, storage_key as k from files order by tenant_id, storage_key').all() as { t: string; k: string }[]; snap.close();
+      counts = databaseCounts(dbCopy);
+    }
     // 2. the uploaded files that snapshot refers to, from whichever storage holds them (local disk or S3)
     const storage = storageFor(o.uploadDir); const up = path.join(stage, 'uploads'); mkdirSync(up);
-    const snap = new Database(dbCopy, { readonly: true });
-    const rows = snap.prepare('select tenant_id as t, storage_key as k from files order by tenant_id, storage_key').all() as { t: string; k: string }[]; snap.close();
     const missingUploads: string[] = [];
     for (const r of rows) {
       mkdirSync(path.join(up, r.t), { recursive: true });
@@ -111,15 +122,14 @@ export async function createBackup(o: BackupOptions): Promise<{ file: string; ma
     if (tenantDirs.length) await tar.c({ cwd: up, file: uploadsTar, portable: true }, tenantDirs); else writeFileSync(uploadsTar, Buffer.alloc(1024));
     rmSync(up, { recursive: true, force: true });
     // 3. the manifest: what a restore must give back, checked before anything is written
-    const counts = databaseCounts(dbCopy);
     const manifest: Manifest = {
-      format: BACKUP_FORMAT, createdAt: new Date().toISOString(), appVersion: o.appVersion ?? appVersion(), lastMigration: mig.lastApplied, migrationsApplied: mig.applied,
+      format: BACKUP_FORMAT, ...(pgDb ? { engine: 'postgresql' as const } : {}), createdAt: new Date().toISOString(), appVersion: o.appVersion ?? appVersion(), lastMigration: mig.lastApplied, migrationsApplied: mig.applied,
       db: await fileInfo(dbCopy), uploadsTar: await fileInfo(uploadsTar), tables: counts.tables, tenants: counts.tenants,
       uploads: await tarContents(uploadsTar), missingUploads,
     };
     writeFileSync(path.join(stage, 'manifest.json'), JSON.stringify(manifest, null, 1));
     // 4. one archive, encrypted to the public key(s) while it is written
-    const tmp = `${dest}.partial`; const packed = Readable.from(tar.c({ cwd: stage, portable: true }, ['manifest.json', 'db.sqlite', 'uploads.tar']));
+    const tmp = `${dest}.partial`; const packed = Readable.from(tar.c({ cwd: stage, portable: true }, ['manifest.json', path.basename(dbCopy), 'uploads.tar']));
     if (recipients.length) {
       const e = new Encrypter(); for (const r of recipients) e.addRecipient(r);
       const enc = await e.encrypt(Readable.toWeb(packed) as ReadableStream<Uint8Array>);
@@ -144,14 +154,17 @@ export interface RestoreOptions {
   uploadsStorage?: FileStorage;
   /** the age private key (AGE-SECRET-KEY-1...), given only at restore time */
   identity?: string;
+  /** PostgreSQL target: where the archive is unpacked while it is checked (default: the system temp folder) */
+  workDir?: string;
 }
 
 /** Restores a full backup archive: decrypt, verify everything, and only then write to new locations. */
 export async function restoreBackup(archive: string, o: RestoreOptions): Promise<{ manifest: Manifest; db: string; uploads: number }> {
-  if (existsSync(o.dbTarget)) throw new RestoreError(`Restore target exists, refusing to overwrite: ${o.dbTarget}`);
+  const toPg = isPgUrl(o.dbTarget);
+  if (!toPg && existsSync(o.dbTarget)) throw new RestoreError(`Restore target exists, refusing to overwrite: ${o.dbTarget}`);
   if (o.uploadsTarget && existsSync(o.uploadsTarget) && readdirSync(o.uploadsTarget).length) throw new RestoreError(`Uploads target is not empty, refusing to overwrite: ${o.uploadsTarget}`);
-  mkdirSync(path.dirname(o.dbTarget), { recursive: true });
-  const work = mkdtempSync(path.join(path.dirname(o.dbTarget), '.restore-'));
+  const workRoot = toPg ? (o.workDir ?? tmpdir()) : path.dirname(o.dbTarget); mkdirSync(workRoot, { recursive: true });
+  const work = mkdtempSync(path.join(workRoot, '.restore-'));
   try {
     // 1. decrypt + unpack into a private work folder (only the three expected files)
     let source: Readable = createReadStream(archive);
@@ -161,25 +174,34 @@ export async function restoreBackup(archive: string, o: RestoreOptions): Promise
       try { source = Readable.fromWeb(await d.decrypt(Readable.toWeb(source) as ReadableStream<Uint8Array>) as never); }
       catch (e) { throw new RestoreError(`Cannot decrypt the backup (wrong key or damaged file): ${(e as Error).message}`); }
     }
-    const allowed = new Set(['manifest.json', 'db.sqlite', 'uploads.tar']);
+    const allowed = new Set(['manifest.json', 'db.sqlite', 'db.pgdump', 'uploads.tar']);
     try { await pipeline(source, tar.x({ cwd: work, strict: true, filter: (p, e) => allowed.has(p.replace(/^\.\//, '')) && (e as { type?: string }).type === 'File' })); }
     catch (e) { throw new RestoreError(`The backup is damaged or was changed: ${(e as Error).message}`); }
-    for (const f of allowed) if (!existsSync(path.join(work, f))) throw new RestoreError(`The backup is incomplete: ${f} is missing`);
+    const pgArchive = existsSync(path.join(work, 'db.pgdump'));
+    for (const f of ['manifest.json', pgArchive ? 'db.pgdump' : 'db.sqlite', 'uploads.tar']) if (!existsSync(path.join(work, f))) throw new RestoreError(`The backup is incomplete: ${f} is missing`);
+    if (pgArchive !== toPg) throw new RestoreError(pgArchive ? 'This is a PostgreSQL backup: give a postgres:// URL of a NEW database as the target' : 'This is a SQLite backup: give a new database file as the target');
     // 2. verify BEFORE writing anything: format, hashes, the database itself, every row count, every uploaded file
     const m = JSON.parse(readFileSync(path.join(work, 'manifest.json'), 'utf8')) as Manifest;
     if (m.format !== BACKUP_FORMAT) throw new RestoreError(`Unknown backup format: ${String(m.format)}`);
-    const dbFile = path.join(work, 'db.sqlite'); const upTar = path.join(work, 'uploads.tar');
+    if ((m.engine ?? 'sqlite') !== (pgArchive ? 'postgresql' : 'sqlite')) throw new RestoreError('The backup does not match its manifest (database engine)');
+    const dbFile = path.join(work, pgArchive ? 'db.pgdump' : 'db.sqlite'); const upTar = path.join(work, 'uploads.tar');
     const same = (a: { size: number; sha256: string }, b: { size: number; sha256: string }) => a.size === b.size && a.sha256 === b.sha256;
     if (!same(await fileInfo(dbFile), m.db)) throw new RestoreError('The database in the backup does not match its manifest (hash)');
     if (!same(await fileInfo(upTar), m.uploadsTar)) throw new RestoreError('The uploads archive does not match its manifest (hash)');
-    const chk = new Database(dbFile, { readonly: true }); try { const r = chk.pragma('integrity_check', { simple: true }); if (r !== 'ok') throw new RestoreError(`The database failed its integrity check: ${String(r)}`); } finally { chk.close(); }
-    const c = databaseCounts(dbFile);
-    if (JSON.stringify(c.tables) !== JSON.stringify(m.tables) || JSON.stringify(c.tenants) !== JSON.stringify(m.tenants)) throw new RestoreError('Row counts do not match the manifest');
+    const countsMatch = (c: { tables: unknown; tenants: unknown }) => JSON.stringify(c.tables) === JSON.stringify(m.tables) && JSON.stringify(c.tenants) === JSON.stringify(m.tenants);
+    if (!pgArchive) {
+      const chk = new Database(dbFile, { readonly: true }); try { const r = chk.pragma('integrity_check', { simple: true }); if (r !== 'ok') throw new RestoreError(`The database failed its integrity check: ${String(r)}`); } finally { chk.close(); }
+      if (!countsMatch(databaseCounts(dbFile))) throw new RestoreError('Row counts do not match the manifest');
+    }
     const files = await tarContents(upTar);
     const want = Object.keys(m.uploads).sort(); const have = Object.keys(files).sort();
     if (JSON.stringify(want) !== JSON.stringify(have) || want.some((k) => !same(files[k], m.uploads[k]))) throw new RestoreError('Uploaded files do not match the manifest');
-    // 3. write: a NEW database file (checked again by restoreDatabase), then the files, checked again after writing
-    await restoreDatabase(dbFile, o.dbTarget);
+    // 3. write: a NEW database (file checked again by restoreDatabase; PostgreSQL: every count checked, dropped again on any difference),
+    //    then the files, checked again after writing
+    if (pgArchive) {
+      let c; try { c = await restorePg(dbFile, o.dbTarget); } catch (e) { throw new RestoreError(`The PostgreSQL restore failed: ${(e as Error).message}`); }
+      if (!countsMatch(c)) { await dropRestoredPg(o.dbTarget); throw new RestoreError('Row counts do not match the manifest'); }
+    } else await restoreDatabase(dbFile, o.dbTarget);
     if (o.uploadsTarget) {
       mkdirSync(o.uploadsTarget, { recursive: true });
       await tar.x({ file: upTar, cwd: o.uploadsTarget, strict: true, filter: (_p, e) => ['File', 'Directory'].includes((e as { type?: string }).type ?? '') });
@@ -234,23 +256,26 @@ async function cli(args: string[]) {
   if (args[0] === 'live-check') { const r = await liveCheck(); console.log(`[backup:live-check] ${r.message}`); process.exit(r.code); }
   if (args[0] === 'restore') {
     const [from, to] = args.slice(1).filter((a, i, all) => !a.startsWith('--') && !(all[i - 1] ?? '').startsWith('--'));
-    if (!from || !to) { console.error('[restore] usage: npm run restore -- <backup.tar.age | backup.db> <new-database.db> [--uploads <new-folder>] [--identity <age-key-file>]'); process.exit(1); }
+    if (!from || !to) { console.error('[restore] usage: npm run restore -- <backup.tar.age | backup.db> <new-database.db | postgres://…/new_database> [--uploads <new-folder>] [--identity <age-key-file>]'); process.exit(1); }
     if (from.endsWith('.db')) { const f = await restoreDatabase(path.resolve(from), path.resolve(to)); console.log(`[restore] wrote ${f}. Set DATABASE_FILE to it and start the API.`); return; }
     const idFile = flag(args, '--identity') ?? process.env.BACKUP_AGE_IDENTITY_FILE;
     const identity = idFile ? (readFileSync(path.resolve(idFile), 'utf8').split('\n').find((l) => l.startsWith('AGE-SECRET-KEY-')) ?? '') : undefined;
     const up = flag(args, '--uploads');
-    const r = await restoreBackup(path.resolve(from), { dbTarget: path.resolve(to), uploadsTarget: up ? path.resolve(up) : undefined, identity });
-    console.log(`[restore] verified and wrote ${r.db} (${Object.values(r.manifest.tables).reduce((a, b) => a + b, 0)} rows, last migration ${r.manifest.lastMigration})${up ? ` and ${r.uploads} files to ${path.resolve(up)}` : ` (${r.uploads} files not restored: add --uploads <new-folder>)`}. Set DATABASE_FILE${up ? ' and UPLOAD_DIR' : ''} to them and start the API.`);
+    const r = await restoreBackup(path.resolve(from), { dbTarget: isPgUrl(to) ? to : path.resolve(to), uploadsTarget: up ? path.resolve(up) : undefined, identity });
+    const shown = isPgUrl(r.db) ? `PostgreSQL database ${new URL(r.db).pathname.slice(1)} (set DATABASE_URL to it)` : r.db; // never the password
+    console.log(`[restore] verified and wrote ${shown} (${Object.values(r.manifest.tables).reduce((a, b) => a + b, 0)} rows, last migration ${r.manifest.lastMigration})${up ? ` and ${r.uploads} files to ${path.resolve(up)}` : ` (${r.uploads} files not restored: add --uploads <new-folder>)`}. Set DATABASE_FILE${up ? ' and UPLOAD_DIR' : ''} to them and start the API.`);
     return;
   }
-  const src = databaseFile(); if (!existsSync(src)) { console.error(`[backup] database not found: ${src}`); process.exit(1); }
+  const pgUrl = isPgUrl(process.env.DATABASE_URL ?? '') ? process.env.DATABASE_URL! : null;
+  const src = databaseFile(); if (!pgUrl && !existsSync(src)) { console.error(`[backup] database not found: ${src}`); process.exit(1); }
   useStorage(uploadDir, storageFromEnv(uploadDir));
-  const opts: BackupOptions = { dbFile: src, uploadDir, outDir: defaultBackupDir(), keep: backupKeep(), recipient: process.env.BACKUP_AGE_RECIPIENT ?? null, s3: s3ConfigFromEnv('BACKUP') };
+  const opts: BackupOptions = { dbFile: src, dbUrl: pgUrl ?? undefined, uploadDir, outDir: defaultBackupDir(), keep: backupKeep(), recipient: process.env.BACKUP_AGE_RECIPIENT ?? null, s3: s3ConfigFromEnv('BACKUP') };
   // recorded in job_runs (start, end, result) and never run twice at once; the database is opened without applying migrations
-  const sqlite = new Database(src); sqlite.pragma('busy_timeout = 5000'); const db = drizzle(sqlite) as unknown as Db;
+  const sqlite = pgUrl ? null : new Database(src); sqlite?.pragma('busy_timeout = 5000');
+  const db = pgUrl ? await createPgDb(pgUrl, { migrate: false, max: 2 }) : drizzle(sqlite!) as unknown as Db;
   let out: Awaited<ReturnType<typeof createBackup>> | undefined;
   const r = await runJob(db, 'backup', async () => { out = await createBackup(opts); return Object.keys(out.manifest.uploads).length; }, { ttlMs: 6 * 3600_000 });
-  sqlite.close();
+  if (sqlite) sqlite.close(); else await (db.$client as unknown as { end: () => Promise<void> }).end();
   if (!r.ran) { console.error('[backup] another backup is running'); process.exit(1); }
   if (r.status === 'failed') { console.error(`[backup] failed: ${r.error}`); process.exit(1); }
   console.log(JSON.stringify({ time: new Date().toISOString(), level: 'info', msg: 'backup written', file: out!.file, encrypted: out!.encrypted, uploaded: out!.uploadedKey, files: Object.keys(out!.manifest.uploads).length, missingFiles: out!.manifest.missingUploads.length, ms: out!.ms }));

@@ -1,4 +1,5 @@
-import type { Db } from '@codela/db';
+import { isPg, rawGet, rawRun, type Db } from '@codela/db';
+import { sql } from 'drizzle-orm';
 import { PRODUCTS } from './products/registry';
 
 // Phase 0C (plan 4.4): indexes for the JSON fields that lists, filters, sorting, KPIs and reports actually use.
@@ -27,8 +28,10 @@ export function wantedIndexes(): { entity: string; field: string }[] {
 }
 
 /** Idempotent (CREATE INDEX IF NOT EXISTS). Returns how many indexes exist for the product definitions. */
-export function ensurePerfIndexes(db: Db): number {
-  const raw = db.$client; const wanted = wantedIndexes();
+export async function ensurePerfIndexes(db: Db): Promise<number> {
+  const wanted = wantedIndexes();
+  if (isPg(db)) { await ensurePgIndexes(db, wanted); return wanted.length + 1; }
+  const raw = db.$client;
   raw.exec('create index if not exists pf_records_created on records (tenant_id, entity_type, created_at, id)');
   for (const { entity, field } of wanted) {
     raw.exec(`create index if not exists pf_${sqlName(entity)}_${sqlName(field)} on records (tenant_id, json_extract(data, '$.${field}'), created_at) where entity_type = '${entity}'`);
@@ -36,8 +39,22 @@ export function ensurePerfIndexes(db: Db): number {
   return wanted.length + 1;
 }
 
+/** PostgreSQL: the same indexes, on the JSONB keys (`data ->> 'field'`). */
+async function ensurePgIndexes(db: Db, wanted: { entity: string; field: string }[]) {
+  await rawRun(db, sql.raw('create index if not exists pf_records_created on records (tenant_id, entity_type, created_at, id)'));
+  for (const { entity, field } of wanted) {
+    await rawRun(db, sql.raw(`create index if not exists pf_${sqlName(entity)}_${sqlName(field)} on records (tenant_id, (data ->> '${field}'), created_at) where entity_type = '${entity}'`));
+  }
+}
+
 /** Cheap health numbers for /health/db (no data, safe to expose to monitoring). */
-export function dbHealth(db: Db) {
+async function dbHealthPg(db: Db) {
+  const n = async (q: string) => Number((await rawGet<{ c: number }>(db, sql.raw(q))).c);
+  return { engine: 'postgresql', sizeMiB: Math.round((await n('select pg_database_size(current_database()) as c')) / 1048576),
+    indexes: await n("select count(*) as c from pg_indexes where indexname like 'pf\\_%'"), ftsRows: await n('select count(*) as c from search_index') };
+}
+export async function dbHealth(db: Db) {
+  if (isPg(db)) return dbHealthPg(db);
   const raw = db.$client; const pragma = (n: string) => raw.pragma(n, { simple: true });
   const page = Number(pragma('page_size')); const pages = Number(pragma('page_count')); const free = Number(pragma('freelist_count'));
   return { journalMode: String(pragma('journal_mode')), synchronous: Number(pragma('synchronous')), foreignKeys: Number(pragma('foreign_keys')) === 1, cacheSizeKiB: Math.abs(Number(pragma('cache_size'))), mmapMiB: Math.round(Number(pragma('mmap_size')) / 1048576),

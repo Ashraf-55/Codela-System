@@ -51,8 +51,8 @@ describe('notification preferences', () => {
     const { db, app } = setup(); const t = await tenantClient(app, 'prf', 'medical');
     const r = await t.agent.patch('/api/v1/tenant/settings').set('x-csrf-token', t.csrf).send({ notifyPrefs: { reminders: false, sms: false } }); expect(r.status).toBe(200);
     await enqueue(db, t.tenantId, 'email', 'a@b.co', 'appointment_reminder', {}); await enqueue(db, t.tenantId, 'email', 'a@b.co', 'order_update', {}); await enqueue(db, t.tenantId, 'sms', '+201001234567', 'order_update', {}); await enqueue(db, t.tenantId, 'email', 'a@b.co', 'password_reset', {});
-    const by = (tpl: string, ch: string) => db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.tenantId)).all().find((x) => x.template === tpl && x.channel === ch)!.status;
-    expect(by('appointment_reminder', 'email')).toBe('opted_out'); expect(by('order_update', 'sms')).toBe('opted_out');
-    expect(by('order_update', 'email')).toBe('queued'); expect(by('password_reset', 'email')).toBe('queued');
+    const by = async (tpl: string, ch: string) => (await db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.tenantId))).find((x) => x.template === tpl && x.channel === ch)!.status;
+    expect(await by('appointment_reminder', 'email')).toBe('opted_out'); expect(await by('order_update', 'sms')).toBe('opted_out');
+    expect(await by('order_update', 'email')).toBe('queued'); expect(await by('password_reset', 'email')).toBe('queued');
   });
 });

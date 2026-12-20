@@ -1,6 +1,6 @@
 import { TtlCache, tenantVersion } from './cache';
-import { and, count, eq, inArray, like, sql, asc } from 'drizzle-orm';
-import { searchIndex, type Db, getOne } from '@codela/db';
+import { and, count, eq, inArray, asc } from 'drizzle-orm';
+import { searchIndex, type Db, getOne, nowIso, ftsQuery, keywordsMatch, likeCi } from '@codela/db';
 import { hasPermission } from '@codela/shared';
 
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩', PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
@@ -21,7 +21,7 @@ export async function indexEntity(db: Db, tenantId: string, e: IndexEntry) {
   await db.insert(searchIndex).values({ tenantId, entityType: e.entityType, entityId: e.entityId, title: e.title,
     subtitle: e.subtitle ?? null, keywords, permissionKey: e.permissionKey })
     .onConflictDoUpdate({ target: [searchIndex.tenantId, searchIndex.entityType, searchIndex.entityId],
-      set: { title: e.title, subtitle: e.subtitle ?? null, keywords, permissionKey: e.permissionKey, updatedAt: sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))` } });
+      set: { title: e.title, subtitle: e.subtitle ?? null, keywords, permissionKey: e.permissionKey, updatedAt: nowIso() } });
 }
 export async function removeFromIndex(db: Db, tenantId: string, entityType: string, entityId: string) {
   await db.delete(searchIndex).where(and(eq(searchIndex.tenantId, tenantId), eq(searchIndex.entityType, entityType), eq(searchIndex.entityId, entityId)));
@@ -29,8 +29,8 @@ export async function removeFromIndex(db: Db, tenantId: string, entityType: stri
 
 /** FTS5 (trigram) MATCH text for the tokens that are long enough for it; shorter tokens still go through LIKE. Every term is double-quoted so user input can never inject FTS syntax. */
 export const ftsTokens = (q: string) => normalize(q).split(' ').filter(Boolean);
-/** Only the words go into MATCH. Tenant and entity are filtered on the joined search_index row: putting them inside MATCH makes SQLite intersect a posting list as long as the whole business (measured ~20x slower on 100k records). */
-export const ftsQuery = (tokens: string[]) => tokens.map((t) => `keywords : "${t.replace(/"/g, '""')}"`).join(' AND ');
+/** Only the words go into MATCH. Tenant and entity are filtered on the joined search_index row: putting them inside MATCH makes SQLite intersect a posting list as long as the whole business (measured ~20x slower on 100k records). One definition, in @codela/db. */
+export { ftsQuery };
 
 const keysCache = new TtlCache<string[]>(60_000, 2000);
 
@@ -45,9 +45,9 @@ export async function search(db: Db, tenantId: string, permissions: string[], p:
   // tokens of 3+ characters use the FTS5 trigram index (substring match, fast); 1-2 character tokens keep the LIKE scan
   // one IN (…) over rowids (the FTS hits UNION the exact id) lets SQLite jump straight to those rows; an OR across the table forced a scan of the whole business
   const looksLikeId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.q.trim()); // ids are UUIDs: only then is the exact-id lookup worth a second branch
-  const shortLike = short.map((t) => like(searchIndex.keywords, `%${escapeLike(t)}%`).append(sql` ESCAPE '\\'`));
+  const shortLike = short.map((t) => likeCi(searchIndex.keywords, `%${escapeLike(t)}%`));
   const textMatch = long.length
-    ? and(looksLikeId ? sql`${searchIndex}.rowid in (select rowid from search_fts where search_fts match ${ftsQuery(long)} union select rowid from search_index where tenant_id = ${tenantId} and entity_id = ${p.q.trim()})` : sql`${searchIndex}.rowid in (select rowid from search_fts where search_fts match ${ftsQuery(long)})`, ...shortLike)
+    ? and(keywordsMatch(long, looksLikeId ? { tenantId, id: p.q.trim() } : undefined), ...shortLike)
     : looksLikeId ? eq(searchIndex.entityId, p.q.trim()) : and(...shortLike);
   const where = and(
     eq(searchIndex.tenantId, tenantId), // tenant isolation: always injected

@@ -3,7 +3,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import dns from 'node:dns/promises';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { auditLogs, domains, tenantSites, tenants, type Db, getOne, withTransaction } from '@codela/db';
+import { auditLogs, domains, tenantSites, tenants, type Db, getOne, withTransaction, isUniqueViolation } from '@codela/db';
 import { PRODUCT_THEMES, isIconKey, type ProductSlug } from '@codela/design';
 import { asLocale, DEFAULT_HOURS, defaultSections, SITE_VISUALS, type SiteLocale, TEMPLATE_LIBRARY } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
@@ -146,7 +146,7 @@ export function siteRouters(db: Db, o: { rootDomain: string; resolveTxt: Resolve
       const row = await getOne(db.insert(domains).values({ tenantId, hostname, verifyToken: `codela-${randomBytes(16).toString('hex')}` }).returning());
       await db.insert(auditLogs).values({ action: 'domain.added', tenantId, actorId: req.auth!.userId, entity: 'domain', entityId: row.id });
       res.status(201).json({ data: view(row) });
-    } catch (e) { next(/UNIQUE/.test(String((e as Error)?.message)) ? conflict('This domain is already registered') : e); }
+    } catch (e) { next(isUniqueViolation(e) ? conflict('This domain is already registered') : e); }
   });
   const own = async (req: { auth?: { tenantId: string }; params: Record<string, string | string[]> }) =>
     await getOne(db.select().from(domains).where(and(eq(domains.id, String(req.params.id)), eq(domains.tenantId, req.auth!.tenantId))));

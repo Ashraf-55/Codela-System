@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { auditLogs, createDb, notificationOutbox, seedPlatform, subscriptions } from '@codela/db';
+import { auditLogs, createDb, notificationOutbox, seedPlatform, subscriptions, getOne } from '@codela/db';
 import { createApp } from '../src/app';
 import { createPlatformStaff } from '../src/platform-admin';
 import { enqueue } from '../src/outbox';
@@ -43,7 +43,7 @@ describe('announcements', () => {
     expect((await a.patch(`/api/v1/platform/announcements/${onlyMed.id}`, { endsAt: '2020-01-01' })).status).toBe(200); expect(await mine(med)).not.toContain('Med only');
     expect((await a.del(`/api/v1/platform/announcements/${all.id}`)).status).toBe(200); expect((await a.del(`/api/v1/platform/announcements/${all.id}`)).status).toBe(404);
     expect((await request(app).get('/api/v1/tenant/announcements')).status).toBe(401); expect((await sup.get('/api/v1/platform/announcements')).status).toBe(200);
-    expect(db.select().from(auditLogs).all().map((x) => x.action)).toEqual(expect.arrayContaining(['platform.announcement.created', 'platform.announcement.updated', 'platform.announcement.deleted']));
+    expect((await db.select().from(auditLogs)).map((x) => x.action)).toEqual(expect.arrayContaining(['platform.announcement.created', 'platform.announcement.updated', 'platform.announcement.deleted']));
   });
 });
 
@@ -60,7 +60,7 @@ describe('notification templates', () => {
     const pv = await a.post('/api/v1/platform/notification-templates/order_update/preview', { channel: 'email', subjectEn: 'Order {{code}}', bodyEn: 'Your order {{code}} is {{status}}.', bodyAr: 'x {{code}}' }); expect(pv.status).toBe(200); expect(pv.body.data.body).toContain('Your order BK-0042 is ready.');
     expect((await put('order_update', {})).status).toBe(200);
     expect(await renderTemplate(db, 'order_update', 'email', { code: 'ORD-9', status: 'shipped' })).toMatchObject({ subject: 'Order ORD-9 / طلب ORD-9', body: 'Your order ORD-9 is shipped. Thanks!\n\nطلبك ORD-9 الآن shipped.' });
-    await enqueue(db, t.id, 'email', 'c@x.com', 'order_update', { code: 'ORD-1', status: 'packed' }); expect(db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.id)).all()).toHaveLength(1);
+    await enqueue(db, t.id, 'email', 'c@x.com', 'order_update', { code: 'ORD-1', status: 'packed' }); expect(await db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.id))).toHaveLength(1);
     expect((await renderTemplate(db, 'order_update', 'sms', { code: 'ORD-9', status: 'shipped' }))!.body).toContain('تم تحديث حالة طلبك'); // other channels keep the built-in wording
     expect((await renderTemplate(db, 'order_update', 'email', { code: 'a\u0000b', status: '<b>x</b>' }))!.body).toContain('ab is <b>x</b>');   // control characters stripped
     await a.put('/api/v1/platform/notification-templates/order_update', { channel: 'email', subjectEn: '', subjectAr: '', bodyEn: 'x {{code}}', bodyAr: 'y', active: false }); expect((await renderTemplate(db, 'order_update', 'email', { code: '1', status: 's' }))!.body).toContain('Your order 1 is now: s');
@@ -79,9 +79,9 @@ describe('customer detail: subscription history, payments, manual activate / ren
     const re = await act(a, 'renew', { reason: 'Customer paid for another month' }); expect(re.status).toBe(200); expect(new Date(re.body.data.currentPeriodEnd).getTime()).toBeGreaterThan(new Date(end1).getTime()); // extends from the old end
     const can = await act(a, 'cancel', { reason: 'Customer asked to stop', atPeriodEnd: true }); expect(can.status).toBe(200); expect(can.body.data.status).toBe('active'); // cancels at period end
     const hard = await act(a, 'cancel', { reason: 'Fraud review' }); expect(hard.body.data.status).toBe('canceled'); expect((await act(a, 'cancel', { reason: 'again please' })).status).toBe(409);
-    expect(db.select().from(subscriptions).where(eq(subscriptions.tenantId, t.id)).get()!.status).toBe('canceled'); expect((await act(a, 'activate', { reason: 'Reinstated after payment', billingPeriod: 'annual' })).body.data.status).toBe('active');
+    expect((await getOne(db.select().from(subscriptions).where(eq(subscriptions.tenantId, t.id))))!.status).toBe('canceled'); expect((await act(a, 'activate', { reason: 'Reinstated after payment', billingPeriod: 'annual' })).body.data.status).toBe('active');
     const hist = (await sup.get(`/api/v1/platform/tenants/${t.id}/subscription-history`)).body.data as { type: string; meta: { reason?: string } }[]; expect(hist.map((x) => x.type)).toEqual(expect.arrayContaining(['admin_activate', 'admin_renew', 'admin_cancel'])); expect(hist.find((x) => x.type === 'admin_renew')!.meta.reason).toBe('Customer paid for another month');
-    expect(db.select().from(auditLogs).all().filter((x) => x.action.startsWith('platform.subscription.')).length).toBeGreaterThanOrEqual(5);
+    expect((await db.select().from(auditLogs)).filter((x) => x.action.startsWith('platform.subscription.')).length).toBeGreaterThanOrEqual(5);
     expect((await sup.get(`/api/v1/platform/tenants/${t.id}/payments`)).status).toBe(200); expect((await sup.get(`/api/v1/platform/tenants/${t.id}/addons`)).status).toBe(200); expect((await sup.get(`/api/v1/platform/tenants/${t.id}/activity`)).status).toBe(200);
     expect((await sup.get('/api/v1/platform/tenants/nope/payments')).status).toBe(404); expect((await t.agent.get(`/api/v1/platform/tenants/${t.id}/payments`)).status).toBe(401); // tenants cannot reach the platform API
   });
@@ -90,6 +90,6 @@ describe('customer detail: subscription history, payments, manual activate / ren
     const a = await staff('super_admin'); const fin = await staff('finance'); const sup = await staff('support'); await tenant('exp1');
     expect((await sup.get('/api/v1/platform/exports/tenants.csv')).status).toBe(403);
     const r = await fin.get('/api/v1/platform/exports/tenants.csv'); expect(r.status).toBe(200); expect(r.headers['content-type']).toContain('text/csv'); expect(r.text).toContain('Biz exp1'); expect(r.text.charCodeAt(0)).toBe(0xfeff);
-    expect((await a.get('/api/v1/platform/exports/payments.csv')).status).toBe(200); expect(db.select().from(auditLogs).all().filter((x) => x.action === 'platform.export')).toHaveLength(2);
+    expect((await a.get('/api/v1/platform/exports/payments.csv')).status).toBe(200); expect((await db.select().from(auditLogs)).filter((x) => x.action === 'platform.export')).toHaveLength(2);
   });
 });

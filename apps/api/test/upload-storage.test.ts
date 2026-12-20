@@ -54,9 +54,9 @@ describe('upload storage on S3 (same routes, same checks)', () => {
   });
 
   it('when the bucket refuses a write the upload fails and no file row is left behind', async () => {
-    const { app, db } = build(); const t = await tenantClient(app, 's3d', 'medical'); const rows = db.select().from(files).all().length;
+    const { app, db } = build(); const t = await tenantClient(app, 's3d', 'medical'); const rows = (await db.select().from(files)).length;
     s3.failNext(503, 3); const r = await up(t, 'document', PDF, 'a.pdf'); expect(r.status).toBe(500); // after its few retries
-    expect(db.select().from(files).all().length).toBe(rows);
+    expect((await db.select().from(files)).length).toBe(rows);
   });
 
   it('a file whose object is missing answers 404, not a server error', async () => {

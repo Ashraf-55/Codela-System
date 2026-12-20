@@ -2,7 +2,7 @@ import { SUPPORTED_LOCALES } from '@codela/shared';
 import express, { Router, type Request, type Response, type RequestHandler } from 'express';
 import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import { z } from 'zod';
-import { notificationOutbox, portalAccounts, portalSessions, tenants, type Db, getOne, runQuery } from '@codela/db';
+import { isUniqueViolation, notificationOutbox, portalAccounts, portalSessions, tenants, type Db, getOne, runQuery } from '@codela/db';
 import { HttpError, notFound, unauthorized, forbidden } from './errors';
 import { DUMMY_HASH, csrfFor, hashPassword, newToken, safeEqual, sha256, verifyPassword } from './security';
 import { password } from './schemas';
@@ -108,7 +108,7 @@ export function portalRouter(db: Db, o: PortalOpts) {
       const status = o.requireEmailVerification ? 'pending' : 'active';
       let acc: typeof portalAccounts.$inferSelect | undefined;
       try { acc = await getOne(db.insert(portalAccounts).values({ tenantId, email: b.email, phone: b.phone, passwordHash: hash, name: b.name, locale: b.locale, status }).returning()); }
-      catch (e) { if (!/UNIQUE constraint failed/.test(String((e as Error).message))) throw e; /* existing e-mail: answer identically (no account enumeration) */ }
+      catch (e) { if (!isUniqueViolation(e)) throw e; /* existing e-mail: answer identically (no account enumeration) */ }
       if (!o.requireEmailVerification) { if (!acc) throw new HttpError(409, 'CONFLICT', 'An account with this e-mail already exists'); return void res.status(201).json({ data: { account: publicAccount(acc), csrfToken: await startSession(res, acc.id, tenantId), verified: true } }); }
       if (acc) await sendMail(tenantId, acc.email, 'verify_email', { link: `${origin(req)}/portal?verify=${signToken('pverify', acc.id, 24 * 3600_000, secret('pverify'))}` });
       res.status(202).json({ data: { verificationRequired: true } });

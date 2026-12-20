@@ -1,12 +1,12 @@
 import { and, count, eq, sql, type SQL } from 'drizzle-orm';
-import { auditLogs, records, type Db, getOne, rawGet, withTransaction, rawRun, rawAll } from '@codela/db';
+import { auditLogs, records, type Db, getOne, rawGet, withTransaction, rawRun, rawAll, isUniqueViolation as isUnique, json as J, order as sqlOrder, greater, jsonColumn, searchHits, noIndex, likeCi } from '@codela/db';
 import { HttpError } from '../errors';
 import { ERROR_MESSAGES } from './labels';
 import { assertNotDuplicate, syncParty, unlinkParty } from '../parties';
 import { bumpTenant, tenantVersion } from '../cache';
 import { heavyQuery } from '../heavy';
 import { assertWithinLimit } from '../entitlements';
-import { ftsQuery, indexEntity, normalize, removeFromIndex } from '../search';
+import { indexEntity, normalize, removeFromIndex } from '../search';
 import { emitRecordEvent } from '../connect/events';
 import { runAutomations, type Writes } from '../automation/engine';
 import { validateData, type EntityDef, type FieldDef, type HookCtx, type ProductDef, type RecordRow } from './framework';
@@ -14,7 +14,8 @@ import { validateData, type EntityDef, type FieldDef, type HookCtx, type Product
 // Field and entity names come from the product definitions (never from the request) and are checked once more here, then written into the SQL
 // as literals: SQLite can only use an expression index (plan 4.4) when the JSON path is a constant, not a bound parameter.
 const SAFE_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-const jf = (field: string) => { if (!SAFE_NAME.test(field)) throw new HttpError(400, 'BAD_REQUEST', `Cannot sort by ${field}`); return sql.raw(`json_extract(data, '$.${field}')`); };
+/** A field name of the product definition, checked before it is written into SQL (the JSON SQL itself is @codela/db's `json`). */
+const fk = (field: string) => { if (!SAFE_NAME.test(field)) throw new HttpError(400, 'BAD_REQUEST', `Cannot sort by ${field}`); return field; };
 const entityIs = (key: string) => { if (!SAFE_NAME.test(key)) throw new Error(`bad entity key ${key}`); return sql`${records.entityType} = ${sql.raw(`'${key}'`)}`; };
 const esc = (t: string) => t.replace(/[\\%_]/g, (c) => `\\${c}`);
 const toRow = (r: typeof records.$inferSelect): RecordRow => ({ id: r.id, tenantId: r.tenantId, entityType: r.entityType, code: r.code, data: r.data, createdAt: r.createdAt, updatedAt: r.updatedAt });
@@ -22,7 +23,6 @@ export const publicRow = (r: RecordRow) => ({ id: r.id, entityType: r.entityType
 
 export interface Ctx { db: Db; tenantId: string; userId: string | null; product: ProductDef }
 const defOf = (product: ProductDef, key: string) => product.entities.find((e) => e.key === key);
-const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
 
 export async function getRecord(db: Db, tenantId: string, id: string): Promise<RecordRow | undefined> {
   const r = await getOne(db.select().from(records).where(and(eq(records.id, id), eq(records.tenantId, tenantId))));
@@ -33,7 +33,7 @@ export async function countRecords(db: Db, tenantId: string): Promise<number> {
 }
 async function nextCode(db: Db, tenantId: string, entity: string, prefix: string): Promise<string> {
   const row = await rawGet(db, sql`insert into counters (tenant_id, key, value) values (${tenantId}, ${entity}, 1)
-    on conflict (tenant_id, key) do update set value = value + 1 returning value`) as { value: number };
+    on conflict (tenant_id, key) do update set value = counters.value + 1 returning value`) as { value: number };
   return `${prefix}${String(row.value).padStart(4, '0')}`;
 }
 const eqValue = (f: FieldDef | undefined, v: unknown) => (f?.type === 'bool' ? (v === true || v === 'true' ? 1 : 0) : f?.type === 'int' || f?.type === 'money' ? Number(v) : v);
@@ -42,7 +42,7 @@ const eqValue = (f: FieldDef | undefined, v: unknown) => (f?.type === 'bool' ? (
 export const FIND_MAX_ROWS = 20_000;
 async function findWhere(db: Db, tenantId: string, entity: string, where: Record<string, unknown> = {}): Promise<RecordRow[]> {
   const conds: SQL[] = [eq(records.tenantId, tenantId), entityIs(entity)];
-  for (const [k, v] of Object.entries(where)) conds.push(sql`${jf(k)} = ${typeof v === 'boolean' ? (v ? 1 : 0) : v}`);
+  for (const [k, v] of Object.entries(where)) conds.push(J.eq(fk(k), v));
   const rows = await db.select().from(records).where(and(...conds)).limit(FIND_MAX_ROWS + 1);
   if (rows.length > FIND_MAX_ROWS) throw new HttpError(500, 'RESULT_TOO_LARGE', `find(${entity}) matched more than ${FIND_MAX_ROWS} records; this operation needs a bounded query`);
   return rows.map(toRow);
@@ -184,13 +184,13 @@ export async function deleteRecord(c: Ctx, def: EntityDef, id: string): Promise<
         for (const [sk, sf] of Object.entries(f.fields ?? {})) {
           if (sf.type !== 'ref' || sf.entity !== def.key) continue;
           const n = (await rawGet(db, sql`select count(*) as c from ${records} where ${records.tenantId} = ${c.tenantId} and ${records.entityType} = ${other.key}
-            and exists (select 1 from json_each(json_extract(${records.data}, ${'$.' + name})) where json_extract(value, ${'$.' + sk}) = ${id})`) as { c: number }).c;
+            and ${J.lineRef(name, sk, id, records.data)}`) as { c: number }).c;
           if (n > 0) throw new HttpError(409, 'IN_USE', `Cannot delete: referenced by ${n} ${other.labelEn} record(s)`);
         }
         continue;
       }
       if (f.type !== 'ref' || f.entity !== def.key) continue;
-      const n = (await getOne(db.select({ c: count() }).from(records).where(and(eq(records.tenantId, c.tenantId), eq(records.entityType, other.key), sql`${jf(name)} = ${id}`))))!.c;
+      const n = (await getOne(db.select({ c: count() }).from(records).where(and(eq(records.tenantId, c.tenantId), eq(records.entityType, other.key), J.eq(fk(name), id)))))!.c;
       if (n > 0) throw new HttpError(409, 'IN_USE', `Cannot delete: referenced by ${n} ${other.labelEn} record(s)`);
     }
     await def.beforeDelete?.(hookCtx(c, db), existing);
@@ -210,33 +210,33 @@ const decCursor = (c: string): [unknown, string] => { try { const [v, id] = JSON
 const FEW_HITS = 2000;
 export async function listRecords(db: Db, tenantId: string, def: EntityDef, q: ListQuery) {
   const conds: SQL[] = [eq(records.tenantId, tenantId), entityIs(def.key)];
-  for (const [k, v] of Object.entries(q.forced ?? {})) conds.push(Array.isArray(v) ? (v.length ? sql`${jf(k)} in (${sql.join(v.map((x) => sql`${eqValue(def.fields[k], x)}`), sql`, `)})` : sql`0 = 1`) : sql`${jf(k)} = ${eqValue(def.fields[k], v)}`); // a list means "one of" (an empty list matches nothing)
+  for (const [k, v] of Object.entries(q.forced ?? {})) conds.push(Array.isArray(v) ? J.oneOf(fk(k), v.map((x) => eqValue(def.fields[k], x))) : J.eq(fk(k), eqValue(def.fields[k], v))); // a list means "one of" (an empty list matches nothing)
   for (const f of (q.allowedFilters ?? def.filterable ?? [])) {
     const fd = def.fields[f];
-    if (q.params[f] !== undefined) conds.push(sql`${jf(f)} = ${eqValue(fd, q.params[f])}`);
-    if (q.params[`${f}_from`] !== undefined) conds.push(sql`${jf(f)} >= ${eqValue(fd, q.params[`${f}_from`])}`);
-    if (q.params[`${f}_to`] !== undefined) conds.push(sql`${jf(f)} <= ${eqValue(fd, q.params[`${f}_to`])}`);
+    if (q.params[f] !== undefined) conds.push(J.eq(fk(f), eqValue(fd, q.params[f])));
+    if (q.params[`${f}_from`] !== undefined) conds.push(J.cmp(fk(f), '>=', eqValue(fd, q.params[`${f}_from`])));
+    if (q.params[`${f}_to`] !== undefined) conds.push(J.cmp(fk(f), '<=', eqValue(fd, q.params[`${f}_to`])));
   }
   const tokens = normalize(q.q ?? '').split(' ').filter(Boolean);
   const long = tokens.filter((t) => [...t].length >= 3);
   // 3+ character words use the FTS5 trigram index over the search index (plan 4.4); 1-2 character words keep the old LIKE on the entity's search fields
   if (long.length) {
-    const hits = sql`select s.entity_id from search_fts f join search_index s on s.rowid = f.rowid where search_fts match ${ftsQuery(long)} and s.tenant_id = ${tenantId} and s.entity_type = ${def.key}`;
+    const hits = searchHits(tenantId, def.key, long);
     conds.push(sql`${records.id} in (${hits})`);
     // a specific search (a name, a phone number) has few hits: start from them by primary key instead of walking every record of the entity in sort order
     // and testing each one (measured on 100k records: 12 ms -> 1 ms per query). The unary + keeps SQLite off the (tenant, entity, …) indexes. Broad words keep the walk.
-    if ((await rawGet(db, sql`select count(*) as c from (${hits} limit ${FEW_HITS + 1})`) as { c: number }).c <= FEW_HITS) { conds[0] = sql`+${records.tenantId} = ${tenantId}`; conds[1] = sql`+${entityIs(def.key)}`; }
+    if ((await rawGet(db, sql`select count(*) as c from (${hits} limit ${FEW_HITS + 1})`) as { c: number }).c <= FEW_HITS) { conds[0] = sql`${noIndex(sql`${records.tenantId}`)} = ${tenantId}`; conds[1] = noIndex(entityIs(def.key)); }
   }
   for (const tok of tokens.filter((t) => [...t].length < 3)) {
     const pat = `%${esc(tok)}%`;
-    const parts = [sql`lower(coalesce(${records.code}, '')) like ${pat} escape '\\'`, ...(def.searchFields ?? []).map((f) => sql`lower(coalesce(${jf(f)}, '')) like ${pat} escape '\\'`)];
+    const parts = [likeCi(sql`lower(coalesce(${records.code}, ''))`, pat), ...(def.searchFields ?? []).map((f) => likeCi(sql`lower(coalesce(${J.text(fk(f))}, ''))`, pat))];
     conds.push(sql`(${sql.join(parts, sql` or `)})`);
   }
   const sortField = q.sort ?? def.defaultSort?.field ?? 'createdAt'; const dir = q.dir ?? def.defaultSort?.dir ?? 'desc';
   const col = sortField === 'createdAt' ? records.createdAt : sortField === 'updatedAt' ? records.updatedAt : sortField === 'code' ? records.code : null;
   if (!col && !(sortField in def.fields && def.fields[sortField].type !== 'lines')) throw new HttpError(400, 'BAD_REQUEST', `Cannot sort by ${sortField}`);
-  const sortExpr = col ? sql`${col}` : jf(sortField);
-  const order = dir === 'asc' ? sql`${sortExpr} asc` : sql`${sortExpr} desc`;
+  const sortExpr = col ? sql`${col}` : J.sort(fk(sortField));
+  const order = sqlOrder(sortExpr, dir);
   // bounded count: counting 100k rows on every page view is the slowest part of a list, so stop at LIST_COUNT_CAP (the UI shows "10,000+")
   const where = and(...conds);
   const counted = (await rawGet(db, sql`select count(*) as c from (select 1 from ${records} where ${where} limit ${LIST_COUNT_CAP + 1})`) as { c: number }).c;
@@ -246,7 +246,7 @@ export async function listRecords(db: Db, tenantId: string, def: EntityDef, q: L
   let pageWhere = where; let offset = (q.page - 1) * q.pageSize;
   if (q.cursor && seekable) {
     const [v, id] = decCursor(q.cursor); const cmp = dir === 'asc' ? sql`>` : sql`<`;
-    pageWhere = and(where, sql`(${sortExpr}, ${records.id}) ${cmp} (${v}, ${id})`); offset = 0;
+    pageWhere = and(where, sql`(${sortExpr}, ${records.id}) ${cmp} (${col ? sql`${v}` : J.sortValue(v)}, ${id})`); offset = 0;
   } else if (offset > 5_000) throw new HttpError(400, 'BAD_REQUEST', 'Page is too deep; narrow the search or use the next-page link');
   const tie = dir === 'asc' ? sql`${records.id} asc` : sql`${records.id} desc`;
   const rows = await db.select().from(records).where(pageWhere).orderBy(order, tie).limit(q.pageSize + 1).offset(offset);
@@ -261,17 +261,18 @@ async function rollup<T>(db: Db, tenantId: string, entity: string, key: string, 
   const hit = await rawGet(db, sql`select value from rollups where tenant_id = ${tenantId} and entity_type = ${entity} and key = ${key}`) as { value: string } | undefined;
   if (hit) return JSON.parse(hit.value) as T;
   const v = await compute();
-  await rawRun(db, sql`insert or replace into rollups (tenant_id, entity_type, key, value) values (${tenantId}, ${entity}, ${key}, ${JSON.stringify(v)})`);
+  await rawRun(db, storeRollup(tenantId, entity, key, v));
   return v;
 }
+const storeRollup = (tenantId: string, entity: string, key: string, v: unknown) =>
+  sql`insert into rollups (tenant_id, entity_type, key, value) values (${tenantId}, ${entity}, ${key}, ${JSON.stringify(v)}) on conflict (tenant_id, entity_type, key) do update set value = excluded.value`;
 function kpiSql(tenantId: string, k: import('./framework').KpiDef, prefix: string): SQL {
   const conds: SQL[] = [eq(records.tenantId, tenantId), entityIs(k.entity)];
   for (const [f, v] of Object.entries(k.where ?? {})) {
-    if (Array.isArray(v)) conds.push(sql`${jf(f)} in (${sql.join(v.map((x) => sql`${x}`), sql`, `)})`);
-    else conds.push(sql`${jf(f)} = ${typeof v === 'boolean' ? (v ? 1 : 0) : v}`);
+    conds.push(Array.isArray(v) ? J.oneOf(fk(f), v) : J.eq(fk(f), v));
   }
-  if (k.period) conds.push(sql`${jf(k.dateField ?? 'date')} like ${prefix + '%'}`);
-  const expr = k.agg === 'count' ? sql`count(*)` : k.agg === 'avg' ? sql`coalesce(round(avg(${jf(k.field!)})), 0)` : k.agg === 'distinct' ? sql`count(distinct ${jf(k.field!)})` : k.minusField ? sql`coalesce(sum(${jf(k.field!)} - coalesce(${jf(k.minusField)}, 0)), 0)` : sql`coalesce(sum(${jf(k.field!)}), 0)`;
+  if (k.period) conds.push(sql`${J.text(fk(k.dateField ?? 'date'))} like ${prefix + '%'}`);
+  const expr = k.agg === 'count' ? sql`count(*)` : k.agg === 'avg' ? sql`coalesce(round(avg(${J.num(fk(k.field!))})), 0)` : k.agg === 'distinct' ? sql`count(distinct ${J.val(fk(k.field!))})` : k.minusField ? sql`coalesce(sum(${J.num(fk(k.field!))} - coalesce(${J.num(fk(k.minusField))}, 0)), 0)` : sql`coalesce(sum(${J.num(fk(k.field!))}), 0)`;
   return sql`select ${expr} as v from ${records} where ${and(...conds)}`;
 }
 const kpiPrefix = (k: import('./framework').KpiDef, now: Date) => { const iso = now.toISOString(); return k.period ? (k.period === 'today' ? iso.slice(0, 10) : iso.slice(0, 7)) : ''; };
@@ -285,9 +286,9 @@ export function kpiValueAsync(db: Db, tenantId: string, k: import('./framework')
   return rollupAsync(db, tenantId, k.entity, `kpi:${k.key}:${prefix}`, async () => (await heavyQuery<{ v: number }>(db, kpiSql(tenantId, k, prefix), 'get')).v);
 }
 function reportSql(tenantId: string, r: import('./framework').ReportDef): SQL {
-  const expr = r.agg === 'count' ? sql`count(*)` : sql`coalesce(sum(${jf(r.field!)}), 0)`;
-  const extra = Object.entries(r.where ?? {}).map(([f, v]) => (Array.isArray(v) ? sql` and ${jf(f)} in (${sql.join(v.map((x) => sql`${x}`), sql`, `)})` : sql` and ${jf(f)} = ${typeof v === 'boolean' ? (v ? 1 : 0) : v}`)); // a list matches any of its values
-  return sql`select ${jf(r.groupBy)} as k, ${expr} as v from ${records} where ${records.tenantId} = ${tenantId} and ${entityIs(r.entity)}${sql.join(extra, sql``)} group by k order by v desc`;
+  const expr = r.agg === 'count' ? sql`count(*)` : sql`coalesce(sum(${J.num(fk(r.field!))}), 0)`;
+  const extra = Object.entries(r.where ?? {}).map(([f, v]) => sql` and ${Array.isArray(v) ? J.oneOf(fk(f), v) : J.eq(fk(f), v)}`); // a list matches any of its values
+  return sql`select ${J.val(fk(r.groupBy))} as k, ${expr} as v from ${records} where ${records.tenantId} = ${tenantId} and ${entityIs(r.entity)}${sql.join(extra, sql``)} group by k order by v desc`;
 }
 const reportRows = (rows: { k: unknown; v: number }[]) => rows.map((x) => ({ key: x.k === null ? 'unspecified' : String(x.k), value: x.v }));
 export async function reportGroups(db: Db, tenantId: string, r: import('./framework').ReportDef) {
@@ -301,7 +302,7 @@ async function rollupAsync<T>(db: Db, tenantId: string, entity: string, key: str
   if (hit) return JSON.parse(hit.value) as T;
   const before = tenantVersion(tenantId); const v = await compute();
   // a write that landed while the worker was computing makes this answer stale: return it, but do not store it
-  if (tenantVersion(tenantId) === before) await rawRun(db, sql`insert or replace into rollups (tenant_id, entity_type, key, value) values (${tenantId}, ${entity}, ${key}, ${JSON.stringify(v)})`);
+  if (tenantVersion(tenantId) === before) await rawRun(db, storeRollup(tenantId, entity, key, v));
   return v;
 }
 
@@ -317,8 +318,8 @@ export async function eachRecord(db: Db, tenantId: string, def: EntityDef, base:
 /** Stock per product and warehouse straight from the ledger, summed by the database instead of loading every movement into memory. */
 export async function stockBalances(db: Db, tenantId: string, plus: string[]) {
   const inList = sql.join(plus.map((p) => sql`${p}`), sql`, `);
-  return await rawAll(db, sql`select ${jf('productId')} as productId, ${jf('warehouseId')} as warehouseId,
-    coalesce(sum(case when ${jf('type')} in (${inList}) then ${jf('qty')} else -${jf('qty')} end), 0) as qty
+  return await rawAll(db, sql`select ${J.val('productId')} as "productId", ${J.val('warehouseId')} as "warehouseId",
+    coalesce(sum(case when ${J.text('type')} in (${inList}) then ${J.num('qty')} else -${J.num('qty')} end), 0) as qty
     from ${records} where ${records.tenantId} = ${tenantId} and ${entityIs('stockMovement')} group by 1, 2`) as { productId: string; warehouseId: string; qty: number }[];
 }
 export async function publicCatalog(db: Db, tenantId: string, def: EntityDef, params: Record<string, string>, page: number, pageSize: number) {
@@ -328,19 +329,21 @@ export async function publicCatalog(db: Db, tenantId: string, def: EntityDef, pa
   return { rows: rows.map((r) => ({ id: r.id, ...Object.fromEntries(pub.fields.filter((f) => r.data[f] !== undefined).map((f) => [f, r.data[f]])) })), total };
 }
 
-/* ---- Clinic summaries (phase 1). Raw JSON SQL stays in this file: routes call these through RecordsRepo (plan 4.4). ---- */
-type Raw = { id: string; data: string; createdAt: string };
-const parse = (x: Raw) => ({ id: x.id, createdAt: x.createdAt, data: JSON.parse(x.data) as Record<string, unknown> });
+/* ---- Clinic summaries (phase 1). Raw JSON SQL stays in this file: routes call these through RecordsRepo (plan 4.4). ----
+ * JSON keys are read through @codela/db's `json` (json_extract on SQLite, the same values on PostgreSQL); camelCase aliases are
+ * double-quoted so PostgreSQL keeps their case. */
+type Raw = { id: string; data: unknown; createdAt: string };
+const parse = (x: Raw) => ({ id: x.id, createdAt: x.createdAt, data: jsonColumn(x.data) });
 export async function paymentsForInvoices(db: Db, tenantId: string, invoiceIds: string[]) {
   if (!invoiceIds.length) return [];
-  return (await rawAll(db, sql`select id, code, data, created_at as createdAt from records where tenant_id = ${tenantId} and entity_type = 'payment' and json_extract(data, '$.invoiceId') in (${sql.join(invoiceIds.map((i) => sql`${i}`), sql`, `)}) order by created_at desc limit 200`) as (Raw & { code: string | null })[])
+  return (await rawAll(db, sql`select id, code, data, created_at as "createdAt" from records where tenant_id = ${tenantId} and entity_type = 'payment' and ${J.text('invoiceId')} in (${sql.join(invoiceIds.map((i) => sql`${i}`), sql`, `)}) order by created_at desc limit 200`) as (Raw & { code: string | null })[])
     .map((x) => ({ ...parse(x), code: x.code }));
 }
 export async function toothHistory(db: Db, tenantId: string, patientId: string) {
-  return (await rawAll(db, sql`select id, data, created_at as createdAt from records where tenant_id = ${tenantId} and entity_type = 'toothRecord' and json_extract(data, '$.patientId') = ${patientId} order by created_at asc, id asc limit 1000`) as Raw[]).map(parse);
+  return (await rawAll(db, sql`select id, data, created_at as "createdAt" from records where tenant_id = ${tenantId} and entity_type = 'toothRecord' and ${J.text('patientId')} = ${patientId} order by created_at asc, id asc limit 1000`) as Raw[]).map(parse);
 }
 export async function appointmentCounts(db: Db, tenantId: string, from: string, to: string) {
-  return await rawAll(db, sql`select json_extract(data, '$.doctorId') as doctorId, json_extract(data, '$.status') as status, count(*) as n from records where tenant_id = ${tenantId} and entity_type = 'appointment' and json_extract(data, '$.date') between ${from} and ${to} group by 1, 2`) as { doctorId: string; status: string; n: number }[];
+  return await rawAll(db, sql`select ${J.val('doctorId')} as "doctorId", ${J.val('status')} as status, count(*) as n from records where tenant_id = ${tenantId} and entity_type = 'appointment' and ${J.text('date')} between ${from} and ${to} group by 1, 2`) as { doctorId: string; status: string; n: number }[];
 }
 export async function newRecordsBetween(db: Db, tenantId: string, entity: string, from: string, dayAfterTo: string): Promise<number> {
   if (!SAFE_NAME.test(entity)) throw new Error(`bad entity key ${entity}`);
@@ -348,51 +351,51 @@ export async function newRecordsBetween(db: Db, tenantId: string, entity: string
 }
 /** A day's appointments of one tenant (the reminder sweep): the date is read here, where the records table's JSON is read (P0-9). */
 export async function appointmentsOn(db: Db, tenantId: string, date: string) {
-  return await db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, 'appointment'), sql`json_extract(${records.data}, '$.date') = ${date}`));
+  return await db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, 'appointment'), sql`${J.text('date', records.data)} = ${date}`));
 }
 /** Cash taken by a restaurant since a moment (a cashier shift's opening): paid, cash orders with paidAt at or after `since`. One SQL sum, so the shift closes in the same time after years of orders (P0-1). */
 export async function cashOrdersTotalSince(db: Db, tenantId: string, since: string): Promise<number> {
-  return (await rawGet(db, sql`select coalesce(sum(json_extract(data, '$.total')), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'order' and json_extract(data, '$.paymentStatus') = 'paid' and json_extract(data, '$.paymentMethod') = 'cash' and json_extract(data, '$.paidAt') >= ${since}`) as { n: number }).n;
+  return (await rawGet(db, sql`select coalesce(sum(${J.num('total')}), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'order' and ${J.text('paymentStatus')} = 'paid' and ${J.text('paymentMethod')} = 'cash' and ${J.text('paidAt')} >= ${since}`) as { n: number }).n;
 }
 export async function paymentsTotalBetween(db: Db, tenantId: string, from: string, dayAfterTo: string): Promise<number> {
-  return (await rawGet(db, sql`select coalesce(sum(json_extract(data, '$.amount')), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'payment' and json_extract(data, '$.paidAt') >= ${from} and json_extract(data, '$.paidAt') < ${dayAfterTo}`) as { n: number }).n;
+  return (await rawGet(db, sql`select coalesce(sum(${J.num('amount')}), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'payment' and ${J.text('paidAt')} >= ${from} and ${J.text('paidAt')} < ${dayAfterTo}`) as { n: number }).n;
 }
 /** Sum of a money field per value of another field, for one entity between two dates (a month's collections by method, expenses by category, deals by broker). Bounded by the date range and the (tenant, type) index. */
 export async function sumByBetween(db: Db, tenantId: string, q: { entity: string; sum: string; by: string; dateField: string; from: string; dayAfterTo: string; where?: Record<string, string> }): Promise<{ key: string | null; total: number; count: number }[]> {
-  const conds = Object.entries(q.where ?? {}).map(([k, v]) => sql` and json_extract(data, ${'$.' + k}) = ${v}`);
-  return await rawAll(db, sql`select json_extract(data, ${'$.' + q.by}) as key, coalesce(sum(json_extract(data, ${'$.' + q.sum})), 0) as total, count(*) as count from records where tenant_id = ${tenantId} and entity_type = ${q.entity}
-    and json_extract(data, ${'$.' + q.dateField}) >= ${q.from} and json_extract(data, ${'$.' + q.dateField}) < ${q.dayAfterTo}${sql.join(conds, sql``)} group by 1 limit 500`) as { key: string | null; total: number; count: number }[];
+  const conds = Object.entries(q.where ?? {}).map(([k, v]) => sql` and ${J.eq(fk(k), v)}`);
+  return await rawAll(db, sql`select ${J.val(fk(q.by))} as key, coalesce(sum(${J.num(fk(q.sum))}), 0) as total, count(*) as count from records where tenant_id = ${tenantId} and entity_type = ${q.entity}
+    and ${J.text(fk(q.dateField))} >= ${q.from} and ${J.text(fk(q.dateField))} < ${q.dayAfterTo}${sql.join(conds, sql``)} group by 1 limit 500`) as { key: string | null; total: number; count: number }[];
 }
 /** Estate: active unit holds whose time is up, across all agencies (the hold sweeper), at most 500 a run. */
 export async function expiredHolds(db: Db, nowIso: string): Promise<{ t: string; p: string }[]> {
-  return await rawAll(db, sql`select tenant_id as t, json_extract(data, '$.propertyId') as p from records where entity_type = 'unitHold' and json_extract(data, '$.status') = 'active' and json_extract(data, '$.expiresAt') <= ${nowIso} limit 500`) as { t: string; p: string }[];
+  return await rawAll(db, sql`select tenant_id as t, ${J.val('propertyId')} as p from records where entity_type = 'unitHold' and ${J.text('status')} = 'active' and ${J.text('expiresAt')} <= ${nowIso} limit 500`) as { t: string; p: string }[];
 }
 /** Salon segment members in one query (P0-5): each customer with completed visits, spend and last visit, filtered in SQL, so a segment works whatever the size of the customer base.
  *  Bounds are dates already worked out by the caller; `membership` is matched against memberships active on `today`. */
 export async function segmentMembers(db: Db, tenantId: string, f: { today: string; lastVisitFrom?: string; lastVisitBefore?: string; minVisits?: number; minSpend?: number; membership?: 'members' | 'non_members' }) {
-  const member = sql`exists (select 1 from records m where m.tenant_id = ${tenantId} and m.entity_type = 'membership' and json_extract(m.data, '$.status') = 'active' and json_extract(m.data, '$.endDate') >= ${f.today} and json_extract(m.data, '$.customerId') = c.id)`;
+  const member = sql`exists (select 1 from records m where m.tenant_id = ${tenantId} and m.entity_type = 'membership' and ${J.text('status', 'm.data')} = 'active' and ${J.text('endDate', 'm.data')} >= ${f.today} and ${J.text('customerId', 'm.data')} = c.id)`;
   const conds = [
-    f.lastVisitFrom !== undefined ? sql` and v.lastDate >= ${f.lastVisitFrom}` : sql``,
-    f.lastVisitBefore !== undefined ? sql` and (v.lastDate is null or v.lastDate < ${f.lastVisitBefore})` : sql``,
+    f.lastVisitFrom !== undefined ? sql` and v."lastDate" >= ${f.lastVisitFrom}` : sql``,
+    f.lastVisitBefore !== undefined ? sql` and (v."lastDate" is null or v."lastDate" < ${f.lastVisitBefore})` : sql``,
     f.minVisits ? sql` and coalesce(v.visits, 0) >= ${f.minVisits}` : sql``,
     f.minSpend ? sql` and coalesce(v.spend, 0) >= ${f.minSpend}` : sql``,
     f.membership === 'members' ? sql` and ${member}` : f.membership === 'non_members' ? sql` and not ${member}` : sql``,
   ];
-  const rows = await rawAll(db, sql`with v as (select json_extract(data, '$.customerId') as customerId, count(*) as visits, coalesce(sum(json_extract(data, '$.price')), 0) as spend, max(json_extract(data, '$.date')) as lastDate
-      from records where tenant_id = ${tenantId} and entity_type = 'appointment' and json_extract(data, '$.status') = 'completed' group by 1)
-    select c.id, c.code, json_extract(c.data, '$.name') as name, json_extract(c.data, '$.phone') as phone, json_extract(c.data, '$.email') as email, json_extract(c.data, '$.acceptsMarketing') as am,
-      coalesce(v.visits, 0) as visits, coalesce(v.spend, 0) as spend, v.lastDate as lastVisit
-    from records c left join v on v.customerId = c.id where c.tenant_id = ${tenantId} and c.entity_type = 'customer'${sql.join(conds, sql``)}`) as { id: string; code: string | null; name: unknown; phone: string | null; email: string | null; am: number | null; visits: number; spend: number; lastVisit: string | null }[];
+  const rows = await rawAll(db, sql`with v as (select ${J.text('customerId')} as "customerId", count(*) as visits, coalesce(sum(${J.num('price')}), 0) as spend, max(${J.text('date')}) as "lastDate"
+      from records where tenant_id = ${tenantId} and entity_type = 'appointment' and ${J.text('status')} = 'completed' group by 1)
+    select c.id, c.code, ${J.val('name', 'c.data')} as name, ${J.val('phone', 'c.data')} as phone, ${J.val('email', 'c.data')} as email, ${J.val('acceptsMarketing', 'c.data')} as am,
+      coalesce(v.visits, 0) as visits, coalesce(v.spend, 0) as spend, v."lastDate" as "lastVisit"
+    from records c left join v on v."customerId" = c.id where c.tenant_id = ${tenantId} and c.entity_type = 'customer'${sql.join(conds, sql``)}`) as { id: string; code: string | null; name: unknown; phone: string | null; email: string | null; am: number | null; visits: number; spend: number; lastVisit: string | null }[];
   return rows.map((r) => ({ id: r.id, code: r.code, name: String(r.name), phone: r.phone ?? undefined, email: r.email ?? undefined, acceptsMarketing: r.am === null ? undefined : r.am === 1, visits: r.visits, spend: r.spend, lastVisit: r.lastVisit }));
 }
 /** Stock per product and branch from the stock ledger (in/adjust_up add, everything else takes away); rows without a branch are the main store. */
 export async function stockByBranch(db: Db, tenantId: string, productId?: string): Promise<{ productId: string; branchId: string | null; qty: number }[]> {
-  return await rawAll(db, sql`select json_extract(data, '$.productId') as productId, json_extract(data, '$.branchId') as branchId,
-    sum(case when json_extract(data, '$.type') in ('in', 'adjust_up') then json_extract(data, '$.qty') else -json_extract(data, '$.qty') end) as qty
-    from records where tenant_id = ${tenantId} and entity_type = 'stockMovement'${productId ? sql` and json_extract(data, '$.productId') = ${productId}` : sql``} group by 1, 2 limit 5000`) as { productId: string; branchId: string | null; qty: number }[];
+  return await rawAll(db, sql`select ${J.val('productId')} as "productId", ${J.val('branchId')} as "branchId",
+    sum(case when ${J.text('type')} in ('in', 'adjust_up') then ${J.num('qty')} else -${J.num('qty')} end) as qty
+    from records where tenant_id = ${tenantId} and entity_type = 'stockMovement'${productId ? sql` and ${J.text('productId')} = ${productId}` : sql``} group by 1, 2 limit 5000`) as { productId: string; branchId: string | null; qty: number }[];
 }
 export async function unpaidInvoices(db: Db, tenantId: string): Promise<{ count: number; amount: number }> {
-  return await rawGet(db, sql`select count(*) as count, coalesce(sum(json_extract(data, '$.total') - coalesce(json_extract(data, '$.paidAmount'), 0)), 0) as amount from records where tenant_id = ${tenantId} and entity_type = 'invoice' and json_extract(data, '$.status') in ('issued', 'partially_paid')`) as { count: number; amount: number };
+  return await rawGet(db, sql`select count(*) as count, coalesce(sum(${J.num('total')} - coalesce(${J.num('paidAmount')}, 0)), 0) as amount from records where tenant_id = ${tenantId} and entity_type = 'invoice' and ${J.text('status')} in ('issued', 'partially_paid')`) as { count: number; amount: number };
 }
 /** Whether a tenant has at least one record of a type: one indexed probe, whatever the history (P0-5). */
 export async function hasRecord(db: Db, tenantId: string, entity: string): Promise<boolean> {
@@ -401,25 +404,25 @@ export async function hasRecord(db: Db, tenantId: string, entity: string): Promi
 }
 /** Business: an issued or partly paid invoice other than `exceptId` exists (history that keeps the books from starting half-way). */
 export async function openInvoiceExists(db: Db, tenantId: string, exceptId?: string): Promise<boolean> {
-  return !!await rawGet(db, sql`select 1 from records where tenant_id = ${tenantId} and entity_type = 'invoice' and json_extract(data, '$.status') in ('issued', 'partially_paid')${exceptId ? sql` and id <> ${exceptId}` : sql``} limit 1`);
+  return !!await rawGet(db, sql`select 1 from records where tenant_id = ${tenantId} and entity_type = 'invoice' and ${J.text('status')} in ('issued', 'partially_paid')${exceptId ? sql` and id <> ${exceptId}` : sql``} limit 1`);
 }
 /** Business opening balances from the simple ledger, summed in SQL: cash = income - expenses, stock at cost (negative stock counts as none). */
 export async function simpleLedgerTotals(db: Db, tenantId: string): Promise<{ cash: number; stock: number }> {
-  const cash = (await rawGet(db, sql`select coalesce(sum(case when json_extract(data, '$.type') = 'income' then json_extract(data, '$.amount') else -json_extract(data, '$.amount') end), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'ledgerEntry'`) as { n: number }).n;
-  const stock = (await rawGet(db, sql`select coalesce(sum(max(0, coalesce(json_extract(data, '$.stock'), 0)) * coalesce(json_extract(data, '$.cost'), 0)), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'product'`) as { n: number }).n;
+  const cash = (await rawGet(db, sql`select coalesce(sum(case when ${J.text('type')} = 'income' then ${J.num('amount')} else -${J.num('amount')} end), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'ledgerEntry'`) as { n: number }).n;
+  const stock = (await rawGet(db, sql`select coalesce(sum(${greater(sql`0`, sql`coalesce(${J.num('stock')}, 0)`)} * coalesce(${J.num('cost')}, 0)), 0) as n from records where tenant_id = ${tenantId} and entity_type = 'product'`) as { n: number }).n;
   return { cash, stock };
 }
 /** Patients whose last completed visit is before `cutoff` and who have no upcoming active appointment (newest first, at most 50). */
 export async function patientsWithoutFollowUp(db: Db, tenantId: string, cutoff: string, today: string) {
-  return await rawAll(db, sql`select pid, lastDate from (select json_extract(data, '$.patientId') as pid, max(json_extract(data, '$.date')) as lastDate from records where tenant_id = ${tenantId} and entity_type = 'appointment' and json_extract(data, '$.status') = 'completed' group by 1)
-    where lastDate < ${cutoff} and pid not in (select json_extract(data, '$.patientId') from records where tenant_id = ${tenantId} and entity_type = 'appointment' and json_extract(data, '$.date') >= ${today} and json_extract(data, '$.status') in ('scheduled', 'confirmed', 'arrived', 'in_progress'))
-    order by lastDate desc limit 50`) as { pid: string; lastDate: string }[];
+  return await rawAll(db, sql`select pid, "lastDate" from (select ${J.text('patientId')} as pid, max(${J.text('date')}) as "lastDate" from records where tenant_id = ${tenantId} and entity_type = 'appointment' and ${J.text('status')} = 'completed' group by 1) last_visits
+    where "lastDate" < ${cutoff} and pid not in (select ${J.text('patientId')} from records where tenant_id = ${tenantId} and entity_type = 'appointment' and ${J.text('date')} >= ${today} and ${J.text('status')} in ('scheduled', 'confirmed', 'arrived', 'in_progress'))
+    order by "lastDate" desc limit 50`) as { pid: string; lastDate: string }[];
 }
 
 /** Open (pending / part-paid) instalments: overdue (due before a date) or due inside a window. Oldest first, at most 200. */
 export async function installmentsOpen(db: Db, tenantId: string, q: { before?: string; from?: string; to?: string }) {
-  const range = q.before ? sql`json_extract(data, '$.dueDate') < ${q.before}` : sql`json_extract(data, '$.dueDate') between ${q.from ?? ''} and ${q.to ?? ''}`;
-  return (await rawAll(db, sql`select id, code, data, created_at as createdAt from records where tenant_id = ${tenantId} and entity_type = 'installment' and json_extract(data, '$.status') in ('pending', 'partial') and ${range} order by json_extract(data, '$.dueDate') asc limit 200`) as (Raw & { code: string | null })[])
+  const range = q.before ? sql`${J.text('dueDate')} < ${q.before}` : sql`${J.text('dueDate')} between ${q.from ?? ''} and ${q.to ?? ''}`;
+  return (await rawAll(db, sql`select id, code, data, created_at as "createdAt" from records where tenant_id = ${tenantId} and entity_type = 'installment' and ${J.text('status')} in ('pending', 'partial') and ${range} order by ${sqlOrder(J.text('dueDate'), 'asc')} limit 200`) as (Raw & { code: string | null })[])
     .map((x) => ({ ...parse(x), code: x.code }));
 }
 /** Business alerts (hourly job): open tasks past their due date, and live projects ending between `today` and `soon`. Bounded by `limit` each. */
@@ -427,23 +430,23 @@ export async function installmentsOpen(db: Db, tenantId: string, q: { before?: s
 export async function fleetIncidentRows(db: Db, tenantId: string, today: string, nowIso: string, limit: number) {
   const rows = async (type: string, cond: ReturnType<typeof sql>) => await db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, type), cond)).limit(limit);
   return {
-    late: await rows('shipment', sql`${jf('expectedDate')} < ${today} and ${jf('status')} not in ('delivered', 'returned', 'cancelled') and not exists (select 1 from records i where i.tenant_id = ${tenantId} and i.entity_type = 'incident' and json_extract(i.data, '$.shipmentId') = records.id and json_extract(i.data, '$.type') = 'delay')`),
-    overdue: await rows('incident', sql`${jf('status')} in ('open', 'in_progress') and coalesce(${jf('escalated')}, 0) = 0 and ${jf('dueAt')} < ${nowIso}`),
+    late: await rows('shipment', sql`${J.text('expectedDate')} < ${today} and ${J.text('status')} not in ('delivered', 'returned', 'cancelled') and not exists (select 1 from records i where i.tenant_id = ${tenantId} and i.entity_type = 'incident' and ${J.text('shipmentId', 'i.data')} = records.id and ${J.text('type', 'i.data')} = 'delay')`),
+    overdue: await rows('incident', sql`${J.text('status')} in ('open', 'in_progress') and coalesce(${J.num('escalated')}, 0) = 0 and ${J.text('dueAt')} < ${nowIso}`),
   };
 }
 /** Unpaid store orders whose stock hold ran out, unless the customer already sent a payment that waits for review. */
 export async function expiredHoldRows(db: Db, tenantId: string, nowIso: string, limit: number) {
-  return await db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, 'order'), sql`${jf('status')} = 'awaiting_payment' and ${jf('stockState')} = 'reserved' and ${jf('reservedUntil')} < ${nowIso}
-    and not exists (select 1 from records r where r.tenant_id = ${tenantId} and r.entity_type = 'paymentRequest' and json_extract(r.data, '$.targetId') = records.id and json_extract(r.data, '$.status') = 'pending')`)).limit(limit);
+  return await db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, 'order'), sql`${J.text('status')} = 'awaiting_payment' and ${J.text('stockState')} = 'reserved' and ${J.text('reservedUntil')} < ${nowIso}
+    and not exists (select 1 from records r where r.tenant_id = ${tenantId} and r.entity_type = 'paymentRequest' and ${J.text('targetId', 'r.data')} = records.id and ${J.text('status', 'r.data')} = 'pending')`)).limit(limit);
 }
 export async function businessAlertRows(db: Db, tenantId: string, today: string, soon: string, limit: number) {
   const rows = async (type: string, cond: ReturnType<typeof sql>) => await db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, type), cond)).limit(limit);
-  return { late: await rows('task', sql`${jf('status')} != 'done' and ${jf('dueDate')} < ${today}`),
-    ending: await rows('project', sql`${jf('status')} in ('planning', 'active') and ${jf('endDate')} between ${today} and ${soon}`) };
+  return { late: await rows('task', sql`${J.text('status')} != 'done' and ${J.text('dueDate')} < ${today}`),
+    ending: await rows('project', sql`${J.text('status')} in ('planning', 'active') and ${J.text('endDate')} between ${today} and ${soon}`) };
 }
 /** Restaurant: ingredient movements in [from, dayAfterTo) grouped by ingredient, source and type (theoretical vs actual usage). */
 export async function ingredientUsage(db: Db, tenantId: string, from: string, dayAfterTo: string, branchId?: string): Promise<{ ingredientId: string; source: string; type: string; qty: number; cost: number }[]> {
-  return await rawAll(db, sql`select json_extract(data, '$.ingredientId') as ingredientId, json_extract(data, '$.source') as source, json_extract(data, '$.type') as type, sum(json_extract(data, '$.qty')) as qty, coalesce(sum(json_extract(data, '$.cost')), 0) as cost
-    from records where tenant_id = ${tenantId} and entity_type = 'ingredientMovement' and json_extract(data, '$.at') >= ${from} and json_extract(data, '$.at') < ${dayAfterTo}${branchId ? sql` and json_extract(data, '$.branchId') = ${branchId}` : sql``}
+  return await rawAll(db, sql`select ${J.val('ingredientId')} as "ingredientId", ${J.val('source')} as source, ${J.val('type')} as type, sum(${J.num('qty')}) as qty, coalesce(sum(${J.num('cost')}), 0) as cost
+    from records where tenant_id = ${tenantId} and entity_type = 'ingredientMovement' and ${J.text('at')} >= ${from} and ${J.text('at')} < ${dayAfterTo}${branchId ? sql` and ${J.text('branchId')} = ${branchId}` : sql``}
     group by 1, 2, 3 limit 20000`) as { ingredientId: string; source: string; type: string; qty: number; cost: number }[];
 }

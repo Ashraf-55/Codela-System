@@ -1,25 +1,27 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createDb, type Db } from '../src/client';
-import { tenants, users } from '../src/schema';
+import { tenants, users } from '../src/tables';
 import { scoped } from '../src/scoped';
+import { uniqueViolation } from '../src/query';
 
 let db: Db;
-beforeEach(() => {
+beforeEach(async () => {
   db = createDb(':memory:');
-  db.insert(tenants).values([
+  await db.insert(tenants).values([
     { id: 't1', slug: 'alpha', name: 'Alpha', productSlug: 'medical' },
     { id: 't2', slug: 'beta', name: 'Beta', productSlug: 'medical' },
-  ]).run();
+  ]);
 });
 
 describe('migrations', () => {
   it('foreign keys are enforced', async () => {
-    expect(() => db.insert(users).values({ id: 'u', email: 'a@b.co', passwordHash: 'x', name: 'A' }).run()).not.toThrow();
+    await expect(db.insert(users).values({ id: 'u', email: 'a@b.co', passwordHash: 'x', name: 'A' })).resolves.toBeDefined();
     const s = scoped(db, 'nope');
     await expect(s.customers.insert({ name: 'X', ref: 'C1' })).rejects.toThrow();
   });
-  it('slug is unique', () => {
-    expect(() => db.insert(tenants).values({ id: 't3', slug: 'alpha', name: 'Dup', productSlug: 'medical' }).run()).toThrow();
+  it('slug is unique, and the refusal names the column on either database', async () => {
+    const e = await db.insert(tenants).values({ id: 't3', slug: 'alpha', name: 'Dup', productSlug: 'medical' }).then(() => null, (x: unknown) => x);
+    expect(uniqueViolation(e)).toBe('tenants.slug');
   });
 });
 

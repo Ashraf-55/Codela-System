@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { STAFF_TOTP, staffOtp } from './_helpers';
+import { STAFF_TOTP, staffOtp, countRows } from './_helpers';
 import request from 'supertest';
 import { createDb, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
@@ -28,7 +28,7 @@ describe('public lead capture', () => {
     expect((await request(app).post('/api/v1/public/leads').send({ name: 'No contact', kind: 'contact' })).status).toBe(400); // needs email or phone
     const bot = await request(app).post('/api/v1/public/leads').send({ ...lead, website: 'http://spam' });
     expect(bot.status).toBe(201);
-    expect((db.$client.prepare('select count(*) c from leads').get() as { c: number }).c).toBe(1);
+    expect(await countRows(db, 'leads')).toBe(1);
   });
   it('is rate limited', async () => {
     const limited = createApp({ db, secureCookies: false, publicFormRateLimitMax: 2 });

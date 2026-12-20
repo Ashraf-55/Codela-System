@@ -24,6 +24,7 @@
     "restore": "npm run restore -w @codela/api --",
     "backup:live-check": "npm run backup:live-check -w @codela/api",
     "dr:drill": "tsx scripts/restore-drill.mts --dr",
+    "db:to-pg": "npm run transfer:to-pg -w @codela/db --",
     "sso:live-check": "npm run sso:live-check -w @codela/api --",
     "audit:prod": "npm audit --omit=dev --registry=https://registry.npmjs.org",
     "seed:demo": "npm run seed:demo -w @codela/api --",

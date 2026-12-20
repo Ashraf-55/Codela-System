@@ -54,7 +54,7 @@ describe('file uploads', () => {
   it('enforces the plan storage quota', async () => {
     const { app, db } = setup(); const t = await tenantClient(app, 'upq', 'medical');
     const big = Buffer.concat([PDF, Buffer.alloc(4 * 1024 * 1024)]);
-    for (const p of db.select().from(plans).all()) db.update(plans).set({ limits: { ...p.limits, storageMb: 5 } }).where(eq(plans.id, p.id)).run();
+    for (const p of await db.select().from(plans)) await db.update(plans).set({ limits: { ...p.limits, storageMb: 5 } }).where(eq(plans.id, p.id));
     expect((await up(t, 'document', big, 'a.pdf')).status).toBe(201);
     const second = await up(t, 'document', big, 'b.pdf'); expect(second.status).toBe(403); expect(second.body.error.code).toBe('PLAN_LIMIT_EXCEEDED');
   });

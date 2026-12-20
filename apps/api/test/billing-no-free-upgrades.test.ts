@@ -25,7 +25,7 @@ describe('no free add-ons or upgrades when a real gateway is active', () => {
     const t = await tenantClient(app, 'nfu', 'medical');
     expect((await t.post('/api/v1/tenant/subscription/change-plan', { tier: 'professional' })).status).toBe(200); // trialing: billed at checkout for that plan
     const future = new Date(Date.now() + 20 * 86400000).toISOString();
-    db.update(subscriptions).set({ status: 'active', currentPeriodStart: new Date().toISOString(), currentPeriodEnd: future }).where(eq(subscriptions.tenantId, t.tenantId)).run();
+    await db.update(subscriptions).set({ status: 'active', currentPeriodStart: new Date().toISOString(), currentPeriodEnd: future }).where(eq(subscriptions.tenantId, t.tenantId));
     const up = await t.post('/api/v1/tenant/subscription/change-plan', { tier: 'business' });
     expect(up.status).toBe(402); expect(up.body.error.code).toBe('UPGRADE_REQUIRES_PAYMENT');
     expect((await t.post('/api/v1/tenant/subscription/change-plan', { tier: 'starter' })).status).toBe(200);

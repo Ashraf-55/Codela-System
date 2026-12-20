@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import request from 'supertest';
-import { createDb, seedPlatform, withTransaction } from '@codela/db';
+import { eq, sql } from 'drizzle-orm';
+import { createDb, getOne, plans, records, searchIndex, seedPlatform, subscriptions, tenants, withTransaction } from '@codela/db';
 import { createApp } from './app';
 import { databaseFile, loadEnv } from './env';
 import { productOf } from './products/routes';
@@ -147,7 +148,7 @@ async function main() {
     const r = await agent.post('/api/v1/auth/register-business').send({ businessName: NAMES[p], slug, productSlug: p, name: 'مدير تجريبي', email: `${slug}@demo.local`, password: PASSWORD });
     if (r.status !== 201) { rows.push(`${p}: skipped (${r.status} ${r.body?.error?.message ?? ''})`); continue; }
     const csrf = r.body.data.csrfToken as string; let ok = 0, bad = 0; const made: Record<string, string[]> = {};
-    const tier = DEMO_TIER[p]; if (tier) db.$client.prepare('update subscriptions set plan_id = (select id from plans where product_slug = ? and tier = ?) where tenant_id = ?').run(p, tier, r.body.data.tenant.id);
+    const tier = DEMO_TIER[p]; if (tier) await db.update(subscriptions).set({ planId: sql`(select id from plans where product_slug = ${p} and tier = ${tier})` }).where(eq(subscriptions.tenantId, r.body.data.tenant.id));
     for (const [entity, raw] of SAMPLES[p] ?? []) {
       const body = sampleValue(raw, made) as object; const [key, n] = entity.split('@');
       const c = n === undefined ? await agent.post(`/api/v1/tenant/p/${key}`).set('x-csrf-token', csrf).send(body) : await agent.patch(`/api/v1/tenant/p/${key}/${made[key]?.[Number(n)]}`).set('x-csrf-token', csrf).send(body);
@@ -427,15 +428,16 @@ async function main() {
   // --bulk=12000 : adds that many patients to demo-medical straight into the tables, to see long lists, "10,000+" and fast search on your own machine
   const bulk = Number(process.argv.find((x) => x.startsWith('--bulk='))?.split('=')[1] ?? 0);
   if (bulk > 0) {
-    const raw = db.$client; const t = (raw.prepare("select id from tenants where slug = 'demo-medical'").get() as { id: string } | undefined)?.id;
+    const t = (await getOne(db.select({ id: tenants.id }).from(tenants).where(eq(tenants.slug, 'demo-medical'))))?.id;
     if (!t) rows.push('bulk: demo-medical not found'); else {
-      raw.exec("update plans set limits = json_set(limits, '$.maxRecords', 5000000)"); // local demo database only
+      for (const pl of await db.select({ id: plans.id, limits: plans.limits }).from(plans)) await db.update(plans).set({ limits: { ...pl.limits, maxRecords: 5000000 } }).where(eq(plans.id, pl.id)); // local demo database only
       const first = ['محمد', 'أحمد', 'علي', 'عمر', 'خالد', 'منى', 'سارة', 'نور'], last = ['سالم', 'حسين', 'منصور', 'جابر', 'نصار', 'فؤاد', 'رمضان', 'عثمان'];
-      const insR = raw.prepare('insert into records (id, tenant_id, entity_type, code, unique_key, data, created_by, created_at, updated_at) values (?,?,?,?,null,?,null,?,?)');
-      const insS = raw.prepare('insert into search_index (id, tenant_id, entity_type, entity_id, title, subtitle, keywords, permission_key) values (?,?,?,?,?,?,?,?)');
-      raw.transaction(() => { for (let i = 0; i < bulk; i++) { const id = randomUUID(); const name = `${first[i % 8]} ${last[(i >> 3) % 8]} ${i + 1}`; const code = `PT-B${i + 1}`;
-        insR.run(id, t, 'patient', code, JSON.stringify({ name, phone: `0102${String(1000000 + i)}`, gender: i % 2 ? 'male' : 'female', birthDate: '1990-05-01' }), ...Array(2).fill(new Date(Date.UTC(2025, 0, 1) + i * 60000).toISOString()));
-        insS.run(randomUUID(), t, 'patient', id, name, code, `${name} ${code}`.toLowerCase(), 'patients.read'); } })();
+      await withTransaction(db, async () => { for (let s0 = 0; s0 < bulk; s0 += 500) {
+        const rs: (typeof records.$inferInsert)[] = []; const ss: (typeof searchIndex.$inferInsert)[] = [];
+        for (let i = s0; i < Math.min(bulk, s0 + 500); i++) { const id = randomUUID(); const name = `${first[i % 8]} ${last[(i >> 3) % 8]} ${i + 1}`; const code = `PT-B${i + 1}`; const at = new Date(Date.UTC(2025, 0, 1) + i * 60000).toISOString();
+          rs.push({ id, tenantId: t, entityType: 'patient', code, data: { name, phone: `0102${String(1000000 + i)}`, gender: i % 2 ? 'male' : 'female', birthDate: '1990-05-01' }, createdAt: at, updatedAt: at });
+          ss.push({ tenantId: t, entityType: 'patient', entityId: id, title: name, subtitle: code, keywords: `${name} ${code}`.toLowerCase(), permissionKey: 'patients.read' }); }
+        await db.insert(records).values(rs); await db.insert(searchIndex).values(ss); } });
       rows.push(`bulk: ${bulk} patients added to demo-medical`);
     }
   }
