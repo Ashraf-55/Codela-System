@@ -20,7 +20,7 @@ const I_NEXT: Record<string, string[]> = { open: ['in_progress', 'resolved'], in
 
 /** Who else hears about team events outside the app: a manager's e-mail, an operations phone for SMS or WhatsApp. Each recipient picks the events. */
 export const alertRecipient: EntityDef = { key: 'alertRecipient', module: 'incidents', labelEn: 'Alert recipient', labelAr: 'مستلم التنبيهات', titleField: 'name', subtitleField: 'channel', filterable: ['channel', 'active'],
-  fields: { name: { type: 'string', required: true, max: 120 }, channel: { type: 'enum', values: ['email', 'sms', 'whatsapp'], required: true }, address: { type: 'string', required: true, max: 200 },
+  fields: { name: { type: 'string', required: true, max: 120 }, channel: { type: 'enum', values: ['email', 'sms', 'whatsapp'], required: true }, address: { type: 'string', required: true, max: 200, contactOf: 'channel' },
     onIncident: { type: 'bool', default: true }, onEscalation: { type: 'bool', default: true }, onSettlement: { type: 'bool', default: false }, active: { type: 'bool', default: true } },
   beforeSave: (ctx, { data }) => {
     const a = String(data.address ?? '').trim();
