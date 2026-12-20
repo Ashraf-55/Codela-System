@@ -16,6 +16,7 @@
   },
   "scripts": {
     "generate": "drizzle-kit generate",
-    "gen:pg-schema": "node scripts/gen-pg-schema.mjs"
+    "gen:pg-schema": "node scripts/gen-pg-schema.mjs",
+    "transfer:to-pg": "tsx src/transfer.ts"
   }
 }

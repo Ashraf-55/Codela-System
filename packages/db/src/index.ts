@@ -6,3 +6,4 @@ export * from './seed';
 export * from './migration-backup';
 export * from './query';
 export * from './json';
+export { transferSqliteToPg, databaseDigest, compareDigests, transferOrder, TransferError, type Digest } from './transfer';
