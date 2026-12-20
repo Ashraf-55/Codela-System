@@ -26,3 +26,28 @@ for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
     await b.ctx.close();
   });
 }
+
+/** Every product: a rule its own record type checks marks the field it is about (ctx.fail with a field), like the built-in checks. */
+type Case = { product: string; entity: string; setup?: (mk: (e: string, d: object) => Promise<string>) => Promise<Record<string, string>>; fill: Record<string, string> | ((ids: Record<string, string>) => Record<string, string>); field: string };
+const CASES: Case[] = [
+  { product: 'medical', entity: 'appointmentType', fill: { name: 'Checkup', color: 'red' }, field: 'color' },
+];
+for (const c of CASES) for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
+  test(`${c.product}: ${c.entity} form marks «${c.field}» when its rule fails [${locale} ${w}px]`, async ({ browser, baseURL }) => {
+    const b = await business(browser, c.product); await b.ctx.addCookies([{ name: 'locale', value: locale, url: baseURL ?? 'http://localhost:3000' }]);
+    const ids = c.setup ? await c.setup(b.mk) : {}; const fill = typeof c.fill === 'function' ? c.fill(ids) : c.fill;
+    const page = await b.ctx.newPage(); await page.setViewportSize({ width: w, height: 900 });
+    await page.goto(`/app/e/${c.entity}/new`); await page.locator('form').first().waitFor();
+    const more = page.locator('details.more-details'); if (await more.count()) await more.evaluate((d) => { (d as HTMLDetailsElement).open = true; });
+    for (const [k, v] of Object.entries(fill)) {
+      const el = page.locator(`#f-${k}`); await el.waitFor();
+      if (await el.evaluate((x) => x.tagName === 'SELECT')) await el.selectOption(v); else await el.fill(v);
+    }
+    await page.getByRole('button', { name: locale === 'ar' ? 'حفظ' : 'Save', exact: true }).click();
+    const err = page.locator(`label[for="f-${c.field}"] .err`); await expect(err).toBeVisible(); await expect(err).not.toHaveText('');
+    await expect(notice(page).first()).toContainText(locale === 'ar' ? 'تأكد من الحقول المميّزة' : 'Please fix the highlighted fields');
+    await expect(page).toHaveURL(/\/new$/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await b.ctx.close();
+  });
+}
