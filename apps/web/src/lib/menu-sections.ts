@@ -60,3 +60,18 @@ export function fullMenu(product: string, pages: Item[], groups: { gk: string; g
   const sections = SECTIONS.map((s) => { const own = named.get(s.key); const name = own?.length === 1 && s.key !== 'settings' ? own[0] : s; return { ...s, ar: name.ar, en: name.en, items: by.get(s.key)! }; }).filter((s) => s.items.length);
   return { top, sections };
 }
+
+/**
+ * The side menu lists every destination once: an item is dropped only when its route is already listed. Two different
+ * destinations that share a name both stay, and the later one is named by what it is (a record list, a board), so the
+ * menu never shows two pages under one name and never hides a page because another one happens to share its name.
+ */
+export function menuKeeper(locale: 'ar' | 'en') {
+  const hrefs = new Set<string>(); const texts = new Set<string>();
+  const kind = (href: string) => (href.startsWith('/app/e/') ? (locale === 'ar' ? 'السجلات' : 'records') : href.startsWith('/app/board') ? (locale === 'ar' ? 'لوحة' : 'board') : (locale === 'ar' ? 'صفحة' : 'page'));
+  return <T extends { href: string; text: string }>(item: T): T | null => {
+    if (hrefs.has(item.href)) return null; hrefs.add(item.href);
+    if (texts.has(item.text)) { const base = `${item.text} (${kind(item.href)})`; let text = base; for (let n = 2; texts.has(text); n++) text = `${base} ${n}`; item.text = text; }
+    texts.add(item.text); return item;
+  };
+}

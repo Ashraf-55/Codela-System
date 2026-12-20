@@ -1,0 +1,28 @@
+import { expect, test } from '@playwright/test';
+import { business, notice } from './helpers';
+
+// A rule a record type checks itself (a property needs an area and a type) highlights the field it is about, like the
+// built-in checks do: the message sits under that field, and the top message does not point at a field that is not marked.
+for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
+  test(`property form: a missing area / type is shown on that field [${locale} ${w}px]`, async ({ browser, baseURL }) => {
+    const b = await business(browser, 'realestate'); await b.ctx.addCookies([{ name: 'locale', value: locale, url: baseURL ?? 'http://localhost:3000' }]);
+    const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
+    await b.mk('propertyType', { name: 'شقة' }); await b.mk('location', { name: 'التجمع', governorate: 'cairo', city: 'القاهرة الجديدة' });
+    const page = await b.ctx.newPage(); await page.setViewportSize({ width: w, height: 900 });
+    await page.goto('/app/e/property/new');
+    await page.locator('#f-purpose').selectOption('sale'); await page.locator('#f-price').fill('1000');
+    const save = page.getByRole('button', { name: t('حفظ', 'Save'), exact: true });
+    await save.click();
+    const area = page.locator('label.field', { has: page.getByTestId('f-locationId-cascade') }).locator('.err');
+    await expect(area).toHaveText(t('اختر المنطقة (أو مشروعًا له منطقة)', 'Choose the area (or a project that has one)'));
+    await expect(notice(page).first()).toBeVisible();
+    await page.getByTestId('f-locationId-gov').selectOption('cairo'); await page.getByTestId('f-locationId-city').selectOption('القاهرة الجديدة');
+    await expect(page.getByTestId('f-locationId-area')).not.toHaveValue(''); // the only area of that city fills in
+    await save.click();
+    await expect(page.locator('label[for="f-typeId"] .err')).toHaveText(t('اختر نوع العقار', 'Choose the property type'));
+    await expect(area).toHaveCount(0);
+    await page.locator('#f-typeId').selectOption({ index: 1 }); await save.click(); await expect(page).not.toHaveURL(/\/new$/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await b.ctx.close();
+  });
+}

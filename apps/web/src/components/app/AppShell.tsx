@@ -14,7 +14,7 @@ import { QuickAdd } from './QuickAdd';
 import { Tour } from './Tour';
 import { TwoFactor } from '../TwoFactor';
 import { MONEY_PAGES } from '@/lib/money-pages';
-import { fullMenu as menuSections } from '@/lib/menu-sections';
+import { fullMenu as menuSections, menuKeeper } from '@/lib/menu-sections';
 // Codela AI: loaded on its own, after the dashboard, so it adds nothing to the first load (and never to the public sites)
 const AssistantButton = dynamic(() => import('./Assistant').then((m) => m.AssistantButton), { ssr: false });
 
@@ -145,12 +145,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     [ctx.can('tenant.settings'), '/app/site', t('website')], [ctx.can('domains.manage'), '/app/domains', t('domains')], [ctx.can('tenant.settings'), '/app/outbox', L('الرسائل الصادرة', 'Outbox')],
     [ctx.can('employees.read'), '/app/team', t('team')], [ctx.can('audit.read'), '/app/audit', t('audit')],
   ];
-  const seenHref = new Set<string>(); const seenText = new Set<string>();
-  const keep = (href: string, text: string) => { if (seenHref.has(href) || seenText.has(text)) return false; seenHref.add(href); seenText.add(text); return true; };
-  const topItems: MenuItem[] = [{ href: '/app', text: t('dashboard'), exact: true }, ...work.filter(([ok]) => ok).map(([, href, text]) => ({ href, text }))].filter((i) => keep(i.href, i.text));
-  const groupItems = Object.entries(groups).sort((x, y) => x[1].order - y[1].order).map(([gk, g]) => ({ gk, g, items: entities.filter((e) => (e.group ?? 'setup') === gk).map((e) => ({ href: `/app/e/${e.key}`, text: label(e) })).filter((i) => keep(i.href, i.text)) })).filter((x) => x.items.length);
-  const contactItems: MenuItem[] = (entities.some((e) => e.partyRole) ? [{ href: '/app/contacts', text: L('👤 جهات الاتصال', '👤 Contacts') }] : []).filter((i) => keep(i.href, i.text));
-  const settingItems: MenuItem[] = settingsLinks.filter(([ok]) => ok).map(([, href, text]) => ({ href, text, settings: true })).filter((i) => keep(i.href, i.text));
+  const keeper = menuKeeper(locale === 'ar' ? 'ar' : 'en'); // one entry per destination; two destinations with one name both stay, the later named by what it is
+  const keep = <T extends { href: string; text: string }>(i: T) => !!keeper(i);
+  const topItems: MenuItem[] = [{ href: '/app', text: t('dashboard'), exact: true }, ...work.filter(([ok]) => ok).map(([, href, text]) => ({ href, text }))].filter((i) => keep(i));
+  const groupItems = Object.entries(groups).sort((x, y) => x[1].order - y[1].order).map(([gk, g]) => ({ gk, g, items: entities.filter((e) => (e.group ?? 'setup') === gk).map((e) => ({ href: `/app/e/${e.key}`, text: label(e) })).filter((i) => keep(i)) })).filter((x) => x.items.length);
+  const contactItems: MenuItem[] = (entities.some((e) => e.partyRole) ? [{ href: '/app/contacts', text: L('👤 جهات الاتصال', '👤 Contacts') }] : []).filter((i) => keep(i));
+  const settingItems: MenuItem[] = settingsLinks.filter(([ok]) => ok).map(([, href, text]) => ({ href, text, settings: true })).filter((i) => keep(i));
   const allItems = [...topItems, ...groupItems.flatMap((x) => x.items), ...contactItems, ...settingItems];
   const full = menuSections(P, [...topItems, ...contactItems], groupItems, settingItems); // the full menu in its fixed sections; allItems keeps the old order the essential menu is filled from
   const essential = essentialOf(P, allItems); const showEssential = !!essential && !fullMenu;
