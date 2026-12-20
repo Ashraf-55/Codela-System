@@ -602,7 +602,16 @@ export const webhookEndpoints = sqliteTable('webhook_endpoints', {
   updatedAt: updatedAt(),
 }, (t) => [index('webhook_endpoints_tenant_ix').on(t.tenantId, t.status), index('webhook_endpoints_creator_ix').on(t.createdBy)]);
 // ---------- CODELA 2.0 phase 4: automation rules ("when X happens, do Y") and their run history (migration 0035) ----------
-export interface AutomationTrigger { on: 'created' | 'status_changed' | 'field_matches'; field?: string; from?: string; to?: string }
+export interface AutomationTrigger { on: 'created' | 'updated' | 'status_changed' | 'field_matches' | 'schedule'; field?: string; from?: string; to?: string; every?: 'hour' | 'day' | 'week' }
+/** Automation Studio (migration 0040): a workflow is a vertical list of steps; `if` holds two lists, an action may have an on-error list. */
+export interface WorkflowRetry { times: number; backoffMinutes: number }
+export type WorkflowStep =
+  | { id: string; type: 'action'; action: AutomationAction; retry?: WorkflowRetry; onError?: WorkflowStep[] }
+  | { id: string; type: 'if'; conditions: AutomationCondition[]; then: WorkflowStep[]; else: WorkflowStep[] }
+  | { id: string; type: 'approval'; title: string; assignee: { role?: string; userId?: string } }
+  | { id: string; type: 'delay'; amount: number; unit: 'minutes' | 'hours' | 'days' }
+  | { id: string; type: 'ai'; task: 'summarise' | 'classify'; labels?: string[]; saveTo?: string; retry?: WorkflowRetry; onError?: WorkflowStep[] };
+export interface WorkflowDef { name: string; entity: string; trigger: AutomationTrigger; conditions: AutomationCondition[]; actions: AutomationAction[]; steps: WorkflowStep[] | null }
 export interface AutomationCondition { field: string; op: 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'empty' | 'not_empty'; value?: string | number | boolean }
 export type AutomationValue = { value: unknown } | { from: string };
 export type AutomationAction =
@@ -623,7 +632,49 @@ export const automationRules = sqliteTable('automation_rules', {
   ownerId: text('owner_id').notNull(), // the rule acts with this member's permissions (the last person who saved it)
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index('automation_rules_entity_ix').on(t.tenantId, t.entity, t.enabled)]);
+  // Automation Studio (migration 0040): a rule with steps is a workflow; without, its actions run as before
+  steps: text('steps', { mode: 'json' }).$type<WorkflowStep[]>(),
+  version: integer('version').notNull().default(1),
+  nextRunAt: text('next_run_at'), // a scheduled workflow's next time
+}, (t) => [index('automation_rules_entity_ix').on(t.tenantId, t.entity, t.enabled), index('automation_rules_due_ix').on(t.nextRunAt)]);
+/** Every saved definition of a rule: a running workflow finishes on the version it started with, and an older one can be restored. */
+export const automationRuleVersions = sqliteTable('automation_rule_versions', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  ruleId: text('rule_id').notNull(),
+  version: integer('version').notNull(),
+  def: text('def', { mode: 'json' }).$type<WorkflowDef>().notNull(),
+  createdBy: text('created_by'),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('automation_rule_versions_uq').on(t.tenantId, t.ruleId, t.version)]);
+/** One run of a workflow on one event. The unique event key makes a repeated event start nothing (idempotency). */
+export const automationInstances = sqliteTable('automation_instances', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  ruleId: text('rule_id').notNull(),
+  version: integer('version').notNull(),
+  entity: text('entity').notNull(),
+  recordId: text('record_id').notNull(),
+  eventKey: text('event_key').notNull(),
+  status: text('status').notNull(), // running | queued | waiting | awaiting_approval | done | failed | rejected | cancelled
+  cursor: text('cursor'), // the id of the next step to run
+  ownerId: text('owner_id').notNull(),
+  context: text('context', { mode: 'json' }).$type<{ ai?: Record<string, string>; attempts?: Record<string, number>; handled?: boolean; approval?: { stepId: string; role?: string; userId?: string }; error?: { code: string; message: string } }>().notNull().default({}),
+  wakeAt: text('wake_at'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('automation_instances_event_uq').on(t.tenantId, t.ruleId, t.eventKey), index('automation_instances_due_ix').on(t.status, t.wakeAt), index('automation_instances_rule_ix').on(t.ruleId, t.createdAt)]);
+/** What each step of a run did: the execution log. */
+export const automationStepLogs = sqliteTable('automation_step_logs', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  instanceId: text('instance_id').notNull(),
+  stepId: text('step_id').notNull(),
+  type: text('type').notNull(),
+  status: text('status').notNull(), // ok | failed | retry | waiting | skipped | approved | rejected
+  detail: text('detail', { mode: 'json' }).$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: createdAt(),
+}, (t) => [index('automation_step_logs_instance_ix').on(t.tenantId, t.instanceId, t.createdAt)]);
 export const automationRuns = sqliteTable('automation_runs', {
   id: id(),
   tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),

@@ -4,6 +4,10 @@ import { aiProposals, aiSettings, aiUsage, auditLogs, type Db, getOne, runQuery 
 /** Codela AI data access (async, store-like, so the PostgreSQL move changes only these bodies). Audit goes to the one existing audit log. */
 export interface AiTenantSettings { enabled: boolean; monthlyBudgetMicros: number | null; medicalConsentAt: string | null }
 export const monthOf = (d = new Date()) => d.toISOString().slice(0, 7);
+const DEFAULT_BUDGET_USD = 20;
+/** The platform's monthly AI budget per business (AI_MONTHLY_BUDGET_USD); a business may set a lower one, never a higher one. */
+export const platformBudgetMicros = (env: NodeJS.ProcessEnv = process.env) => Math.round((Number(env.AI_MONTHLY_BUDGET_USD) > 0 ? Number(env.AI_MONTHLY_BUDGET_USD) : DEFAULT_BUDGET_USD) * 1_000_000);
+export const budgetLimitMicros = (own: number | null) => Math.min(own ?? Infinity, platformBudgetMicros());
 
 export async function settingsOf(db: Db, tenantId: string): Promise<AiTenantSettings> {
   const r = await getOne(db.select().from(aiSettings).where(eq(aiSettings.tenantId, tenantId)));

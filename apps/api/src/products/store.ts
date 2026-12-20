@@ -8,7 +8,7 @@ import { heavyQuery } from '../heavy';
 import { assertWithinLimit } from '../entitlements';
 import { ftsQuery, indexEntity, normalize, removeFromIndex } from '../search';
 import { emitRecordEvent } from '../connect/events';
-import { runAutomations, type Writes } from '../automation/engine';
+import { registerStore, runAutomations, type Writes } from '../automation/engine';
 import { validateData, type EntityDef, type FieldDef, type HookCtx, type ProductDef, type RecordRow } from './framework';
 
 // Field and entity names come from the product definitions (never from the request) and are checked once more here, then written into the SQL
@@ -51,7 +51,9 @@ async function findWhere(db: Db, tenantId: string, entity: string, where: Record
 export function makeHookCtx(c: Ctx, db: Db): HookCtx { return hookCtx(c, db); }
 /** The one record-event point: every create, update and delete, inside the change's own transaction. Webhooks (Codela Connect) and the
  *  business's automation rules both hear it here; neither has an event source of its own. */
-const WRITES: Writes = { create: async (c, def, input) => await createRecord(c, def, input), update: async (c, def, id, input) => await updateRecord(c, def, id, input) };
+const WRITES: Writes = { create: async (c, def, input) => await createRecord(c, def, input), update: async (c, def, id, input) => await updateRecord(c, def, id, input),
+  ctx: (c, db) => hookCtx(c, db), each: async (db, tenantId, def, max) => await eachRecord(db, tenantId, def, {}, max) };
+registerStore(WRITES); // workflows resumed by the worker (a delay, an approval, an AI step) write through these same paths
 /** Returns whether a rule acted (the record may have changed since). */
 async function recordEvent(c: Ctx, db: Db, def: EntityDef, action: 'created' | 'updated' | 'deleted', rec: RecordRow, previous?: RecordRow): Promise<boolean> {
   await emitRecordEvent(db, c.tenantId, def, action, rec, previous);

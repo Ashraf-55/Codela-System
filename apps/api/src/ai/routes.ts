@@ -12,14 +12,11 @@ import type { Dispatch } from './dispatch';
 import { costMicros, type AiMessage, type AiProvider } from './provider';
 import { CORE_TOOLS, ToolRefused, readable, runTool, toolsFor, type ToolCtx } from './tools';
 import { USE_CASE_TOOLS } from './use-cases';
-import { addUsage, aiAudit, decideProposal, proposalOf, reopenProposal, saveSettings, setProposalResult, settingsOf, spentMicros } from './store';
+import { addUsage, aiAudit, budgetLimitMicros as limitOf, decideProposal, platformBudgetMicros, proposalOf, reopenProposal, saveSettings, setProposalResult, settingsOf, spentMicros } from './store';
 
 const MAX_STEPS = 8; // model calls per question; a loop that keeps calling tools stops here
 const MAX_RESULT_CHARS = 24_000;
-const DEFAULT_BUDGET_USD = 20;
-/** The platform's monthly AI budget per business (AI_MONTHLY_BUDGET_USD); a business may set a lower one, never a higher one. */
-export const platformBudgetMicros = (env: NodeJS.ProcessEnv = process.env) => Math.round((Number(env.AI_MONTHLY_BUDGET_USD) > 0 ? Number(env.AI_MONTHLY_BUDGET_USD) : DEFAULT_BUDGET_USD) * 1_000_000);
-const limitOf = (own: number | null) => Math.min(own ?? Infinity, platformBudgetMicros());
+export { platformBudgetMicros } from './store'; // the budget lives with the usage it limits (also used by AI steps in workflows)
 
 /**
  * Fixed per product and language: no record data, business name or user text goes in here (those reach the model only as the
