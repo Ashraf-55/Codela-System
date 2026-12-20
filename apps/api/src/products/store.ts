@@ -1,5 +1,5 @@
 import { and, count, eq, sql, type SQL } from 'drizzle-orm';
-import { auditLogs, records, type Db, getOne, rawGet, withTransaction, rawRun, rawAll, json as J, order as sqlOrder, greater, jsonColumn, searchHits, noIndex, likeCi } from '@codela/db';
+import { auditLogs, records, type Db, getOne, rawGet, withTransaction, rawRun, rawAll, isUniqueViolation as isUnique, json as J, order as sqlOrder, greater, jsonColumn, searchHits, noIndex, likeCi } from '@codela/db';
 import { HttpError } from '../errors';
 import { ERROR_MESSAGES } from './labels';
 import { assertNotDuplicate, syncParty, unlinkParty } from '../parties';
@@ -23,7 +23,6 @@ export const publicRow = (r: RecordRow) => ({ id: r.id, entityType: r.entityType
 
 export interface Ctx { db: Db; tenantId: string; userId: string | null; product: ProductDef }
 const defOf = (product: ProductDef, key: string) => product.entities.find((e) => e.key === key);
-const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
 
 export async function getRecord(db: Db, tenantId: string, id: string): Promise<RecordRow | undefined> {
   const r = await getOne(db.select().from(records).where(and(eq(records.id, id), eq(records.tenantId, tenantId))));

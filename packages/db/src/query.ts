@@ -129,3 +129,20 @@ async function pgTransaction<T>(db: Db, fn: (tx: Db) => T | Promise<T>): Promise
     }
   }
 }
+
+/*
+ * A write refused by a unique index: the columns, as `table.column[, table.column]`, or null for any other error. SQLite reports
+ * "UNIQUE constraint failed: users.email"; PostgreSQL error 23505 with the table and "Key (email)=(…)". The one check the API uses.
+ */
+export function uniqueViolation(e: unknown): string | null {
+  for (let x = e as { message?: unknown; code?: unknown; table?: unknown; detail?: unknown; cause?: unknown } | undefined, i = 0; x && i < 4; x = x.cause as typeof x, i++) {
+    const m = /UNIQUE constraint failed: ([^\n]+)/.exec(String(x.message ?? ''));
+    if (m) return m[1].trim();
+    if (x.code === '23505') {
+      const cols = /Key \(([^)]+)\)=/.exec(String(x.detail ?? ''))?.[1].split(',').map((c) => c.trim().replace(/^"|"$/g, '')) ?? [];
+      const t = String(x.table ?? ''); return cols.length ? cols.map((c) => `${t}.${c}`).join(', ') : t || 'unique';
+    }
+  }
+  return null;
+}
+export const isUniqueViolation = (e: unknown) => uniqueViolation(e) !== null;

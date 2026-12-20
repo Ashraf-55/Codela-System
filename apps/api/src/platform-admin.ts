@@ -1,7 +1,7 @@
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { and, count, desc, eq, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { addOns, auditLogs, billingInvoices, paymentTransactions, internalTasks, leads, platformSettings, plans, platformStaff, products, sessions, subscriptions, tenants, users, type Db, withTransaction, getOne, runQuery, rawGet, json, subscriptionEvents } from '@codela/db';
+import { isUniqueViolation as isUnique, addOns, auditLogs, billingInvoices, paymentTransactions, internalTasks, leads, platformSettings, plans, platformStaff, products, sessions, subscriptions, tenants, users, type Db, withTransaction, getOne, runQuery, rawGet, json, subscriptionEvents } from '@codela/db';
 import { PLATFORM_DEPARTMENTS, PLATFORM_ROLES, hasPermission } from '@codela/shared';
 import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from './errors';
 import { csrfFor, hashPassword, newToken, safeEqual, sha256 } from './security';
@@ -33,7 +33,6 @@ export async function createPlatformStaff(db: Db, input: StaffInput, opts: { tot
   });
 }
 
-const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
 const page = z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(25) });
 const esc = (t: string) => t.replace(/[\\%_]/g, (c) => `\\${c}`);
 

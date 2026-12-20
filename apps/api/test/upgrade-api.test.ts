@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
-import { createDb, seedPlatform } from '@codela/db';
+import { createDb, seedPlatform, DIALECT } from '@codela/db';
 import { createApp } from '../src/app';
 import { openSnapshot, snapshotFiles } from '../../../packages/db/test/snapshot-helpers';
 
@@ -12,7 +12,7 @@ import { openSnapshot, snapshotFiles } from '../../../packages/db/test/snapshot-
    when the copy that must come before a new migration cannot be made. */
 const PRODUCTS = ['medical', 'realestate', 'ecommerce', 'restaurant', 'automotive', 'learning', 'construction', 'booking', 'fleet', 'business'];
 
-describe('the API on an upgraded database (M-3)', () => {
+describe.skipIf(DIALECT === 'pg')('the API on an upgraded database (M-3)', () => {
   for (const snap of snapshotFiles()) {
     it(`${snap}: every demo owner signs in and sees their records`, async () => {
       const dir = mkdtempSync(path.join(tmpdir(), 'codela-upapi-')); const db = createDb(openSnapshot(snap, dir), { backupDir: path.join(dir, 'b') }); seedPlatform(db);

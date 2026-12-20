@@ -1,6 +1,8 @@
+import { sql } from 'drizzle-orm';
+import { rawRun } from '@codela/db';
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
-import { setup, tenantClient, onTier, employeeAgent, type TC } from './_helpers';
+import { setup, tenantClient, onTier, employeeAgent, type TC, setJson } from './_helpers';
 
 let ctx: ReturnType<typeof setup>;
 beforeEach(() => { ctx = setup(); });
@@ -8,7 +10,7 @@ const fleet = (slug = 'alpha') => tenantClient(ctx.app, slug, 'fleet');
 const host = (slug = 'alpha') => `${slug}.codela.test`;
 
 async function seed(f: TC) {
-  onTier(ctx.db, f, 'business'); // more than one branch: needs more than Starter's limit
+  await onTier(ctx.db, f, 'business'); // more than one branch: needs more than Starter's limit
   const branch = (await f.create('branch', { name: 'Cairo Hub', address: '1 Ring Rd' })).body.data;
   const sender = (await f.create('customer', { name: 'Shop Sender', phone: '01001234567' })).body.data;
   await f.create('shippingFeeRule', { name: 'Standard', serviceType: 'standard', baseFee: 5000, perKgFee: 1500, includedKg: 1, codFeeBp: 200 });
@@ -349,7 +351,7 @@ describe('phase 8 step 7: performance KPIs and job roles', () => {
     const s1 = (await f.create('shipment', ship(x))).body.data; await assign(f, s1.id, x); await walk(f, s1.id, 'picked_up', 'out_for_delivery', 'delivered');
     const s2 = (await f.create('shipment', ship(x))).body.data; await assign(f, s2.id, x); await walk(f, s2.id, 'picked_up', 'out_for_delivery', 'failed_attempt', 'out_for_delivery', 'delivered');
     const s3 = (await f.create('shipment', ship(x))).body.data; await assign(f, s3.id, x);
-    ctx.db.$client.prepare("update records set data = json_set(data, '$.expectedDate', '2000-01-01') where id = ?").run(s3.id); // already late
+    await setJson(ctx.db, 'records', 'data', { expectedDate: '2000-01-01' }, s3.id); // already late
     await walk(f, s3.id, 'picked_up', 'out_for_delivery', 'delivered'); expect((await f.get('shipment', s3.id)).body.data.data.onTime).toBe(false);
     expect((await f.get('shipment', s1.id)).body.data.data.onTime).toBe(true);
     await f.create('fleetExpense', { vehicleId: x.van.id, type: 'fuel', amount: 10000, date: today });
@@ -367,7 +369,7 @@ describe('phase 8 step 7: performance KPIs and job roles', () => {
   });
   it('each job role reaches only its own work', async () => {
     const f = await fleet(); const x = await seed(f);
-    ctx.db.$client.prepare("update subscriptions set plan_id = (select id from plans where product_slug = 'fleet' and tier = 'professional') where tenant_id = ?").run(f.tenantId); // Starter allows 3 users
+    (await rawRun(ctx.db, sql`update subscriptions set plan_id = (select id from plans where product_slug = 'fleet' and tier = 'professional') where tenant_id = ${f.tenantId}`)); // Starter allows 3 users
     const as = async (role: string) => {
       const email = `${role}@alpha.test`; expect((await f.post('/api/v1/tenant/employees', { name: role, email, password: 'Staff-Pass-1234!', role })).status).toBe(201);
       const agent = request.agent(ctx.app); await agent.post('/api/v1/auth/login').send({ email, password: 'Staff-Pass-1234!' }); return agent;

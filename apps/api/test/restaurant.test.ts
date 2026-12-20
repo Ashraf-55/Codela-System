@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
-import { setup, tenantClient, onTier, employeeAgent, type TC } from './_helpers';
-import { records } from '@codela/db';
+import { setup, tenantClient, onTier, employeeAgent, type TC, insertRecords } from './_helpers';
 import { FIND_MAX_ROWS } from '../src/products/store';
 
 let ctx: ReturnType<typeof setup>;
@@ -116,7 +115,7 @@ describe('cashier shifts', () => {
     const r = await rest(); const x = await seed(r);
     // months of history: more cash orders than a hook may load at once (FIND_MAX_ROWS), all paid before this shift opened
     const old = new Date(Date.now() - 30 * 86_400_000).toISOString(); const n = FIND_MAX_ROWS + 50;
-    ctx.db.transaction(() => { for (let i = 0; i < n; i++) ctx.db.insert(records).values({ tenantId: r.tenantId, entityType: 'order', code: `OLD-${i}`, data: { type: 'takeaway', status: 'completed', paymentStatus: 'paid', paymentMethod: 'cash', total: 1000, paidAt: old }, createdAt: old }).run(); });
+    await insertRecords(ctx.db, n, (i) => ({ tenantId: r.tenantId, entityType: 'order', code: `OLD-${i}`, data: { type: 'takeaway', status: 'completed', paymentStatus: 'paid', paymentMethod: 'cash', total: 1000, paidAt: old }, createdAt: old }));
     const sh = (await r.create('shift', { openingCash: 5000 })).body.data;
     const o = (await r.create('order', { type: 'takeaway', lines: [{ itemId: x.fries.id, qty: 1 }] })).body.data; await r.patch('order', o.id, { paymentStatus: 'paid', paymentMethod: 'cash' });
     const total = (await r.get('order', o.id)).body.data.data.total as number;
@@ -271,7 +270,7 @@ describe('per-branch inventory', () => {
 
   it('branch stock is separate: movements, order deductions and transfers never touch another branch', async () => {
     const r = await rest(); const x = await seed(r, 0);
-    onTier(ctx.db, r, 'professional'); // two branches: more than Starter's one
+    await onTier(ctx.db, r, 'professional'); // two branches: more than Starter's one
     const b1 = (await r.create('branch', { name: 'Zamalek' })).body.data, b2 = (await r.create('branch', { name: 'Maadi' })).body.data;
     expect((await r.create('ingredientMovement', { ingredientId: x.beef.id, type: 'in', qty: 1000, branchId: b1.id })).status).toBe(201);
     expect(await bal(r, x.beef.id, b1.id)).toBe(1000); expect(await bal(r, x.beef.id, b2.id)).toBe(0); expect(await stock(r, x.beef.id)).toBe(1000);

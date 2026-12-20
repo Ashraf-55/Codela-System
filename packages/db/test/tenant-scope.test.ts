@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createDb, type Db } from '../src/client';
 import { tenants, users } from '../src/tables';
 import { scoped } from '../src/scoped';
+import { uniqueViolation } from '../src/query';
 
 let db: Db;
 beforeEach(async () => {
@@ -18,8 +19,9 @@ describe('migrations', () => {
     const s = scoped(db, 'nope');
     await expect(s.customers.insert({ name: 'X', ref: 'C1' })).rejects.toThrow();
   });
-  it('slug is unique', async () => {
-    await expect(db.insert(tenants).values({ id: 't3', slug: 'alpha', name: 'Dup', productSlug: 'medical' })).rejects.toThrow();
+  it('slug is unique, and the refusal names the column on either database', async () => {
+    const e = await db.insert(tenants).values({ id: 't3', slug: 'alpha', name: 'Dup', productSlug: 'medical' }).then(() => null, (x: unknown) => x);
+    expect(uniqueViolation(e)).toBe('tenants.slug');
   });
 });
 

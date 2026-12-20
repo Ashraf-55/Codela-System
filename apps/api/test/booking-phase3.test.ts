@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
-import { records, notificationOutbox } from '@codela/db';
+import { records, notificationOutbox, getOne, runQuery, isUniqueViolation } from '@codela/db';
 import { setup, tenantClient, employeeAgent, type TC } from './_helpers';
 
 let ctx: ReturnType<typeof setup>;
@@ -16,7 +16,7 @@ const pub = {
   get: (path: string, h = host()) => request(ctx.app).get(`/api/v1/public/actions/${path}`).set('Host', h),
   post: (action: string, b: object, h = host()) => request(ctx.app).post(`/api/v1/public/actions/${action}`).set('Host', h).send(b),
 };
-const claims = (tenantId: string) => ctx.db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, 'slotClaim'))).all();
+const claims = async (tenantId: string) => await ctx.db.select().from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, 'slotClaim')));
 
 /** A salon with two stylists who both do cut + color, a Monday schedule, and two rooms. */
 async function seed(s: TC, opts: { rooms?: number; needsRoom?: boolean } = {}) {
@@ -103,8 +103,8 @@ describe('booking holds', () => {
   it('an expired hold blocks nobody (even its leftover database lock) and cannot be used to book', async () => {
     const s = await salon(); const x = await seed(s);
     const h = await pub.post('hold', { serviceId: x.cut.id, date: MON, startTime: '09:00', staffId: x.nora.id });
-    const row = ctx.db.select().from(records).where(and(eq(records.tenantId, s.tenantId), eq(records.entityType, 'bookingHold'))).get()!;
-    ctx.db.update(records).set({ data: { ...row.data, expiresAt: new Date(Date.now() - 60_000).toISOString() } }).where(eq(records.id, row.id)).run();
+    const row = (await getOne(ctx.db.select().from(records).where(and(eq(records.tenantId, s.tenantId), eq(records.entityType, 'bookingHold')))))!;
+    await ctx.db.update(records).set({ data: { ...row.data, expiresAt: new Date(Date.now() - 60_000).toISOString() } }).where(eq(records.id, row.id));
     expect((await pub.post('book', { holdCode: h.body.data.holdCode, customer: who })).body.error.code).toBe('HOLD_EXPIRED');
     expect((await s.create('appointment', bk(x))).status).toBe(201);
   });
@@ -118,22 +118,22 @@ describe('booking holds', () => {
 describe('database-level slot locks (no double booking even if an app check is bypassed)', () => {
   it('an active booking holds its cells; cancelling releases them; the unique index refuses a second claim', async () => {
     const s = await salon(); const x = await seed(s);
-    const a = (await s.create('appointment', bk(x))).body.data; expect(claims(s.tenantId)).toHaveLength(15); // 60 min + 15 min buffer = 75 min = 15 five-minute cells
-    const dup = () => ctx.db.insert(records).values({ tenantId: s.tenantId, entityType: 'slotClaim', uniqueKey: claims(s.tenantId)[0].uniqueKey, data: {} }).run();
-    expect(dup).toThrow(/UNIQUE/);
-    await s.patch('appointment', a.id, { status: 'cancelled' }); expect(claims(s.tenantId)).toHaveLength(0);
+    const a = (await s.create('appointment', bk(x))).body.data; expect(await claims(s.tenantId)).toHaveLength(15); // 60 min + 15 min buffer = 75 min = 15 five-minute cells
+    const dup = async () => await runQuery(ctx.db.insert(records).values({ tenantId: s.tenantId, entityType: 'slotClaim', uniqueKey: (await claims(s.tenantId))[0].uniqueKey, data: {} }));
+    expect(isUniqueViolation(await dup().catch((e: unknown) => e))).toBe(true);
+    await s.patch('appointment', a.id, { status: 'cancelled' }); expect(await claims(s.tenantId)).toHaveLength(0);
   });
   it('a booking that skips the application overlap check is still stopped by the lock', async () => {
     const s = await salon(); const x = await seed(s); await s.create('appointment', bk(x));
     // simulate an unchecked write: the same moment inserted straight into the table, then handed to the lock sync as an update
     const legacy = (await s.create('appointment', bk(x, { startTime: '13:00' }))).body.data;
-    const row = ctx.db.select().from(records).where(eq(records.id, legacy.id)).get()!;
-    ctx.db.update(records).set({ data: { ...row.data, startTime: '09:30' } }).where(eq(records.id, legacy.id)).run();
+    const row = (await getOne(ctx.db.select().from(records).where(eq(records.id, legacy.id))))!;
+    await ctx.db.update(records).set({ data: { ...row.data, startTime: '09:30' } }).where(eq(records.id, legacy.id));
     const { syncClaims } = await import('../src/products/defs/booking-ext');
     const { makeHookCtx } = await import('../src/products/store');
     const { getProduct } = await import('../src/products/registry');
     const k = { db: ctx.db, tenantId: s.tenantId, userId: 'x', product: getProduct('booking') };
-    const rec = ctx.db.select().from(records).where(eq(records.id, legacy.id)).get()!;
+    const rec = (await getOne(ctx.db.select().from(records).where(eq(records.id, legacy.id))))!;
     await expect(syncClaims(makeHookCtx(k, ctx.db), { id: rec.id, tenantId: rec.tenantId, entityType: 'appointment', code: rec.code, data: rec.data, createdAt: rec.createdAt, updatedAt: rec.updatedAt })).rejects.toThrow(/already booked/);
   });
   it('reschedule moves the lock with the booking', async () => {
@@ -179,7 +179,7 @@ describe('visit cycle', () => {
     expect((await s.patch('appointment', a.id, { status: 'no_show' })).body.error.code).toBe('INVALID_TRANSITION');
     const done = await s.patch('appointment', a.id, { status: 'completed' }); expect(done.body.data.data.completedAt).toBeTruthy();
     expect((await s.patch('appointment', a.id, { notes: 'x' })).body.error.code).toBe('IMMUTABLE');
-    expect(claims(s.tenantId)).toHaveLength(0); // the staff member is free again
+    expect(await claims(s.tenantId)).toHaveLength(0); // the staff member is free again
   });
   it('an arrived or in-progress booking still occupies its slot', async () => {
     const s = await salon(); const x = await seed(s); const a = (await s.create('appointment', bk(x))).body.data;
@@ -202,7 +202,7 @@ describe('waitlist', () => {
     expect((await s.kpis()).waitlistOpen).toBe(1);
     await s.patch('appointment', a.id, { status: 'cancelled' });
     const entry = (await s.list('waitlistEntry')).body.data[0]; expect(entry.data.status).toBe('notified');
-    const msgs = ctx.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, s.tenantId), eq(notificationOutbox.template, 'booking_slot_free'))).all();
+    const msgs = await ctx.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, s.tenantId), eq(notificationOutbox.template, 'booking_slot_free')));
     expect(msgs).toHaveLength(1); expect(msgs[0].toAddr).toBe(who.phone);
     await pub.post('book', { serviceId: x.cut.id, date: MON, startTime: '09:00', staffId: x.nora.id, customer: who });
     expect((await s.list('waitlistEntry')).body.data[0].data.status).toBe('booked');
@@ -212,7 +212,7 @@ describe('waitlist', () => {
     const b = await pub.post('book', { serviceId: x.cut.id, date: MON, startTime: '09:00', staffId: x.nora.id, customer: who });
     await pub.post('waitlist', { serviceId: x.cut.id, date: MON, customer: { name: 'Mona', phone: '01005556666' } });
     await pub.post('cancel', { code: b.body.data.code, phone: who.phone });
-    expect(claims(s.tenantId)).toHaveLength(0); expect((await s.list('waitlistEntry')).body.data[0].data.status).toBe('notified');
+    expect(await claims(s.tenantId)).toHaveLength(0); expect((await s.list('waitlistEntry')).body.data[0].data.status).toBe('notified');
   });
 });
 

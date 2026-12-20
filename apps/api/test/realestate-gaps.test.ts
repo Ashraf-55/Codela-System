@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
-import { setup, tenantClient, type TC } from './_helpers';
+import { setup, tenantClient, type TC, setJson } from './_helpers';
 import { withTransaction } from '@codela/db';
 import { makeHookCtx } from '../src/products/store';
 import { productOf } from '../src/products/routes';
@@ -48,7 +48,7 @@ describe('holds', () => {
     expect((await a.create('saleDeal', { propertyId: s.unit.id, clientId: other.id, brokerId: s.broker.id, price: 1_000_000 })).status).toBe(409);
     const pub = await request(env.app).get(`/api/v1/public/catalog/property?projectId=${s.pj.id}`).set('Host', 'est-a.codela.test'); expect(pub.body.data).toHaveLength(0);
     // time runs out: the sweeper (or the next look at the unit) frees it
-    env.db.$client.prepare(`update records set data = json_set(data, '$.expiresAt', '2000-01-01T00:00:00.000Z') where id = ?`).run(h.id);
+    await setJson(env.db, 'records', 'data', { expiresAt: '2000-01-01T00:00:00.000Z' }, h.id);
     const product = await productOf(env.db, a.tenantId); await withTransaction(env.db, async (tx) => await releaseExpiredHolds(makeHookCtx({ db: tx as never, tenantId: a.tenantId, userId: null, product }, tx as never), s.unit.id));
     expect((await a.get('unitHold', h.id)).body.data.data.status).toBe('expired'); expect((await a.get('property', s.unit.id)).body.data.data.status).toBe('available');
   });

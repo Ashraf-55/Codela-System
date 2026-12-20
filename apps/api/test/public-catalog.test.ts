@@ -1,3 +1,5 @@
+import { and, eq, sql } from 'drizzle-orm';
+import { plans, rawRun } from '@codela/db';
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { setup } from './_helpers';
@@ -14,10 +16,10 @@ describe('public marketing data', () => {
     expect(pl.body.data[0]).toMatchObject({ priceMonthly: 49900, currency: 'EGP', trialDays: 14 }); expect(pl.body.data[0].limits.maxEmployees).toBe(3);
   });
   it('hides inactive products/plans and validates the query', async () => {
-    ctx.db.$client.prepare("update products set status='inactive' where slug='medical'").run();
+    (await rawRun(ctx.db, sql`update products set status='inactive' where slug='medical'`));
     expect((await request(ctx.app).get('/api/v1/public/products')).body.data).toHaveLength(9);
     expect((await request(ctx.app).get('/api/v1/public/plans?productSlug=medical')).body.data).toEqual([]);
-    ctx.db.$client.prepare("update plans set active=0 where product_slug='fleet' and tier='business'").run();
+    await ctx.db.update(plans).set({ active: false }).where(and(eq(plans.productSlug, 'fleet'), eq(plans.tier, 'business')));
     expect((await request(ctx.app).get('/api/v1/public/plans?productSlug=fleet')).body.data).toHaveLength(2);
     expect((await request(ctx.app).get('/api/v1/public/plans')).status).toBe(400);
   });

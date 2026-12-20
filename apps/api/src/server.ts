@@ -23,7 +23,7 @@ catch (e) {
   throw e;
 }
 seedPlatform(db);            // idempotent: never overwrites admin edits
-logLine({ level: 'info', msg: 'performance indexes ready', count: ensurePerfIndexes(db) });
+void ensurePerfIndexes(db).then((count) => logLine({ level: 'info', msg: 'performance indexes ready', count }), (e) => logLine({ level: 'error', msg: 'performance indexes failed', error: String((e as Error)?.message ?? e) }));
 if (!isPg(db)) { // SQLite: refresh query-planner statistics (cheap, only does work when needed); PostgreSQL's autovacuum does this itself
   db.$client.pragma('optimize');
   setInterval(() => db.$client.pragma('optimize'), 6 * 3600 * 1000).unref();

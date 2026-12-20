@@ -1,6 +1,7 @@
+import { sql } from 'drizzle-orm';
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
-import { createDb, seedPlatform } from '@codela/db';
+import { createDb, seedPlatform, rawGet, rawRun } from '@codela/db';
 import { createApp } from '../src/app';
 
 const A = { businessName: 'Alpha Clinic', slug: 'alpha', productSlug: 'medical', name: 'Ali', email: 'ali@alpha.test', password: 'Str0ng-Pass!1' };
@@ -31,7 +32,7 @@ describe('registration & login', () => {
     expect(me.status).toBe(200);
     expect(me.body.data.user.email).toBe(A.email);
     expect(me.body.data.user.passwordHash).toBeUndefined();
-    const row = ctx.db.$client.prepare('select password_hash h from users').get() as { h: string };
+    const row = (await rawGet(ctx.db, sql`select password_hash h from users`)) as { h: string };
     expect(row.h).toMatch(/^\$2[aby]\$/);
   });
   it('rejects weak password / bad email / bad slug with 400', async () => {
@@ -65,7 +66,7 @@ describe('registration & login', () => {
   });
   it('expired session is rejected', async () => {
     const { agent } = await signup(ctx.app, A);
-    ctx.db.$client.prepare("update sessions set expires_at = '2000-01-01T00:00:00.000Z'").run();
+    (await rawRun(ctx.db, sql`update sessions set expires_at = '2000-01-01T00:00:00.000Z'`));
     expect((await agent.get('/api/v1/auth/me')).status).toBe(401);
   });
 });
@@ -136,7 +137,7 @@ describe('permissions (backend RBAC)', () => {
   });
   it('suspended membership loses access immediately', async () => {
     const { emp } = await ownerWithEmployee('employee');
-    ctx.db.$client.prepare("update memberships set status='suspended' where role_id in (select id from roles where name='employee')").run();
+    (await rawRun(ctx.db, sql`update memberships set status='suspended' where role_id in (select id from roles where name='employee')`));
     expect((await emp.get('/api/v1/tenant/customers')).status).toBe(401);
   });
 });

@@ -7,11 +7,11 @@ import rateLimit from 'express-rate-limit';
 import { limiterStore, rateLimitStoreKind, type RateLimitStoreKind } from './rate-limit-store';
 import { and, desc, eq, sql, inArray } from 'drizzle-orm';
 import { ZodError } from 'zod';
-import { isPg, addOns, addonEvents, auditLogs, leads, memberships, notifications, plans, products, rolePermissions, roles, scoped, sessions, subscriptionEvents as subscriptionEventsTable, subscriptions, tenantAddOns, tenants, users, type Db, runQuery, rawGet, withTransaction, getOne } from '@codela/db';
+import { isUniqueViolation as isUnique, uniqueViolation, addOns, addonEvents, auditLogs, leads, memberships, notifications, plans, products, rolePermissions, roles, scoped, sessions, subscriptionEvents as subscriptionEventsTable, subscriptions, tenantAddOns, tenants, users, type Db, runQuery, rawGet, withTransaction, getOne } from '@codela/db';
 import { applyEvent, startTrial, SUPPORTED_CURRENCIES, SUPPORTED_LOCALES, SYSTEM_ROLES } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
 import { translateMessage } from './messages-ar';
-import { dbHealth, dbHealthPg } from './perf';
+import { dbHealth } from './perf';
 import { CSRF_COOKIE, DEFAULT_IDLE_MINUTES, SESSION_COOKIE, authenticate, requirePermission } from './auth';
 import { csrfFor, hashPassword, newToken, sha256 } from './security';
 import * as S from './schemas';
@@ -69,7 +69,6 @@ export interface AppOptions { globalRateLimitMax?: number; providers?: Providers
   /** Phase 5: where the rate limiters count: 'memory' (one instance, the default) or 'database' (shared by every instance); default RATE_LIMIT_STORE. */ rateLimitStore?: RateLimitStoreKind;
   /** P1-3: platform staff must turn on two-step sign-in (default on; PLATFORM_MFA_REQUIRED=0 turns it off, local development only). */ platformMfaRequired?: boolean }
 
-const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
 
 export function createApp(opts: AppOptions) {
   const { db } = opts;
@@ -121,7 +120,7 @@ export function createApp(opts: AppOptions) {
 
   const api = express.Router();
   api.get('/health', (_req, res) => res.json({ data: { status: 'ok' } }));
-  api.get('/health/db', async (_req, res, next) => { try { res.json({ data: isPg(db) ? await dbHealthPg(db) : dbHealth(db) }); } catch (e) { next(e); } });
+  api.get('/health/db', async (_req, res, next) => { try { res.json({ data: await dbHealth(db) }); } catch (e) { next(e); } });
   // Readiness: proves the database answers (use for load-balancer / uptime checks); /health only proves the process is up.
   api.get('/ready', async (_req, res) => { try { await rawGet(db, sql`select 1 as ok`); res.json({ data: { status: 'ready' } }); } catch { res.status(503).json({ error: { code: 'NOT_READY', message: 'Database unavailable' } }); } });
 
@@ -161,7 +160,7 @@ export function createApp(opts: AppOptions) {
         user: { id: result.user.id, email: result.user.email, name: result.user.name }, csrfToken } });
     } catch (e) {
       if (isUnique(e)) {
-        const m = String((e as Error).message); logLine({ level: 'warn', msg: 'register-business unique violation', requestId: req.requestId, error: m });   // shows which constraint really failed
+        const m = uniqueViolation(e) ?? ''; logLine({ level: 'warn', msg: 'register-business unique violation', requestId: req.requestId, error: m });   // shows which constraint really failed
         return next(conflict(/users\.email/.test(m) ? 'Email already registered' : /tenants\.slug/.test(m) ? 'Business address already taken' : 'Registration conflict (see API log)'));
       }
       next(e);

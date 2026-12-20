@@ -4,7 +4,7 @@ import pg from 'pg';
 import { eq, sql } from 'drizzle-orm';
 import { createPgDb } from '../src/client.pg';
 import { tenants, records } from '../src/schema.pg';
-import { getOne, rawGet, runQuery, withTransaction } from '../src/query';
+import { getOne, rawGet, runQuery, uniqueViolation, withTransaction } from '../src/query';
 import { json } from '../src/json';
 import type { Db } from '../src/client';
 
@@ -61,7 +61,7 @@ describe.skipIf(!ADMIN)('async data-layer primitives on PostgreSQL', () => {
 
   it('read-then-write transactions running at the same time never lose an update (serializable + retry)', async () => {
     await db.insert(R).values({ id: 'ctr', tenantId: 'a', entityType: 'counter', data: { n: 0 }, code: null });
-    const bump = () => withTransaction(db, async () => {
+    const bump = async () => await withTransaction(db, async () => {
       const cur = (await getOne(db.select().from(R).where(eq(R.id, 'ctr'))))!;
       await db.update(R).set({ data: { n: Number(cur.data.n) + 1 } }).where(eq(R.id, 'ctr'));
     });
@@ -80,5 +80,9 @@ describe.skipIf(!ADMIN)('async data-layer primitives on PostgreSQL', () => {
     expect((await rawGet<{ s: number }>(db, sql`select sum(${json.num('n')}) as s from records where entity_type = 'x'`)).s).toBe(7);
     expect((await getOne(db.select().from(R).where(sql`${R.id} = 'j1'`)))!.data).toEqual({ kind: 'gold', n: 3, vip: true, b: 1, a: 2 });
     expect(Object.keys((await getOne(db.select().from(R).where(sql`${R.id} = 'j1'`)))!.data)).toEqual(['kind', 'n', 'vip', 'b', 'a']);
+  });
+  it('a duplicate key is reported as the table and columns of the unique index (the 409s of the API)', async () => {
+    const e = await add(db, 'dup1').then(() => add(db, 'dup1')).then(() => null, (x: unknown) => x);
+    expect(uniqueViolation(e)).toBe('tenants.id'); expect(uniqueViolation(new Error('other'))).toBeNull();
   });
 });

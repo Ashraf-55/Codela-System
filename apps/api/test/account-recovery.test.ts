@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
-import { createDb, seedPlatform, users, sessions } from '@codela/db';
+import { createDb, seedPlatform, users, sessions, getOne } from '@codela/db';
 import { createApp } from '../src/app';
 import { tenantClient } from './_helpers';
 
@@ -38,7 +38,7 @@ describe('staff / owner password reset (signed, single-use, delivered through th
     expect((await t.agent.get('/api/v1/auth/me')).status).toBe(401);                                              // the old session is gone
     expect((await login(app, 'o@rec1.test', PW)).status).toBe(401);
     expect((await login(app, 'o@rec1.test', NEW_PW)).status).toBe(200);
-    expect(db.select().from(sessions).where(eq(sessions.userId, db.select().from(users).where(eq(users.email, 'o@rec1.test')).get()!.id)).all().length).toBe(1);
+    expect((await db.select().from(sessions).where(eq(sessions.userId, (await getOne(db.select().from(users).where(eq(users.email, 'o@rec1.test'))))!.id))).length).toBe(1);
   });
 
   it('a reset also clears a lock-out', async () => {
@@ -55,7 +55,7 @@ describe('staff / owner password reset (signed, single-use, delivered through th
     await post(app, '/auth/forgot-password', { email: 'o@rec3.test' }); await wait();
     const token = tokenOf(sent[0].body, 'reset');
     expect((await post(app, '/auth/reset-password', { token: `${token}x`, password: NEW_PW })).status).toBe(400);   // tampered signature
-    db.update(users).set({ status: 'suspended' }).where(eq(users.email, 'o@rec4.test')).run();
+    await db.update(users).set({ status: 'suspended' }).where(eq(users.email, 'o@rec4.test'));
     await post(app, '/auth/forgot-password', { email: 'o@rec4.test' }); await wait(); expect(sent.length).toBe(1);
   });
 });
@@ -64,11 +64,11 @@ describe('staff / owner e-mail verification', () => {
   it('registration mails a link; using it marks the e-mail verified; replay is harmless; tampering fails', async () => {
     const { app, db, sent } = build(true); await tenantClient(app, 'ver1', 'medical'); await wait();
     expect(sent.length).toBe(1); expect(sent[0].to).toBe('o@ver1.test');
-    expect(db.select().from(users).where(eq(users.email, 'o@ver1.test')).get()!.emailVerifiedAt).toBeNull();
+    expect((await getOne(db.select().from(users).where(eq(users.email, 'o@ver1.test'))))!.emailVerifiedAt).toBeNull();
     const token = tokenOf(sent[0].body, 'verify');
     expect((await post(app, '/auth/verify-email', { token: 'forged.token' })).status).toBe(400);
     expect((await post(app, '/auth/verify-email', { token })).status).toBe(200);
-    expect(db.select().from(users).where(eq(users.email, 'o@ver1.test')).get()!.emailVerifiedAt).toBeTruthy();
+    expect((await getOne(db.select().from(users).where(eq(users.email, 'o@ver1.test'))))!.emailVerifiedAt).toBeTruthy();
     expect((await post(app, '/auth/verify-email', { token })).status).toBe(200);
   });
 

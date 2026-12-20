@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
-import { auditLogs, automationRules, automationRuns, memberships, notificationOutbox, notifications, records, users, webhookEndpoints } from '@codela/db';
+import { auditLogs, automationRules, automationRuns, memberships, notificationOutbox, notifications, records, users, webhookEndpoints, getOne } from '@codela/db';
 import { PRODUCTS } from '../src/products/registry';
 import { ruleMatches } from '../src/automation/engine';
 import type { RecordRow } from '../src/products/framework';
@@ -11,8 +11,8 @@ import { employeeAgent, setup, tenantClient, type TC } from './_helpers';
 const A = '/api/v1/tenant/automations';
 type Db = ReturnType<typeof setup>['db'];
 // a rule's run is written when its actions are done, so runs it caused are written first: list them by depth (then time) to read the chain in order
-const runs = (db: Db, t: TC) => db.select().from(automationRuns).where(eq(automationRuns.tenantId, t.tenantId)).orderBy(automationRuns.depth, automationRuns.createdAt).all();
-const notes = (db: Db, t: TC) => db.select().from(notifications).where(and(eq(notifications.tenantId, t.tenantId), eq(notifications.type, 'automation'))).all();
+const runs = async (db: Db, t: TC) => await db.select().from(automationRuns).where(eq(automationRuns.tenantId, t.tenantId)).orderBy(automationRuns.depth, automationRuns.createdAt);
+const notes = async (db: Db, t: TC) => await db.select().from(notifications).where(and(eq(notifications.tenantId, t.tenantId), eq(notifications.type, 'automation')));
 const rule = async (t: TC, b: object) => { const r = await t.post(A, { name: 'r', ...b }); expect(r.status, JSON.stringify(r.body)).toBe(201); return r.body.data as { id: string; ownerId: string }; };
 async function biz(slug: string) { const { db, app } = setup(); const t = await tenantClient(app, slug, 'business'); return { db, app, t }; }
 afterEach(() => { delete process.env.AUTOMATION_RUNS_PER_HOUR; });
@@ -47,10 +47,10 @@ describe('automation: actions through the normal paths', () => {
     const { db, t } = await biz('au1');
     const r = await rule(t, { entity: 'customer', trigger: { on: 'created' }, conditions: [{ field: 'company', op: 'not_empty' }], actions: [{ type: 'notify_team', title: 'New company customer {title}', body: 'Code {code}' }] });
     const c = (await t.create('customer', { name: 'Acme Ltd', company: 'Acme' })).body.data; await t.create('customer', { name: 'Solo' }); // no company: no run
-    expect(notes(db, t).map((n) => [n.title, n.body])).toEqual([['New company customer Acme Ltd', `Code ${c.code}`]]);
-    const rs = runs(db, t); expect(rs.map((x) => [x.ruleId, x.recordId, x.event, x.status, x.depth])).toEqual([[r.id, c.id, 'created', 'ok', 0]]);
-    const owner = db.select().from(users).where(eq(users.email, 'o@au1.test')).get()!;
-    expect(db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, t.tenantId), eq(auditLogs.action, 'automation.run'))).all().map((x) => [x.actorId, x.entityId, (x.meta as { ruleId: string }).ruleId])).toEqual([[owner.id, c.id, r.id]]);
+    expect((await notes(db, t)).map((n) => [n.title, n.body])).toEqual([['New company customer Acme Ltd', `Code ${c.code}`]]);
+    const rs = await runs(db, t); expect(rs.map((x) => [x.ruleId, x.recordId, x.event, x.status, x.depth])).toEqual([[r.id, c.id, 'created', 'ok', 0]]);
+    const owner = (await getOne(db.select().from(users).where(eq(users.email, 'o@au1.test'))))!;
+    expect((await db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, t.tenantId), eq(auditLogs.action, 'automation.run')))).map((x) => [x.actorId, x.entityId, (x.meta as { ruleId: string }).ruleId])).toEqual([[owner.id, c.id, r.id]]);
   });
   it('set a field when the status changes (only on the chosen move), through the update path', async () => {
     const { db, t } = await biz('au2');
@@ -60,17 +60,17 @@ describe('automation: actions through the normal paths', () => {
     await t.patch('task', k.id, { status: 'todo' });
     const after = await t.patch('task', k.id, { status: 'doing' }); expect(after.status).toBe(200);
     expect(after.body.data.data).toMatchObject({ status: 'doing', priority: 'high' }); // the save answers with the rule's change included
-    expect(runs(db, t).map((x) => x.status)).toEqual(['ok']);
-    expect(db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, t.tenantId), eq(auditLogs.action, 'record.updated'), eq(auditLogs.entityId, k.id))).all().length).toBe(4); // 3 by the user + 1 by the rule
+    expect((await runs(db, t)).map((x) => x.status)).toEqual(['ok']);
+    expect((await db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, t.tenantId), eq(auditLogs.action, 'record.updated'), eq(auditLogs.entityId, k.id)))).length).toBe(4); // 3 by the user + 1 by the rule
   });
   it('create a record, copying values from the record that triggered it', async () => {
     const { db, t } = await biz('au3');
     await rule(t, { entity: 'deal', trigger: { on: 'status_changed', field: 'stage', to: 'won' }, actions: [{ type: 'create_record', entity: 'task', data: { title: { from: 'title' }, priority: { value: 'high' }, description: { from: '$code' } } }] });
     const c = (await t.create('customer', { name: 'Ali' })).body.data; const d = (await t.create('deal', { customerId: c.id, title: 'Onboard Ali', value: 500, stage: 'proposal' })).body.data;
     await t.patch('deal', d.id, { stage: 'won' });
-    const made = db.select().from(records).where(and(eq(records.tenantId, t.tenantId), eq(records.entityType, 'task'))).all();
+    const made = await db.select().from(records).where(and(eq(records.tenantId, t.tenantId), eq(records.entityType, 'task')));
     expect(made.map((x) => x.data)).toEqual([expect.objectContaining({ title: 'Onboard Ali', priority: 'high', description: d.code })]);
-    expect((runs(db, t)[0].detail as { actions: { recordId: string }[] }).actions[0].recordId).toBe(made[0].id);
+    expect(((await runs(db, t))[0].detail as { actions: { recordId: string }[] }).actions[0].recordId).toBe(made[0].id);
   });
   it('message the customer through the outbox (status_update), from the linked customer; no contact = a failed run, the save still stands', async () => {
     const { db, t } = await biz('au4');
@@ -80,24 +80,24 @@ describe('automation: actions through the normal paths', () => {
     const d2 = (await t.create('deal', { customerId: bare.id, title: 'Small', value: 10, stage: 'proposal' })).body.data;
     expect((await t.patch('deal', d1.id, { stage: 'won' })).status).toBe(200);
     expect((await t.patch('deal', d2.id, { stage: 'won' })).body.data.data.stage).toBe('won');
-    const out = db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.tenantId)).all();
+    const out = await db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.tenantId));
     expect(out.map((m) => [m.channel, m.toAddr, m.template, (m.payload as { title: string }).title])).toEqual([['email', 'ali@x.test', 'status_update', 'Big']]);
-    expect(runs(db, t).map((x) => [x.status, (x.detail as { error?: { code: string } }).error?.code])).toEqual([['ok', undefined], ['failed', 'NO_CONTACT']]);
+    expect((await runs(db, t)).map((x) => [x.status, (x.detail as { error?: { code: string } }).error?.code])).toEqual([['ok', undefined], ['failed', 'NO_CONTACT']]);
   });
   it('a failing action rolls back the rule\'s other actions (savepoint) but never the user\'s save', async () => {
     const { db, t } = await biz('au5');
     await rule(t, { entity: 'lead', trigger: { on: 'created' }, actions: [{ type: 'notify_team', title: 'x' }, { type: 'create_record', entity: 'customer', data: { name: { from: 'company' } } }] });
     const l = await t.create('lead', { name: 'No company' }); expect(l.status).toBe(201); // company empty -> the customer has no name -> the action fails
-    expect(notes(db, t)).toEqual([]);
-    expect(db.select().from(records).where(and(eq(records.tenantId, t.tenantId), eq(records.entityType, 'customer'))).all()).toEqual([]);
-    expect(runs(db, t).map((x) => [x.status, (x.detail as { error: { code: string } }).error.code])).toEqual([['failed', 'VALIDATION_ERROR']]);
+    expect(await notes(db, t)).toEqual([]);
+    expect(await db.select().from(records).where(and(eq(records.tenantId, t.tenantId), eq(records.entityType, 'customer')))).toEqual([]);
+    expect((await runs(db, t)).map((x) => [x.status, (x.detail as { error: { code: string } }).error.code])).toEqual([['failed', 'VALIDATION_ERROR']]);
   });
   it('an action that breaks a business rule (a status flow) fails as the same edit would for a person', async () => {
     const { db, app } = setup(); const t = await tenantClient(app, 'au6', 'construction');
     await rule(t, { entity: 'quoteRequest', trigger: { on: 'created' }, actions: [{ type: 'set_field', field: 'status', value: 'won' }] }); // new -> won is not an allowed move
     const q = await t.create('quoteRequest', { name: 'Hany', phone: '01012345678' }); expect(q.status).toBe(201);
     expect(q.body.data.data.status).toBe('new');
-    expect(runs(db, t).map((x) => [x.status, (x.detail as { error: { code: string } }).error.code])).toEqual([['failed', 'INVALID_TRANSITION']]);
+    expect((await runs(db, t)).map((x) => [x.status, (x.detail as { error: { code: string } }).error.code])).toEqual([['failed', 'INVALID_TRANSITION']]);
   });
 });
 
@@ -110,20 +110,20 @@ describe('automation: permissions', () => {
   it('a rule acts with its owner\'s permissions at run time: missing permission or an inactive owner = no_permission, nothing done', async () => {
     const { db, app, t } = await biz('ap2'); await employeeAgent(app, t, 'ap2');
     const r = await rule(t, { entity: 'task', trigger: { on: 'created' }, actions: [{ type: 'create_record', entity: 'project', data: { name: { from: 'title' } } }] });
-    const emp = db.select().from(users).where(eq(users.email, 'emp@ap2.test')).get()!;
-    db.update(automationRules).set({ ownerId: emp.id }).where(eq(automationRules.id, r.id)).run(); // the employee role cannot create projects
+    const emp = (await getOne(db.select().from(users).where(eq(users.email, 'emp@ap2.test'))))!;
+    await db.update(automationRules).set({ ownerId: emp.id }).where(eq(automationRules.id, r.id)); // the employee role cannot create projects
     await t.create('task', { title: 'T1' });
-    expect(runs(db, t).map((x) => [x.status, (x.detail as { missing: string }).missing])).toEqual([['no_permission', 'projects.create']]);
-    expect(db.select().from(records).where(and(eq(records.tenantId, t.tenantId), eq(records.entityType, 'project'))).all()).toEqual([]);
-    const owner = db.select().from(users).where(eq(users.email, 'o@ap2.test')).get()!;
-    db.update(automationRules).set({ ownerId: owner.id }).where(eq(automationRules.id, r.id)).run();
-    db.update(memberships).set({ status: 'suspended' }).where(eq(memberships.userId, owner.id)).run();
+    expect((await runs(db, t)).map((x) => [x.status, (x.detail as { missing: string }).missing])).toEqual([['no_permission', 'projects.create']]);
+    expect(await db.select().from(records).where(and(eq(records.tenantId, t.tenantId), eq(records.entityType, 'project')))).toEqual([]);
+    const owner = (await getOne(db.select().from(users).where(eq(users.email, 'o@ap2.test'))))!;
+    await db.update(automationRules).set({ ownerId: owner.id }).where(eq(automationRules.id, r.id));
+    await db.update(memberships).set({ status: 'suspended' }).where(eq(memberships.userId, owner.id));
     await t.create('task', { title: 'T2' }).catch(() => undefined); // the owner's own session is refused now; create through the store instead
-    db.update(memberships).set({ status: 'active' }).where(eq(memberships.userId, owner.id)).run();
-    db.update(users).set({ status: 'disabled' }).where(eq(users.id, owner.id)).run();
+    await db.update(memberships).set({ status: 'active' }).where(eq(memberships.userId, owner.id));
+    await db.update(users).set({ status: 'disabled' }).where(eq(users.id, owner.id));
     const { createRecord } = await import('../src/products/store');
     await createRecord({ db, tenantId: t.tenantId, userId: null, product: PRODUCTS.business }, PRODUCTS.business.entities.find((e) => e.key === 'task')!, { title: 'T3' });
-    expect(runs(db, t).map((x) => [x.status, (x.detail as { missing?: string }).missing])).toEqual([['no_permission', 'projects.create'], ['no_permission', 'owner_inactive']]);
+    expect((await runs(db, t)).map((x) => [x.status, (x.detail as { missing?: string }).missing])).toEqual([['no_permission', 'projects.create'], ['no_permission', 'owner_inactive']]);
   });
   it('one save with a rule and a webhook: both hear the same event in the same transaction; a failing rule rolls back alone, never the save or the webhook', async () => {
     process.env.SECRETS_KEY = 'test-secrets-key-0123456789';
@@ -133,12 +133,12 @@ describe('automation: permissions', () => {
       const good = await rule(t, { entity: 'task', trigger: { on: 'created' }, actions: [{ type: 'create_record', entity: 'project', data: { name: { from: 'title' } } }] });
       const bad = await rule(t, { entity: 'task', trigger: { on: 'created' }, actions: [{ type: 'create_record', entity: 'project', data: { name: { value: 'never kept' } } }, { type: 'notify_customer' }] }); // a task has no customer: fails after its first action
       const k = await t.create('task', { title: 'Launch' }); expect(k.status).toBe(201);
-      const hooks = db.select().from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, t.tenantId), eq(notificationOutbox.channel, 'webhook'))).all();
+      const hooks = await db.select().from(notificationOutbox).where(and(eq(notificationOutbox.tenantId, t.tenantId), eq(notificationOutbox.channel, 'webhook')));
       const types = hooks.map((h) => h.template).sort(); expect(types).toEqual(['project.created', 'task.created']); // the rule's own write is an event for webhooks too; the rolled-back one is not
-      expect(db.select().from(webhookEndpoints).all()).toHaveLength(1);
-      const projects = db.select().from(records).where(and(eq(records.tenantId, t.tenantId), eq(records.entityType, 'project'))).all(); expect(projects.map((p) => p.data.name)).toEqual(['Launch']);
-      expect(runs(db, t).map((x) => [x.ruleId, x.status]).sort()).toEqual([[good.id, 'ok'], [bad.id, 'failed']].sort());
-      expect(db.select().from(records).where(eq(records.id, k.body.data.id)).get()).toBeTruthy();
+      expect(await db.select().from(webhookEndpoints)).toHaveLength(1);
+      const projects = await db.select().from(records).where(and(eq(records.tenantId, t.tenantId), eq(records.entityType, 'project'))); expect(projects.map((p) => p.data.name)).toEqual(['Launch']);
+      expect((await runs(db, t)).map((x) => [x.ruleId, x.status]).sort()).toEqual([[good.id, 'ok'], [bad.id, 'failed']].sort());
+      expect(await getOne(db.select().from(records).where(eq(records.id, k.body.data.id)))).toBeTruthy();
     } finally { delete process.env.SECRETS_KEY; }
   });
   it('send the record to a webhook endpoint: only an active endpoint of this business; signed delivery on the webhook outbox; needs developers.manage at run time', async () => {
@@ -167,13 +167,13 @@ describe('automation: permissions', () => {
   it('an owner whose account is suspended or disabled no longer runs rules (the one member check: activeRole)', async () => {
     const { db, t } = await biz('ap3');
     const r = await rule(t, { entity: 'task', trigger: { on: 'created' }, actions: [{ type: 'notify_team', title: 'x' }] });
-    const owner = db.select().from(users).where(eq(users.email, 'o@ap3.test')).get()!;
+    const owner = (await getOne(db.select().from(users).where(eq(users.email, 'o@ap3.test'))))!;
     const { createRecord } = await import('../src/products/store'); const task = PRODUCTS.business.entities.find((e) => e.key === 'task')!;
     const save = async (title: string) => await createRecord({ db, tenantId: t.tenantId, userId: null, product: PRODUCTS.business }, task, { title });
-    await save('A'); db.update(users).set({ status: 'suspended' }).where(eq(users.id, owner.id)).run(); await save('B');
-    db.update(users).set({ status: 'active' }).where(eq(users.id, owner.id)).run(); await save('C');
-    expect(runs(db, t).map((x) => [x.ruleId, x.status, (x.detail as { missing?: string }).missing ?? null])).toEqual([[r.id, 'ok', null], [r.id, 'no_permission', 'owner_inactive'], [r.id, 'ok', null]]);
-    expect(notes(db, t)).toHaveLength(2);
+    await save('A'); await db.update(users).set({ status: 'suspended' }).where(eq(users.id, owner.id)); await save('B');
+    await db.update(users).set({ status: 'active' }).where(eq(users.id, owner.id)); await save('C');
+    expect((await runs(db, t)).map((x) => [x.ruleId, x.status, (x.detail as { missing?: string }).missing ?? null])).toEqual([[r.id, 'ok', null], [r.id, 'no_permission', 'owner_inactive'], [r.id, 'ok', null]]);
+    expect(await notes(db, t)).toHaveLength(2);
   });
   it('rules are checked against the business\'s own product and fields; other businesses\' rules are invisible', async () => {
     const { app, t } = await biz('ap3'); const other = await tenantClient(app, 'ap3b', 'business');
@@ -201,7 +201,7 @@ describe('automation: loops, depth, double execution, rate limit', () => {
     const b = await rule(t, { name: 'B', entity: 'task', trigger: { on: 'status_changed', field: 'status', to: 'review' }, actions: [{ type: 'set_field', field: 'status', value: 'done' }] });
     const k = (await t.create('task', { title: 'Loop', status: 'doing' })).body.data;
     const res = await t.patch('task', k.id, { status: 'done' }); expect(res.status).toBe(200);
-    expect(runs(db, t).map((x) => [x.ruleId, x.status, x.depth])).toEqual([[a.id, 'ok', 0], [b.id, 'ok', 1], [a.id, 'skipped_loop', 2]]);
+    expect((await runs(db, t)).map((x) => [x.ruleId, x.status, x.depth])).toEqual([[a.id, 'ok', 0], [b.id, 'ok', 1], [a.id, 'skipped_loop', 2]]);
     expect(res.body.data.data.status).toBe('done');
   });
   it('a chain of different rules stops at the maximum depth', async () => {
@@ -209,7 +209,7 @@ describe('automation: loops, depth, double execution, rate limit', () => {
     await step('doing', 'review'); await step('review', 'done'); await step('done', 'todo'); await step('todo', 'doing');
     const k = (await t.create('task', { title: 'Chain', status: 'todo' })).body.data;
     expect((await t.patch('task', k.id, { status: 'doing' })).status).toBe(200);
-    expect(runs(db, t).map((x) => [x.status, x.depth])).toEqual([['ok', 0], ['ok', 1], ['ok', 2], ['skipped_depth', 3]]);
+    expect((await runs(db, t)).map((x) => [x.status, x.depth])).toEqual([['ok', 0], ['ok', 1], ['ok', 2], ['skipped_depth', 3]]);
   });
   it('one save runs each matching rule exactly once; a disabled rule does not run', async () => {
     const { db, t } = await biz('al3');
@@ -217,7 +217,7 @@ describe('automation: loops, depth, double execution, rate limit', () => {
     const off = await rule(t, { entity: 'customer', trigger: { on: 'created' }, actions: [{ type: 'notify_team', title: 'off' }] });
     expect((await t.agent.patch(`${A}/${off.id}`).set('x-csrf-token', t.csrf).send({ enabled: false })).body.data.enabled).toBe(false);
     await t.create('customer', { name: 'X' });
-    expect(notes(db, t).map((n) => n.title)).toEqual(['one']); expect(runs(db, t)).toHaveLength(1);
+    expect((await notes(db, t)).map((n) => n.title)).toEqual(['one']); expect(await runs(db, t)).toHaveLength(1);
     expect(PRODUCTS.business.entities.every((e) => !String(e.afterSave ?? '').includes('runAutomations'))).toBe(true); // no second event point in the entities' hooks
   });
   it('a status the system moves (a payment pays the invoice) is an event too, and a rule acts once even when hooks change the record again in the same save', async () => {
@@ -228,14 +228,14 @@ describe('automation: loops, depth, double execution, rate limit', () => {
     const inv = (await t.create('invoice', { customerId: cust.id, lines: [{ description: 'Design', unitPrice: 1000, qty: 1 }] })).body.data;
     expect((await t.patch('invoice', inv.id, { status: 'issued' })).status).toBe(200);
     expect((await t.create('payment', { invoiceId: inv.id, amount: Number(inv.data.total), method: 'cash' })).status).toBe(201); // the payment's hook moves the invoice to paid
-    expect(notes(db, t).map((n) => n.title).sort()).toEqual([`First money on ${inv.code}`, `Paid ${inv.code}`]);
-    expect(runs(db, t).map((x) => [x.recordId, x.status])).toEqual([[inv.id, 'ok'], [inv.id, 'ok']]);
+    expect((await notes(db, t)).map((n) => n.title).sort()).toEqual([`First money on ${inv.code}`, `Paid ${inv.code}`]);
+    expect((await runs(db, t)).map((x) => [x.recordId, x.status])).toEqual([[inv.id, 'ok'], [inv.id, 'ok']]);
   });
   it('per-business hourly limit: runs past it are logged as rate_limited and do nothing', async () => {
     process.env.AUTOMATION_RUNS_PER_HOUR = '2'; const { db, t } = await biz('al4');
     await rule(t, { entity: 'customer', trigger: { on: 'created' }, actions: [{ type: 'notify_team', title: 'n' }] });
     for (const n of ['a', 'b', 'c']) await t.create('customer', { name: n });
-    expect(runs(db, t).map((x) => x.status).sort()).toEqual(['ok', 'ok', 'rate_limited']); expect(notes(db, t)).toHaveLength(2);
+    expect((await runs(db, t)).map((x) => x.status).sort()).toEqual(['ok', 'ok', 'rate_limited']); expect(await notes(db, t)).toHaveLength(2);
   });
 });
 
@@ -252,7 +252,7 @@ describe('automation: rules API, history and audit', () => {
     expect((await t.agent.delete(`${A}/${r.id}`).set('x-csrf-token', t.csrf).send({})).status).toBe(200);
     expect((await t.agent.get(A)).body.data).toEqual([]);
     expect((await t.agent.get(`${A}/runs`)).body.data).toHaveLength(1); // the history stays
-    expect(db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, t.tenantId), eq(auditLogs.entity, 'automationRule'))).all().map((x) => x.action))
+    expect((await db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, t.tenantId), eq(auditLogs.entity, 'automationRule')))).map((x) => x.action))
       .toEqual(['automation.rule_created', 'automation.rule_updated', 'automation.rule_disabled', 'automation.rule_deleted']);
   });
   it('the rules screen data is reachable only signed in', async () => {

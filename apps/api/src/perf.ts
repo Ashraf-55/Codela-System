@@ -28,9 +28,9 @@ export function wantedIndexes(): { entity: string; field: string }[] {
 }
 
 /** Idempotent (CREATE INDEX IF NOT EXISTS). Returns how many indexes exist for the product definitions. */
-export function ensurePerfIndexes(db: Db): number {
+export async function ensurePerfIndexes(db: Db): Promise<number> {
   const wanted = wantedIndexes();
-  if (isPg(db)) { void ensurePgIndexes(db, wanted); return wanted.length + 1; }
+  if (isPg(db)) { await ensurePgIndexes(db, wanted); return wanted.length + 1; }
   const raw = db.$client;
   raw.exec('create index if not exists pf_records_created on records (tenant_id, entity_type, created_at, id)');
   for (const { entity, field } of wanted) {
@@ -48,12 +48,13 @@ async function ensurePgIndexes(db: Db, wanted: { entity: string; field: string }
 }
 
 /** Cheap health numbers for /health/db (no data, safe to expose to monitoring). */
-export async function dbHealthPg(db: Db) {
+async function dbHealthPg(db: Db) {
   const n = async (q: string) => Number((await rawGet<{ c: number }>(db, sql.raw(q))).c);
   return { engine: 'postgresql', sizeMiB: Math.round((await n('select pg_database_size(current_database()) as c')) / 1048576),
     indexes: await n("select count(*) as c from pg_indexes where indexname like 'pf\\_%'"), ftsRows: await n('select count(*) as c from search_index') };
 }
-export function dbHealth(db: Db) {
+export async function dbHealth(db: Db) {
+  if (isPg(db)) return dbHealthPg(db);
   const raw = db.$client; const pragma = (n: string) => raw.pragma(n, { simple: true });
   const page = Number(pragma('page_size')); const pages = Number(pragma('page_count')); const free = Number(pragma('freelist_count'));
   return { journalMode: String(pragma('journal_mode')), synchronous: Number(pragma('synchronous')), foreignKeys: Number(pragma('foreign_keys')) === 1, cacheSizeKiB: Math.abs(Number(pragma('cache_size'))), mmapMiB: Math.round(Number(pragma('mmap_size')) / 1048576),

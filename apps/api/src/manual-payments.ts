@@ -2,7 +2,7 @@ import express, { Router, type NextFunction, type Request, type Response } from 
 import { createHash, randomBytes } from 'node:crypto';
 import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { addOns, auditLogs, billingInvoices, files, manualPayments, paymentTransactions, plans, platformSettings, subscriptionEvents, subscriptions, tenantAddOns, tenants, users, type Db, getOne, withTransaction } from '@codela/db';
+import { isUniqueViolation, addOns, auditLogs, billingInvoices, files, manualPayments, paymentTransactions, plans, platformSettings, subscriptionEvents, subscriptions, tenantAddOns, tenants, users, type Db, getOne, withTransaction } from '@codela/db';
 import { HttpError, badRequest, notFound } from './errors';
 import { effectiveLimits, getEntitlements, tenantProduct, usage } from './entitlements';
 import { requirePermission } from './auth';
@@ -142,7 +142,7 @@ export function manualPaymentTenantRouter(db: Db, opts: { uploadDir: string }) {
       res.status(201).json({ data: view(row) });
     } catch (e) {
       if (target) await storageFor(opts.uploadDir).remove(target.tenantId, target.key).catch(() => undefined); // never leave an orphan receipt behind
-      if (/UNIQUE constraint failed/.test(String((e as Error)?.message))) return next(new HttpError(409, 'DUPLICATE_PAYMENT', 'This transfer reference or receipt has already been submitted'));
+      if (isUniqueViolation(e)) return next(new HttpError(409, 'DUPLICATE_PAYMENT', 'This transfer reference or receipt has already been submitted'));
       next(e);
     }
   });

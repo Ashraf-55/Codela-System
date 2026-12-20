@@ -5,7 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { addonEvents, auditLogs, createDb, notificationOutbox, notifications, seedPlatform, subscriptions, tenantAddOns } from '@codela/db';
+import { addonEvents, auditLogs, createDb, notificationOutbox, notifications, seedPlatform, subscriptions, tenantAddOns, getOne } from '@codela/db';
 import { createApp } from '../src/app';
 import { createPlatformStaff } from '../src/platform-admin';
 import { getEntitlements } from '../src/entitlements';
@@ -26,8 +26,8 @@ async function setup() {
   const pay = async () => { const s = await agent.post(`/api/v1/tenant/subscription/manual-payment?method=instapay&reference=REF-${++n}&kind=addon&addOnKey=${KEY}`).set('x-csrf-token', csrf).set('content-type', 'application/octet-stream').set('x-file-name', 'r.png').send(png(n)); return s; };
   const approve = async (sid: string, amount: number) => adm.post(`/api/v1/platform/manual-payments/${sid}/approve`).set('x-csrf-token', pcsrf).send({ confirmedAmount: amount });
   const reject = async (sid: string, reason: string) => adm.post(`/api/v1/platform/manual-payments/${sid}/reject`).set('x-csrf-token', pcsrf).send({ reason });
-  const row = () => db.select().from(tenantAddOns).where(and(eq(tenantAddOns.tenantId, id), eq(tenantAddOns.addOnKey, KEY))).get()!;
-  const events = () => db.select().from(addonEvents).where(eq(addonEvents.tenantId, id)).all().map((e) => e.action);
+  const row = async () => (await getOne(db.select().from(tenantAddOns).where(and(eq(tenantAddOns.tenantId, id), eq(tenantAddOns.addOnKey, KEY)))))!;
+  const events = async () => (await db.select().from(addonEvents).where(eq(addonEvents.tenantId, id))).map((e) => e.action);
   const maxEmp = async () => Number((await getEntitlements(db, id)).limits.maxEmployees);
   const buy = async () => { const s = await pay(); expect(s.status, JSON.stringify(s.body)).toBe(201); expect((await approve(s.body.data.id, s.body.data.amount)).status).toBe(200); };
   return { agent, id, pay, approve, reject, row, events, maxEmp, buy, list: async () => ((await agent.get('/api/v1/tenant/addons')).body.data as { key: string; status: string; expiresAt: string | null }[]).find((x) => x.key === KEY)! };
@@ -37,51 +37,51 @@ const at = (iso: string, days: number) => new Date(new Date(iso).getTime() + day
 describe('monthly add-on lifecycle (fake clock; renewal is always a manual payment)', () => {
   it('approval grants one paid month; the job marks renewal due once, expires after the month and drops access — data and history are kept', async () => {
     const t = await setup(); const base = await t.maxEmp(); await t.buy();
-    const granted = t.row(); expect(granted.status).toBe('active'); expect(Math.abs(new Date(granted.expiresAt!).getTime() - addMonths(new Date(), 1).getTime())).toBeLessThan(5000);
+    const granted = await t.row(); expect(granted.status).toBe('active'); expect(Math.abs(new Date(granted.expiresAt!).getTime() - addMonths(new Date(), 1).getTime())).toBeLessThan(5000);
     expect(await t.maxEmp()).toBe(base + 5); const end = granted.expiresAt!;
 
-    expect(await runAddOnLifecycle(db, at(end, -10))).toEqual({ due: 0, expired: 0 }); expect(t.row().status).toBe('active');
-    expect(await runAddOnLifecycle(db, at(end, -6))).toEqual({ due: 1, expired: 0 }); expect(t.row().status).toBe('renewal_due'); expect(await t.maxEmp()).toBe(base + 5); // still has access while renewal is due
+    expect(await runAddOnLifecycle(db, at(end, -10))).toEqual({ due: 0, expired: 0 }); expect((await t.row()).status).toBe('active');
+    expect(await runAddOnLifecycle(db, at(end, -6))).toEqual({ due: 1, expired: 0 }); expect((await t.row()).status).toBe('renewal_due'); expect(await t.maxEmp()).toBe(base + 5); // still has access while renewal is due
     expect(await runAddOnLifecycle(db, at(end, -5))).toEqual({ due: 0, expired: 0 }); // idempotent: the owner is not nagged again
-    const notes = db.select().from(notifications).where(eq(notifications.tenantId, t.id)).all().filter((x) => x.type === 'addon_renewal_due'); expect(notes).toHaveLength(1);
-    const mails = db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.id)).all().filter((m) => m.template === 'subscription_notice'); expect(mails.some((m) => JSON.stringify(m.payload).includes('Renew it from Billing'))).toBe(true);
+    const notes = (await db.select().from(notifications).where(eq(notifications.tenantId, t.id))).filter((x) => x.type === 'addon_renewal_due'); expect(notes).toHaveLength(1);
+    const mails = (await db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.id))).filter((m) => m.template === 'subscription_notice'); expect(mails.some((m) => JSON.stringify(m.payload).includes('Renew it from Billing'))).toBe(true);
     expect((await t.list()).status).toBe('renewal_due');
 
-    expect(await runAddOnLifecycle(db, at(end, 1))).toEqual({ due: 0, expired: 1 }); const gone = t.row(); expect(gone.status).toBe('expired'); expect(gone.endedAt).toBeTruthy();
+    expect(await runAddOnLifecycle(db, at(end, 1))).toEqual({ due: 0, expired: 1 }); const gone = await t.row(); expect(gone.status).toBe('expired'); expect(gone.endedAt).toBeTruthy();
     expect(await t.maxEmp()).toBe(base); // access is enforced by the backend: the extra employees are gone
-    expect(db.select().from(notifications).where(eq(notifications.tenantId, t.id)).all().some((x) => x.type === 'addon_expired')).toBe(true);
-    expect(db.select().from(auditLogs).where(eq(auditLogs.tenantId, t.id)).all().map((a) => a.action)).toEqual(expect.arrayContaining(['addon.renewal_due', 'addon.expired']));
-    expect(t.events()).toEqual(['granted', 'renewal_due', 'expired']); expect(await runAddOnLifecycle(db, at(end, 30))).toEqual({ due: 0, expired: 0 });
-    expect(db.select().from(subscriptions).where(eq(subscriptions.tenantId, t.id)).get()).toBeTruthy(); // the subscription itself is untouched
+    expect((await db.select().from(notifications).where(eq(notifications.tenantId, t.id))).some((x) => x.type === 'addon_expired')).toBe(true);
+    expect((await db.select().from(auditLogs).where(eq(auditLogs.tenantId, t.id))).map((a) => a.action)).toEqual(expect.arrayContaining(['addon.renewal_due', 'addon.expired']));
+    expect(await t.events()).toEqual(['granted', 'renewal_due', 'expired']); expect(await runAddOnLifecycle(db, at(end, 30))).toEqual({ due: 0, expired: 0 });
+    expect(await getOne(db.select().from(subscriptions).where(eq(subscriptions.tenantId, t.id)))).toBeTruthy(); // the subscription itself is untouched
   });
 
   it('renewing before the end extends from the old end (no lost days) and only through an approved manual payment', async () => {
-    const t = await setup(); await t.buy(); const end = t.row().expiresAt!;
+    const t = await setup(); await t.buy(); const end = (await t.row()).expiresAt!;
     expect((await t.pay()).body.error.code).toBe('ALREADY_ACTIVE'); // comfortably active: no double buying
     await runAddOnLifecycle(db, at(end, -6)); expect((await t.list()).status).toBe('renewal_due');
-    const s = await t.pay(); expect(s.status).toBe(201); expect(t.row().status).toBe('renewal_due'); expect(t.row().expiresAt).toBe(end); // a receipt alone changes nothing
+    const s = await t.pay(); expect(s.status).toBe(201); expect((await t.row()).status).toBe('renewal_due'); expect((await t.row()).expiresAt).toBe(end); // a receipt alone changes nothing
     expect((await t.approve(s.body.data.id, s.body.data.amount)).status).toBe(200);
-    const r = t.row(); expect(r.status).toBe('active'); expect(r.renewalDueAt).toBeNull(); expect(r.expiresAt).toBe(addMonths(new Date(end), 1).toISOString()); expect(t.events()).toEqual(['granted', 'renewal_due', 'renewed']);
-    expect(await runAddOnLifecycle(db, at(end, 1))).toEqual({ due: 0, expired: 0 }); expect(t.row().status).toBe('active'); // the renewed month is still running
+    const r = await t.row(); expect(r.status).toBe('active'); expect(r.renewalDueAt).toBeNull(); expect(r.expiresAt).toBe(addMonths(new Date(end), 1).toISOString()); expect(await t.events()).toEqual(['granted', 'renewal_due', 'renewed']);
+    expect(await runAddOnLifecycle(db, at(end, 1))).toEqual({ due: 0, expired: 0 }); expect((await t.row()).status).toBe('active'); // the renewed month is still running
   });
 
   it('a renewal receipt under review gives a short grace, then it expires; a rejected renewal is recorded; an expired add-on can be bought again', async () => {
-    const t = await setup(); const base = await t.maxEmp(); await t.buy(); const end = t.row().expiresAt!; await runAddOnLifecycle(db, at(end, -6));
-    const s = await t.pay(); expect(await runAddOnLifecycle(db, at(end, 1))).toEqual({ due: 0, expired: 0 }); expect(t.row().status).toBe('renewal_due'); expect(await t.maxEmp()).toBe(base + 5);
+    const t = await setup(); const base = await t.maxEmp(); await t.buy(); const end = (await t.row()).expiresAt!; await runAddOnLifecycle(db, at(end, -6));
+    const s = await t.pay(); expect(await runAddOnLifecycle(db, at(end, 1))).toEqual({ due: 0, expired: 0 }); expect((await t.row()).status).toBe('renewal_due'); expect(await t.maxEmp()).toBe(base + 5);
     expect((await t.reject(s.body.data.id, 'receipt is unreadable')).status).toBe(200);
-    expect(t.events()).toContain('renewal_failed'); expect(db.select().from(notifications).where(eq(notifications.tenantId, t.id)).all().some((x) => x.type === 'addon_renewal_failed')).toBe(true);
-    expect((await runAddOnLifecycle(db, at(end, 1))).expired).toBe(1); expect(t.row().status).toBe('expired'); expect(await t.maxEmp()).toBe(base);
-    expect((await t.list()).status).toBe('expired'); await t.buy(); expect(t.row().status).toBe('active'); expect(await t.maxEmp()).toBe(base + 5); expect(t.events().slice(-1)).toEqual(['renewed']);
+    expect(await t.events()).toContain('renewal_failed'); expect((await db.select().from(notifications).where(eq(notifications.tenantId, t.id))).some((x) => x.type === 'addon_renewal_failed')).toBe(true);
+    expect((await runAddOnLifecycle(db, at(end, 1))).expired).toBe(1); expect((await t.row()).status).toBe('expired'); expect(await t.maxEmp()).toBe(base);
+    expect((await t.list()).status).toBe('expired'); await t.buy(); expect((await t.row()).status).toBe('active'); expect(await t.maxEmp()).toBe(base + 5); expect((await t.events()).slice(-1)).toEqual(['renewed']);
   });
 
   it('a pending receipt only gives a short grace period before it expires', async () => {
-    const t = await setup(); await t.buy(); const end = t.row().expiresAt!; await runAddOnLifecycle(db, at(end, -6)); await t.pay();
+    const t = await setup(); await t.buy(); const end = (await t.row()).expiresAt!; await runAddOnLifecycle(db, at(end, -6)); await t.pay();
     expect((await runAddOnLifecycle(db, at(end, 2))).expired).toBe(0); expect((await runAddOnLifecycle(db, at(end, 4))).expired).toBe(1);
   });
 
   it('a canceled add-on is left alone by the job', async () => {
-    const t = await setup(); await t.buy(); const end = t.row().expiresAt!;
-    db.update(tenantAddOns).set({ status: 'canceled', endedAt: new Date().toISOString() }).where(eq(tenantAddOns.id, t.row().id)).run();
-    expect(await runAddOnLifecycle(db, at(end, 40))).toEqual({ due: 0, expired: 0 }); expect(t.row().status).toBe('canceled');
+    const t = await setup(); await t.buy(); const end = (await t.row()).expiresAt!;
+    await db.update(tenantAddOns).set({ status: 'canceled', endedAt: new Date().toISOString() }).where(eq(tenantAddOns.id, (await t.row()).id));
+    expect(await runAddOnLifecycle(db, at(end, 40))).toEqual({ due: 0, expired: 0 }); expect((await t.row()).status).toBe('canceled');
   });
 });
