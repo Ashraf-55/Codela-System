@@ -24,8 +24,8 @@ export const alertRecipient: EntityDef = { key: 'alertRecipient', module: 'incid
     onIncident: { type: 'bool', default: true }, onEscalation: { type: 'bool', default: true }, onSettlement: { type: 'bool', default: false }, active: { type: 'bool', default: true } },
   beforeSave: (ctx, { data }) => {
     const a = String(data.address ?? '').trim();
-    if (data.channel === 'email') { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a)) ctx.fail(400, 'VALIDATION_ERROR', 'Enter a valid e-mail address'); return { ...data, address: a.toLowerCase() }; }
-    const ph = latinDigits(a).replace(/[\s\-().]/g, ''); if (!/^\+?\d{7,15}$/.test(ph)) ctx.fail(400, 'VALIDATION_ERROR', 'Enter a valid mobile number'); return { ...data, address: ph }; // same rule as every phone field
+    if (data.channel === 'email') { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a)) ctx.fail(400, 'VALIDATION_ERROR', 'Enter a valid e-mail address', 'address'); return { ...data, address: a.toLowerCase() }; }
+    const ph = latinDigits(a).replace(/[\s\-().]/g, ''); if (!/^\+?\d{7,15}$/.test(ph)) ctx.fail(400, 'VALIDATION_ERROR', 'Enter a valid mobile number', 'address'); return { ...data, address: ph }; // same rule as every phone field
   } };
 const FLAG: Record<string, string> = { incident: 'onIncident', incident_escalated: 'onEscalation', settlement: 'onSettlement' };
 /** Tells the whole team in the app (bilingual title, like the other automatic notices), and sends the same alert to every recipient who chose this kind of event. */
@@ -55,7 +55,7 @@ export const incident: EntityDef = { key: 'incident', module: 'incidents', label
     if (next !== prev) {
       if (!I_NEXT[prev]?.includes(next)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change incident from ${prev} to ${next}`);
       if (next === 'resolved') {
-        if (!String(out.resolution ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Write how the incident was resolved');
+        if (!String(out.resolution ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Write how the incident was resolved', 'resolution');
         out.resolvedAt = ctx.now.toISOString(); out.resolutionMinutes = Math.max(0, Math.round((ctx.now.getTime() - Date.parse(String(existing!.createdAt))) / 60_000));
       }
     }

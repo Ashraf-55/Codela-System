@@ -20,7 +20,7 @@ const userName = async (ctx: HookCtx) => (ctx.userId ? (await getOne(ctx.db.sele
 
 export function invoiceTotals(ctx: HookCtx, data: Record<string, unknown>) {
   const lines = (data.lines as { qty?: number; unitPrice: number }[]) ?? []; const subtotal = lines.reduce((a, l) => a + (l.qty ?? 1) * l.unitPrice, 0);
-  const discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal');
+  const discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal', 'discount');
   const tax = applyBasisPoints(subtotal - discount, Number(data.taxBp ?? 0));
   return { ...data, subtotal, tax, total: subtotal - discount + tax };
 }
