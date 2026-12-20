@@ -33,8 +33,8 @@ export interface HookCtx {
   patch(id: string, data: Record<string, unknown>): Promise<RecordRow>;
   /** Trusted delete of a system-owned row (e.g. a released slot claim). Never used for business records. */
   remove(id: string): Promise<void>;
-  /** `field` names the field the rule is about, so the form marks that field (with the message in Arabic and English) like a built-in check. */
-  fail(status: number, code: string, message: string, field?: string): never;
+  /** `field` names the field (or the fields, for a rule about two at once) the rule is about, so the form marks them (with the message in Arabic and English) like a built-in check. */
+  fail(status: number, code: string, message: string, field?: string | readonly string[]): never;
 }
 export interface EntityDef {
   key: string; module: string; labelEn: string; labelAr: string;

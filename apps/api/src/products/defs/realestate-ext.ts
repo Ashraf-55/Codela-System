@@ -7,7 +7,7 @@ export const AMENITIES = ['elevator', 'parking', 'garden', 'security', 'pool', '
 const INST_OPEN = ['pending', 'partial'];
 /** The deal or contract an instalment belongs to must still be alive (not cancelled / ended). */
 async function owner(ctx: HookCtx, d: Record<string, unknown>) {
-  if (!!d.dealId === !!d.contractId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of dealId or contractId');
+  if (!!d.dealId === !!d.contractId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of dealId or contractId', ['dealId', 'contractId']);
   const o = await ctx.get(String(d.dealId ?? d.contractId));
   if (!o || o.entityType !== (d.dealId ? 'saleDeal' : 'rentalContract')) ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown deal or contract');
   return o!;
@@ -54,7 +54,7 @@ export const maintenanceRequest: EntityDef = { key: 'maintenanceRequest', module
     priority: { type: 'enum', values: ['low', 'normal', 'high', 'urgent'], default: 'normal' }, status: { type: 'enum', values: ['open', 'assigned', 'in_progress', 'done', 'closed'], default: 'open' },
     technician: { type: 'string', max: 120 }, cost: { type: 'money' }, reportedOn: { type: 'date' }, completedAt: { type: 'datetime', readonly: true } },
   beforeSave: async (ctx, { action, data, existing }) => {
-    if (!!data.propertyId === !!data.unitId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of propertyId or unitId');
+    if (!!data.propertyId === !!data.unitId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of propertyId or unitId', ['propertyId', 'unitId']);
     const st = String(data.status ?? 'open');
     if (action === 'create') { if (st !== 'open') ctx.fail(409, 'INVALID_TRANSITION', 'New maintenance requests start open'); return { ...data, reportedOn: data.reportedOn ?? (await tenantLocalNow(ctx)).date }; }
     if (data.propertyId !== existing!.data.propertyId || data.unitId !== existing!.data.unitId) ctx.fail(409, 'IMMUTABLE', 'The property of a request cannot change');

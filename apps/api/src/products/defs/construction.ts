@@ -87,7 +87,7 @@ const materialMovement: EntityDef = { key: 'materialMovement', module: 'material
     toWarehouseId: { type: 'ref', entity: 'warehouse' }, projectId: { type: 'ref', entity: 'project', essential: true }, reason: { type: 'string' } },
   beforeSave: async (ctx, { data }) => {
     if (data.type === 'transfer') {
-      if (!data.warehouseId || !data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the warehouse the material leaves and the one it goes to');
+      if (!data.warehouseId || !data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the warehouse the material leaves and the one it goes to', ['warehouseId', 'toWarehouseId']);
       if (data.warehouseId === data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'The source and target warehouses must differ', 'toWarehouseId');
       const b = await warehouseBalance(ctx, String(data.materialId), String(data.warehouseId)); if (Number(data.qty) > b) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${b} in stock in the source warehouse`);
       const { projectId: _p, ...rest } = data; return rest;

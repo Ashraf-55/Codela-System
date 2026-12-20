@@ -51,7 +51,7 @@ async function checkFree(ctx: HookCtx, d: Record<string, unknown>, start: number
   }
 }
 async function plan(ctx: HookCtx, data: Record<string, unknown>, selfId?: string) {
-  const dur = Number(data.durationMin ?? 60), start = hm(String(data.startTime)), end = start + dur; if (end > 24 * 60) ctx.fail(400, 'VALIDATION_ERROR', 'The class cannot run past midnight');
+  const dur = Number(data.durationMin ?? 60), start = hm(String(data.startTime)), end = start + dur; if (end > 24 * 60) ctx.fail(400, 'VALIDATION_ERROR', 'The class cannot run past midnight', ['startTime', 'durationMin']);
   if ((await ctx.find('holiday', { date: data.date })).length) ctx.fail(409, 'HOLIDAY', 'This date is a holiday');
   if (data.roomId && (await ctx.get(String(data.roomId)))?.data.active === false) ctx.fail(409, 'ROOM_INACTIVE', 'This room is not in use');
   await checkFree(ctx, data, start, end, selfId); return { endTime: toTime(end) };
@@ -77,8 +77,8 @@ export const classSession: EntityDef = { key: 'classSession', module: 'timetable
     status: { type: 'enum', values: ['scheduled', 'held', 'cancelled'], default: 'scheduled' }, makeupOf: { type: 'ref', entity: 'classSession' }, repeatWeeks: { type: 'int', min: 1, max: 366 }, repeatEvery: { type: 'enum', values: ['daily', 'weekly', 'monthly'], default: 'weekly' }, applyToSeries: { type: 'bool' }, branchId: { type: 'ref', entity: 'branch', readonly: true }, seriesId: { type: 'ref', entity: 'classSession', readonly: true }, skippedHolidays: { type: 'string', readonly: true }, note: { type: 'string', max: 300 } },
   beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') {
-      if (data.kind === 'individual') { if (!data.studentId || data.groupId) ctx.fail(400, 'VALIDATION_ERROR', 'An individual lesson needs a student and no group'); }
-      else if (!data.groupId || data.studentId) ctx.fail(400, 'VALIDATION_ERROR', 'A group class needs a group and no student');
+      if (data.kind === 'individual') { if (!data.studentId || data.groupId) ctx.fail(400, 'VALIDATION_ERROR', 'An individual lesson needs a student and no group', ['studentId', 'groupId']); }
+      else if (!data.groupId || data.studentId) ctx.fail(400, 'VALIDATION_ERROR', 'A group class needs a group and no student', ['studentId', 'groupId']);
       if (data.makeupOf) { const o = (await ctx.get(String(data.makeupOf)))!; if (o.data.status !== 'cancelled') ctx.fail(409, 'MAKEUP_NOT_NEEDED', 'Only a cancelled class can have a make-up'); if (o.data.groupId !== data.groupId || o.data.studentId !== data.studentId) ctx.fail(409, 'VALIDATION_ERROR', 'A make-up must be for the same group or student'); if ((await ctx.find('classSession', { makeupOf: o.id })).some((s) => s.data.status !== 'cancelled')) ctx.fail(409, 'MAKEUP_EXISTS', 'This class already has a make-up'); }
       return { ...data, ...await plan(ctx, data), status: 'scheduled' };
     }

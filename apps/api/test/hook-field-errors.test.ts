@@ -22,3 +22,16 @@ describe('hook validation errors name their field', () => {
     expect((await a.create('property', { purpose: 'sale', typeId: type.id, locationId: loc.id, price: 100_000 })).status).toBe(201);
   });
 });
+
+describe('a rule about two fields marks both', () => {
+  it('restaurant menu item hours: setting only the start marks the start and the end, with the same message', async () => {
+    const a = await tenantClient(env.app, 'rest-f', 'restaurant');
+    const cat = (await a.create('menuCategory', { name: 'Mains' })).body.data;
+    const r = await a.create('menuItem', { name: 'Koshari', categoryId: cat.id, price: 5000, availableFrom: '12:00' });
+    expect(r.status).toBe(400); expect(r.body.error.code).toBe('VALIDATION_ERROR');
+    const en = 'Set both the start and the end of the hours this item is sold';
+    expect(Object.keys(r.body.error.fieldMessages).sort()).toEqual(['availableFrom', 'availableTo']);
+    expect(r.body.error.fieldMessages.availableTo.en).toBe(en); expect(r.body.error.fields.availableFrom).toEqual([en]);
+    expect(r.body.error.message).toBe(en);
+  });
+});

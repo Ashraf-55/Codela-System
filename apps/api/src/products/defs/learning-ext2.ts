@@ -10,7 +10,7 @@ export const branch = branchEntity({ name: field.name({ unique: true }), address
 /** How a teacher is paid: per class held, per student who came, a fixed salary per payout, or any mix of the three. */
 export const teacherPayRule: EntityDef = { key: 'teacherPayRule', module: 'teacherPay', labelEn: 'Teacher pay rule', labelAr: 'قاعدة أجر مدرس', titleField: 'instructorId', subtitleField: 'perClass', filterable: ['active'],
   fields: { instructorId: { type: 'ref', entity: 'instructor', required: true, unique: true }, perClass: { type: 'money', min: 0, default: 0 }, perAttendee: { type: 'money', min: 0, default: 0 }, salary: { type: 'money', min: 0, default: 0 }, percentBp: { type: 'int', min: 0, max: 10000, default: 0 }, active: { type: 'bool', default: true } },
-  beforeSave: (ctx, { data }) => { if (!Number(data.perClass) && !Number(data.perAttendee) && !Number(data.salary) && !Number(data.percentBp)) ctx.fail(400, 'VALIDATION_ERROR', 'Set at least one of per class, per student, salary or percentage'); } };
+  beforeSave: (ctx, { data }) => { if (!Number(data.perClass) && !Number(data.perAttendee) && !Number(data.salary) && !Number(data.percentBp)) ctx.fail(400, 'VALIDATION_ERROR', 'Set at least one of per class, per student, salary or percentage', ['perClass', 'perAttendee', 'salary', 'percentBp']); } };
 
 type PLine = { classSessionId: string; date: string; attendees: number };
 const PAY_NEXT: Record<string, string[]> = { calculated: ['reviewed', 'cancelled'], reviewed: ['approved', 'calculated', 'cancelled'], approved: ['paid', 'cancelled'] };
@@ -107,7 +107,7 @@ export const generatedExam: EntityDef = { key: 'generatedExam', module: 'questio
     easy: { type: 'int', min: 0, max: 200, default: 0 }, medium: { type: 'int', min: 0, max: 200, default: 0 }, hard: { type: 'int', min: 0, max: 200, default: 0 }, passScore: { type: 'int', min: 1, max: 100, default: 60 }, maxAttempts: { type: 'int', min: 1, max: 20, default: 3 }, durationMin: { type: 'int', min: 1, max: 600 },
     examId: { type: 'ref', entity: 'exam', readonly: true }, questionCount: { type: 'int', readonly: true } },
   beforeSave: async (ctx, { data }) => {
-    const want: Record<string, number> = { easy: Number(data.easy ?? 0), medium: Number(data.medium ?? 0), hard: Number(data.hard ?? 0) }; if (want.easy + want.medium + want.hard < 1) ctx.fail(400, 'VALIDATION_ERROR', 'Ask for at least one question');
+    const want: Record<string, number> = { easy: Number(data.easy ?? 0), medium: Number(data.medium ?? 0), hard: Number(data.hard ?? 0) }; if (want.easy + want.medium + want.hard < 1) ctx.fail(400, 'VALIDATION_ERROR', 'Ask for at least one question', ['easy', 'medium', 'hard']);
     const pool = (await ctx.find('bankQuestion', {})).filter((q) => q.data.active !== false && (!data.subjectId || q.data.subjectId === data.subjectId) && (!data.gradeLevelId || q.data.gradeLevelId === data.gradeLevelId));
     const pick: RecordRow[] = []; const rand = rng(ctx.now.getTime() % 2147483647);
     for (const k of ['easy', 'medium', 'hard']) {
