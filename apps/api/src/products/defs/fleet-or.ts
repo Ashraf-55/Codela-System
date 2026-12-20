@@ -54,7 +54,7 @@ export const PLACE_FIELDS = { lat: { type: 'string', max: 20 }, lng: { type: 'st
 export function placeAndWindow(ctx: HookCtx, d: Record<string, unknown>) {
   const pt = checkCoords(ctx, d); const out: Record<string, unknown> = { ...d, lat: pt?.lat ?? null, lng: pt?.lng ?? null };
   if ('windowFrom' in d || 'windowTo' in d) { const f = d.windowFrom ? String(d.windowFrom) : '', t = d.windowTo ? String(d.windowTo) : '';
-    if (f && t && f >= t) ctx.fail(400, 'VALIDATION_ERROR', 'The delivery window must end after it starts'); }
+    if (f && t && f >= t) ctx.fail(400, 'VALIDATION_ERROR', 'The delivery window must end after it starts', 'windowTo'); }
   return out;
 }
 

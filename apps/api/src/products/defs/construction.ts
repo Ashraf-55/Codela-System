@@ -52,7 +52,7 @@ const warehouseStockLedger: EntityDef = { key: 'warehouseStockLedger', module: '
 const materialTransfer: EntityDef = { key: 'materialTransfer', module: 'materialStock', labelEn: 'Warehouse transfer', labelAr: 'تحويل بين المخازن', titleField: '$code', autoCode: 'WTR-', noCreate: true, noUpdate: true, noDelete: true, filterable: ['materialId', 'fromWarehouseId', 'toWarehouseId'],
   fields: { materialId: { type: 'ref', entity: 'material', required: true }, fromWarehouseId: { type: 'ref', entity: 'warehouse', required: true }, toWarehouseId: { type: 'ref', entity: 'warehouse', required: true }, qty: { type: 'int', min: 1, required: true }, note: { type: 'string', max: 200 } },
   beforeSave: async (ctx, { data }) => {
-    if (data.fromWarehouseId === data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'The source and target warehouses must differ');
+    if (data.fromWarehouseId === data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'The source and target warehouses must differ', 'toWarehouseId');
     const b = await warehouseBalance(ctx, String(data.materialId), String(data.fromWarehouseId)); if (Number(data.qty) > b) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${b} in stock in the source warehouse`);
   },
   afterSave: async (ctx, { record }) => {
@@ -88,12 +88,12 @@ const materialMovement: EntityDef = { key: 'materialMovement', module: 'material
   beforeSave: async (ctx, { data }) => {
     if (data.type === 'transfer') {
       if (!data.warehouseId || !data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the warehouse the material leaves and the one it goes to');
-      if (data.warehouseId === data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'The source and target warehouses must differ');
+      if (data.warehouseId === data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'The source and target warehouses must differ', 'toWarehouseId');
       const b = await warehouseBalance(ctx, String(data.materialId), String(data.warehouseId)); if (Number(data.qty) > b) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${b} in stock in the source warehouse`);
       const { projectId: _p, ...rest } = data; return rest;
     }
-    if (data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'A target warehouse is only for transfers');
-    if (data.type === 'out' && !data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'projectId is required when issuing material');
+    if (data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'A target warehouse is only for transfers', 'toWarehouseId');
+    if (data.type === 'out' && !data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'projectId is required when issuing material', 'projectId');
     const cur = Number((await ctx.get(String(data.materialId)))!.data.stock ?? 0);
     if (!PLUS.includes(String(data.type)) && Number(data.qty) > cur) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${cur} in stock`);
     // a warehouse movement can only draw on that warehouse's own balance
@@ -120,7 +120,7 @@ const project: EntityDef = { key: 'project', module: 'projects', labelEn: 'Proje
     costBreakdown: { type: 'lines', readonly: true, fields: { category: { type: 'enum', values: CATS }, budget: { type: 'money' }, actual: { type: 'money' }, remaining: { type: 'money' } } } },
   flow: { planning: ['active', 'cancelled'], active: ['on_hold', 'completed', 'cancelled'], on_hold: ['active', 'cancelled'] },
   beforeSave: (ctx, { action, data, existing }) => {
-    if (data.startDate && data.endDate && String(data.endDate) < String(data.startDate)) ctx.fail(400, 'VALIDATION_ERROR', 'endDate cannot be before startDate');
+    if (data.startDate && data.endDate && String(data.endDate) < String(data.startDate)) ctx.fail(400, 'VALIDATION_ERROR', 'endDate cannot be before startDate', 'endDate');
     // handing the project over is recorded: completing it stamps the handover date unless one was entered
     const handover = data.status === 'completed' && !data.handoverDate && existing?.data.status !== 'completed' ? { handoverDate: day(ctx) } : {};
     const done = data.status === 'completed' ? { progressPct: 100 } : {};
@@ -149,7 +149,7 @@ const expense: EntityDef = { key: 'expense', module: 'expenses', labelEn: 'Expen
     if (['completed', 'cancelled'].includes(String((await ctx.get(String(data.projectId)))!.data.status))) ctx.fail(409, 'PROJECT_CLOSED', 'The project is closed');
     if (!data.subcontractId) return { ...data, source: 'manual' };
     // a payment to a subcontractor: same project, an active (or finished) agreement, never more than what is left of it
-    const sc = (await ctx.get(String(data.subcontractId)))!; if (sc.data.projectId !== data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'The subcontract belongs to another project');
+    const sc = (await ctx.get(String(data.subcontractId)))!; if (sc.data.projectId !== data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'The subcontract belongs to another project', 'subcontractId');
     if (!['active', 'completed'].includes(String(sc.data.status))) ctx.fail(409, 'SUBCONTRACT_NOT_ACTIVE', 'The subcontract is not active');
     const left = Number(sc.data.value) - Number(sc.data.paidAmount ?? 0); if (Number(data.amount) > left) ctx.fail(409, 'OVERPAYMENT', `Only ${left} is left on this subcontract`);
     return { ...data, category: 'subcontract', supplierId: sc.data.supplierId, source: 'subcontract' };
@@ -167,8 +167,8 @@ const subcontract: EntityDef = { key: 'subcontract', module: 'subcontracts', lab
     startDate: { type: 'date' }, endDate: { type: 'date' }, status: { type: 'enum', values: ['draft', 'active', 'completed', 'terminated'], default: 'draft' }, notes: { type: 'text' },
     paidAmount: { type: 'money', readonly: true }, remaining: { type: 'money', readonly: true } },
   beforeSave: async (ctx, { action, data, existing }) => {
-    if (data.startDate && data.endDate && String(data.endDate) < String(data.startDate)) ctx.fail(400, 'VALIDATION_ERROR', 'endDate cannot be before startDate');
-    if ((await ctx.get(String(data.supplierId)))!.data.kind !== 'subcontractor') ctx.fail(400, 'VALIDATION_ERROR', 'Choose a supplier of the subcontractor kind');
+    if (data.startDate && data.endDate && String(data.endDate) < String(data.startDate)) ctx.fail(400, 'VALIDATION_ERROR', 'endDate cannot be before startDate', 'endDate');
+    if ((await ctx.get(String(data.supplierId)))!.data.kind !== 'subcontractor') ctx.fail(400, 'VALIDATION_ERROR', 'Choose a supplier of the subcontractor kind', 'supplierId');
     if (action === 'create') return { ...data, status: 'draft', paidAmount: 0, remaining: data.value };
     const prev = String(existing!.data.status), next = String(data.status);
     if (next !== prev && !SC_NEXT[prev]?.includes(next)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change subcontract from ${prev} to ${next}`);
@@ -195,7 +195,7 @@ const equipmentLog: EntityDef = { key: 'equipmentLog', module: 'equipment', labe
 interface QLine { desc: string; qty: number; unit?: string; unitPrice: number }
 function totals(ctx: HookCtx, data: Record<string, unknown>) {
   const subtotal = ((data.lines as { qty?: number; unitPrice: number }[]) ?? []).reduce((a, l) => a + (l.qty ?? 1) * l.unitPrice, 0);
-  const discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal');
+  const discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal', 'discount');
   const tax = applyBasisPoints(subtotal - discount, Number(data.taxBp ?? 0));
   return { ...data, discount, taxBp: Number(data.taxBp ?? 0), subtotal, tax, total: subtotal - discount + tax };
 }
@@ -249,7 +249,7 @@ const overlaps = (a1: string, a2: string, b1: string, b2: string) => a1 <= b2 &&
 const assignment: EntityDef = { key: 'assignment', module: 'assignments', labelEn: 'Work assignment', labelAr: 'تكليف', titleField: 'role', filterable: ['workerId', 'projectId'],
   fields: { workerId: { type: 'ref', entity: 'worker', required: true }, projectId: { type: 'ref', entity: 'project', required: true }, startDate: { type: 'date', required: true }, endDate: { type: 'date', required: true }, role: { type: 'string' } },
   beforeSave: async (ctx, { data, existing }) => {
-    if (String(data.endDate) < String(data.startDate)) ctx.fail(400, 'VALIDATION_ERROR', 'endDate cannot be before startDate');
+    if (String(data.endDate) < String(data.startDate)) ctx.fail(400, 'VALIDATION_ERROR', 'endDate cannot be before startDate', 'endDate');
     for (const o of await ctx.find('assignment', { workerId: data.workerId })) if (o.id !== existing?.id && overlaps(String(data.startDate), String(data.endDate), String(o.data.startDate), String(o.data.endDate))) ctx.fail(409, 'WORKER_BUSY', 'The worker is already assigned in this period');
   } };
 const workLog: EntityDef = { key: 'workLog', module: 'workLogs', labelEn: 'Attendance & day work', labelAr: 'الحضور واليومية', titleField: 'date', filterable: ['workerId', 'projectId', 'date'], noUpdate: true, noDelete: true,
@@ -301,7 +301,7 @@ const contract: EntityDef = { key: 'contract', module: 'contracts', labelEn: 'Co
   fields: { projectId: { type: 'ref', entity: 'project', required: true }, title: { type: 'string', required: true, max: 200 }, value: { type: 'money', required: true, min: 1 }, signedDate: { type: 'date' }, startDate: { type: 'date' }, endDate: { type: 'date' },
     retentionBp: { type: 'int', min: 0, max: 10000, default: 0 }, terms: { type: 'text' }, status: { type: 'enum', values: ['draft', 'active', 'completed', 'terminated'], default: 'draft' } },
   beforeSave: async (ctx, { action, data, existing }) => {
-    if (data.startDate && data.endDate && String(data.endDate) < String(data.startDate)) ctx.fail(400, 'VALIDATION_ERROR', 'endDate cannot be before startDate');
+    if (data.startDate && data.endDate && String(data.endDate) < String(data.startDate)) ctx.fail(400, 'VALIDATION_ERROR', 'endDate cannot be before startDate', 'endDate');
     const prev = existing ? String(existing.data.status) : 'draft', next = String(data.status ?? 'draft');
     if (action === 'create' && next !== 'draft') ctx.fail(409, 'INVALID_TRANSITION', 'A new contract starts as a draft');
     if (action === 'update') {
@@ -331,10 +331,10 @@ const progressClaim: EntityDef = { key: 'progressClaim', module: 'progressClaims
       const prev = await approvedMax(p.id), cum = Number(data.cumulativeValue); if (cum <= prev) ctx.fail(409, 'NOT_INCREASING', 'The cumulative value must exceed what was already approved');
       let bp = data.retentionBp === undefined ? 0 : Number(data.retentionBp);
       if (data.contractId) {
-        const c = (await ctx.get(String(data.contractId)))!; if (c.data.projectId !== p.id) ctx.fail(400, 'VALIDATION_ERROR', 'The contract belongs to another project'); if (c.data.status !== 'active') ctx.fail(409, 'CONTRACT_NOT_ACTIVE', 'The contract is not active');
+        const c = (await ctx.get(String(data.contractId)))!; if (c.data.projectId !== p.id) ctx.fail(400, 'VALIDATION_ERROR', 'The contract belongs to another project', 'contractId'); if (c.data.status !== 'active') ctx.fail(409, 'CONTRACT_NOT_ACTIVE', 'The contract is not active');
         if (cum > Number(c.data.value)) ctx.fail(409, 'EXCEEDS_CONTRACT', 'The cumulative value exceeds the contract value'); if (data.retentionBp === undefined) bp = Number(c.data.retentionBp ?? 0);
       }
-      const gross = cum - prev, retention = applyBasisPoints(gross, bp), net = gross - retention - Number(data.deductions ?? 0); if (net < 0) ctx.fail(400, 'VALIDATION_ERROR', 'Deductions exceed the claim amount');
+      const gross = cum - prev, retention = applyBasisPoints(gross, bp), net = gross - retention - Number(data.deductions ?? 0); if (net < 0) ctx.fail(400, 'VALIDATION_ERROR', 'Deductions exceed the claim amount', 'deductions');
       return { ...data, status: 'draft', clientId: p.data.clientId, no: (await ctx.find('progressClaim', { projectId: p.id })).length + 1, retentionBp: bp, previousCumulative: prev, grossAmount: gross, retentionAmount: retention, netAmount: net };
     }
     const prev = String(existing!.data.status), next = String(data.status); if (next === prev) return existing!.data; // amounts are frozen once created: only the status moves

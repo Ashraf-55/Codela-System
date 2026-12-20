@@ -57,9 +57,9 @@ export const journalEntry: EntityDef = { key: 'journalEntry', module: 'journal',
       const lines = (o.data.lines as JLine[]).map((l) => ({ accountId: l.accountId, debit: l.credit, credit: l.debit }));
       return { ...data, date, lines, source: 'reversal', refId: o.id, totalDebit: o.data.totalCredit, totalCredit: o.data.totalDebit };
     }
-    const lines = (data.lines as JLine[] | undefined) ?? []; if (lines.length < 2) ctx.fail(400, 'VALIDATION_ERROR', 'An entry needs at least two lines');
+    const lines = (data.lines as JLine[] | undefined) ?? []; if (lines.length < 2) ctx.fail(400, 'VALIDATION_ERROR', 'An entry needs at least two lines', 'lines');
     for (const l of lines) {
-      if ((Number(l.debit) > 0) === (Number(l.credit) > 0)) ctx.fail(400, 'VALIDATION_ERROR', 'Each line must have either a debit or a credit');
+      if ((Number(l.debit) > 0) === (Number(l.credit) > 0)) ctx.fail(400, 'VALIDATION_ERROR', 'Each line must have either a debit or a credit', 'lines');
       const a = await ctx.get(l.accountId); if (a?.data.active === false) ctx.fail(409, 'ACCOUNT_INACTIVE', 'This account is not in use');
     }
     const dr = lines.reduce((a, l) => a + Number(l.debit), 0), cr = lines.reduce((a, l) => a + Number(l.credit), 0); if (dr !== cr) ctx.fail(409, 'UNBALANCED', `Debits (${dr}) must equal credits (${cr})`);

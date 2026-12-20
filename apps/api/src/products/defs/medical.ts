@@ -24,7 +24,7 @@ const doctor: EntityDef = { key: 'doctor', module: 'doctors', labelEn: 'Doctor',
 const doctorSchedule: EntityDef = { key: 'doctorSchedule', module: 'schedules', labelEn: 'Doctor schedule', labelAr: 'جدول طبيب', titleField: 'weekday', filterable: ['doctorId', 'weekday'],
   fields: { doctorId: { type: 'ref', entity: 'doctor', required: true }, branchId: { type: 'ref', entity: 'branch' }, weekday: { type: 'int', min: 0, max: 6, required: true }, from: { type: 'time', required: true }, to: { type: 'time', required: true } },
   public: { fields: ['doctorId', 'branchId', 'weekday', 'from', 'to'], filterable: ['doctorId'] }, // working days/hours are shown on the doctor's public profile
-  beforeSave: (ctx, { data }) => { if (hm(String(data.from)) >= hm(String(data.to))) ctx.fail(400, 'VALIDATION_ERROR', 'from must be before to'); } };
+  beforeSave: (ctx, { data }) => { if (hm(String(data.from)) >= hm(String(data.to))) ctx.fail(400, 'VALIDATION_ERROR', 'from must be before to', 'to'); } };
 
 const dayAdd = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 /** The doctor's leave covering a date, if any (a doctor has few leave entries, so they are read whole). */
@@ -35,8 +35,8 @@ const doctorLeave: EntityDef = { key: 'doctorLeave', module: 'schedules', labelE
     reason: { type: 'enum', values: ['annual', 'sick', 'conference', 'holiday', 'other'], default: 'annual' }, notes: { type: 'text', max: 500 } },
   beforeSave: async (ctx, { data, existing }) => {
     const from = String(data.fromDate), to = String(data.toDate);
-    if (to < from) ctx.fail(400, 'VALIDATION_ERROR', 'The leave must end on or after its first day');
-    if (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 92 * 86_400_000) ctx.fail(400, 'VALIDATION_ERROR', 'A leave is at most 93 days; add another one for longer');
+    if (to < from) ctx.fail(400, 'VALIDATION_ERROR', 'The leave must end on or after its first day', 'toDate');
+    if (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 92 * 86_400_000) ctx.fail(400, 'VALIDATION_ERROR', 'A leave is at most 93 days; add another one for longer', 'toDate');
     const other = (await ctx.find('doctorLeave', { doctorId: String(data.doctorId) })).find((l) => l.id !== existing?.id && String(l.data.fromDate) <= to && from <= String(l.data.toDate));
     if (other) ctx.fail(409, 'LEAVE_OVERLAP', `This doctor already has a leave from ${other.data.fromDate} to ${other.data.toDate}`);
     const booked: string[] = [];
@@ -186,7 +186,7 @@ const labRequest: EntityDef = { key: 'labRequest', module: 'labs', labelEn: 'Lab
     if (action === 'create' && st !== 'requested') ctx.fail(409, 'INVALID_TRANSITION', 'New lab requests start as requested');
     if (existing && existing.data.status !== st) {
       if (!LAB_NEXT[String(existing.data.status)]?.includes(st)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change lab request from ${existing.data.status} to ${st}`);
-      if (st === 'resulted') { const hasLines = Array.isArray(data.results) && (data.results as unknown[]).length > 0; if (!data.resultText && !hasLines) ctx.fail(400, 'VALIDATION_ERROR', 'resultText or per-test results are required to record a result'); return { ...data, resultedAt: ctx.now.toISOString() }; }
+      if (st === 'resulted') { const hasLines = Array.isArray(data.results) && (data.results as unknown[]).length > 0; if (!data.resultText && !hasLines) ctx.fail(400, 'VALIDATION_ERROR', 'resultText or per-test results are required to record a result', 'resultText'); return { ...data, resultedAt: ctx.now.toISOString() }; }
     }
   } };
 
@@ -194,7 +194,7 @@ function computeInvoice(ctx: HookCtx, data: Record<string, unknown>) {
   const lines = (data.lines as { qty?: number; unitPrice: number }[]) ?? [];
   const subtotal = lines.reduce((a, l) => a + (l.qty ?? 1) * l.unitPrice, 0);
   const discount = Number(data.discount ?? 0);
-  if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal');
+  if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal', 'discount');
   const tax = applyBasisPoints(subtotal - discount, Number(data.taxBp ?? 0));
   return { ...data, discount, taxBp: Number(data.taxBp ?? 0), subtotal, tax, total: subtotal - discount + tax };
 }
@@ -239,7 +239,7 @@ const imagingRequest: EntityDef = { key: 'imagingRequest', module: 'imaging', la
     if (action === 'create' && st !== 'requested') ctx.fail(409, 'INVALID_TRANSITION', 'New imaging requests start as requested');
     if (existing && existing.data.status !== st) {
       if (!IMG_NEXT[String(existing.data.status)]?.includes(st)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change imaging request from ${existing.data.status} to ${st}`);
-      if (st === 'reported') { if (!data.reportText && !existing.data.reportText) ctx.fail(400, 'VALIDATION_ERROR', 'reportText is required to issue a report'); return { ...existing.data, ...data, reportedAt: ctx.now.toISOString() }; }
+      if (st === 'reported') { if (!data.reportText && !existing.data.reportText) ctx.fail(400, 'VALIDATION_ERROR', 'reportText is required to issue a report', 'reportText'); return { ...existing.data, ...data, reportedAt: ctx.now.toISOString() }; }
     }
   } };
 

@@ -36,8 +36,8 @@ const property: EntityDef = { key: 'property', module: 'properties', labelEn: 'P
     // a unit takes its area from its project, and its phase from its building; the building and phase must belong to the project
     const proj = data.projectId ? await ctx.get(String(data.projectId)) : undefined; if (data.projectId && proj?.entityType !== 'project') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown project');
     if (!data.locationId && proj?.data.locationId) data = { ...data, locationId: proj.data.locationId };
-    if (data.buildingId) { const b = await ctx.get(String(data.buildingId)); if (!proj || b?.data.projectId !== proj.id) ctx.fail(400, 'VALIDATION_ERROR', 'This building belongs to another project'); if (!data.phaseId && b?.data.phaseId) data = { ...data, phaseId: b.data.phaseId }; }
-    if (data.phaseId && (await ctx.get(String(data.phaseId)))?.data.projectId !== proj?.id) ctx.fail(400, 'VALIDATION_ERROR', 'This phase belongs to another project');
+    if (data.buildingId) { const b = await ctx.get(String(data.buildingId)); if (!proj || b?.data.projectId !== proj.id) ctx.fail(400, 'VALIDATION_ERROR', 'This building belongs to another project', 'buildingId'); if (!data.phaseId && b?.data.phaseId) data = { ...data, phaseId: b.data.phaseId }; }
+    if (data.phaseId && (await ctx.get(String(data.phaseId)))?.data.projectId !== proj?.id) ctx.fail(400, 'VALIDATION_ERROR', 'This phase belongs to another project', 'phaseId');
     if (!data.locationId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the area (or a project that has one)', 'locationId');
     if (!data.typeId && !proj) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the property type', 'typeId');
     // coordinates are optional decimal degrees ("30.0444"); both or neither, inside the valid range
@@ -50,7 +50,7 @@ const property: EntityDef = { key: 'property', module: 'properties', labelEn: 'P
     }
     if (lat && lng) { out.lat = lat; out.lng = lng; out.mapUrl = `https://www.google.com/maps?q=${lat},${lng}`; out.mapEmbedUrl = `https://maps.google.com/maps?q=${lat},${lng}&z=15&output=embed`; }
     const items = ((data.amenities as { item: string }[] | undefined) ?? []).map((a) => a.item);
-    if (new Set(items).size !== items.length) ctx.fail(400, 'VALIDATION_ERROR', 'Each amenity can be chosen once');
+    if (new Set(items).size !== items.length) ctx.fail(400, 'VALIDATION_ERROR', 'Each amenity can be chosen once', 'amenities');
     const st = String(data.status ?? 'available');
     if (action === 'create' && !AVAIL.includes(st)) ctx.fail(409, 'INVALID_TRANSITION', 'New properties are available or inactive');
     if (existing && st !== existing.data.status && !(AVAIL.includes(st) && AVAIL.includes(String(existing.data.status)))) ctx.fail(409, 'IMMUTABLE', 'Availability is managed by sales and rental contracts');
@@ -162,7 +162,7 @@ const rentalContract: EntityDef = { key: 'rentalContract', module: 'rentals', la
     monthlyRent: { type: 'money', min: 1, required: true }, deposit: { type: 'money', default: 0 }, startDate: { type: 'date', required: true }, endDate: { type: 'date', required: true },
     status: { type: 'enum', values: ['active', 'ended', 'terminated'], default: 'active' } },
   beforeSave: async (ctx, { action, data, existing }) => {
-    if (String(data.endDate) <= String(data.startDate)) ctx.fail(400, 'VALIDATION_ERROR', 'endDate must be after startDate');
+    if (String(data.endDate) <= String(data.startDate)) ctx.fail(400, 'VALIDATION_ERROR', 'endDate must be after startDate', 'endDate');
     if (action === 'create') {
       const p = (await ctx.get(String(data.propertyId)))!;
       if (p.data.purpose !== 'rent' || p.data.status !== 'available') ctx.fail(409, 'NOT_AVAILABLE', 'This property is not available for rent');

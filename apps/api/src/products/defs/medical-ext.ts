@@ -13,7 +13,7 @@ export const FDI_ALL = new Set([...FDI_ADULT, ...FDI_CHILD]);
 export const TOOTH_CONDITIONS = ['healthy', 'caries', 'filling', 'crown', 'root_canal', 'extracted', 'implant', 'missing'] as const;
 export const TOOTH_SURFACES = ['occlusal', 'mesial', 'distal', 'buccal', 'lingual'] as const;
 
-const checkTooth = (ctx: HookCtx, tooth: unknown) => { if (tooth !== undefined && tooth !== null && !FDI_ALL.has(String(tooth))) ctx.fail(400, 'VALIDATION_ERROR', 'Unknown tooth number (use the standard two-digit numbering)'); };
+const checkTooth = (ctx: HookCtx, tooth: unknown) => { if (tooth !== undefined && tooth !== null && !FDI_ALL.has(String(tooth))) ctx.fail(400, 'VALIDATION_ERROR', 'Unknown tooth number (use the standard two-digit numbering)', 'tooth'); };
 
 /** A record that points at a case must point at an OPEN case of the same patient. Only checked when the link is new or changed. */
 export async function checkCase(ctx: HookCtx, data: Record<string, unknown>, existing?: { data: Record<string, unknown> }) {
@@ -43,7 +43,7 @@ export const treatmentCase: EntityDef = { key: 'treatmentCase', module: 'cases',
 export const appointmentType: EntityDef = { key: 'appointmentType', module: 'appointmentTypes', labelEn: 'Appointment type', labelAr: 'نوع موعد', titleField: 'name', searchFields: ['name'], filterable: ['active'],
   fields: { name: { type: 'string', required: true, unique: true, max: 80 }, color: { type: 'string', max: 9 }, durationMin: { type: 'int', min: 5, max: 480, default: 30 }, price: { type: 'money' },
     serviceId: { type: 'ref', entity: 'service' }, noteTemplateId: { type: 'ref', entity: 'noteTemplate' }, groupCapacity: { type: 'int', min: 1, max: 50, default: 1 }, active: { type: 'bool', default: true } },
-  beforeSave: (ctx, { data }) => { if (data.color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(String(data.color))) ctx.fail(400, 'VALIDATION_ERROR', 'color must look like #1a9e8f'); } };
+  beforeSave: (ctx, { data }) => { if (data.color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(String(data.color))) ctx.fail(400, 'VALIDATION_ERROR', 'color must look like #1a9e8f', 'color'); } };
 
 /* ---- Doctor note templates: sections the doctor fills in, linked to appointment types ---- */
 export const noteTemplate: EntityDef = { key: 'noteTemplate', module: 'noteTemplates', labelEn: 'Note template', labelAr: 'قالب ملاحظات', titleField: 'name', searchFields: ['name'], filterable: ['kind', 'active'],
@@ -73,8 +73,8 @@ export const insuranceClaim: EntityDef = { key: 'insuranceClaim', module: 'insur
       if (st !== 'pending') ctx.fail(409, 'INVALID_TRANSITION', 'New insurance claims start as pending');
       const bp = Number(co.data.coverageBp ?? 0); const total = Number(inv.data.total);
       const claimed = data.claimedAmount !== undefined ? Number(data.claimedAmount) : applyBasisPoints(total, bp);
-      if (claimed <= 0) ctx.fail(400, 'VALIDATION_ERROR', 'The claimed amount must be greater than zero');
-      if (claimed > total) ctx.fail(400, 'VALIDATION_ERROR', 'The claimed amount cannot exceed the invoice total');
+      if (claimed <= 0) ctx.fail(400, 'VALIDATION_ERROR', 'The claimed amount must be greater than zero', 'claimedAmount');
+      if (claimed > total) ctx.fail(400, 'VALIDATION_ERROR', 'The claimed amount cannot exceed the invoice total', 'claimedAmount');
       const { approvedAmount: _a, ...rest } = data; void _a; // an approval amount only exists after an approval decision
       return { ...rest, status: 'pending', claimedAmount: claimed, patientId: inv.data.patientId, companyName: co.data.name, coverageBpAtClaim: bp };
     }
@@ -83,9 +83,9 @@ export const insuranceClaim: EntityDef = { key: 'insuranceClaim', module: 'insur
     if (!CLAIM_NEXT[String(existing!.data.status)]?.includes(st)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change insurance claim from ${existing!.data.status} to ${st}`);
     if (st === 'approved') {
       const a = Number(data.approvedAmount ?? 0);
-      if (!(a > 0) || a > Number(data.claimedAmount)) ctx.fail(400, 'VALIDATION_ERROR', 'approvedAmount must be more than zero and not more than the claimed amount');
+      if (!(a > 0) || a > Number(data.claimedAmount)) ctx.fail(400, 'VALIDATION_ERROR', 'approvedAmount must be more than zero and not more than the claimed amount', 'approvedAmount');
     }
-    if (st === 'rejected' && !String(data.reviewNote ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'A reason is required to reject a claim');
+    if (st === 'rejected' && !String(data.reviewNote ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'A reason is required to reject a claim', 'reviewNote');
     if (st === 'pending') { const { approvedAmount: _x, approvalNo: _y, ...rest } = data; void [_x, _y]; return rest; } // resubmitted after a rejection
   },
   // Paid -> the real payment is recorded once, on the invoice, with method "insurance" (the payment hook guards the outstanding balance).
@@ -154,8 +154,8 @@ export const dentalProcedure: EntityDef = { key: 'dentalProcedure', module: 'den
     if (action === 'create') {
       if (!['proposed', 'approved', 'in_progress'].includes(String(plan.data.status))) ctx.fail(409, 'PLAN_CLOSED', 'This plan is finished or cancelled; start a new plan');
       const svc = data.serviceId ? await ctx.get(String(data.serviceId)) : undefined;
-      const name = String(data.name ?? svc?.data.name ?? '').trim(); if (!name) ctx.fail(400, 'VALIDATION_ERROR', 'Choose a service or type the procedure name');
-      if (data.price === undefined && svc?.data.price === undefined) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the price or choose a service that has one');
+      const name = String(data.name ?? svc?.data.name ?? '').trim(); if (!name) ctx.fail(400, 'VALIDATION_ERROR', 'Choose a service or type the procedure name', 'name');
+      if (data.price === undefined && svc?.data.price === undefined) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the price or choose a service that has one', 'price');
       // name and price are copied now: later changes to the service never rewrite an existing plan (plan 3.x, rule 7)
       return { ...data, name, price: Number(data.price ?? svc!.data.price), patientId: plan.data.patientId, status: plan.data.status === 'proposed' ? 'proposed' : 'approved' };
     }

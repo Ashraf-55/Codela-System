@@ -120,8 +120,8 @@ const warranty: EntityDef = { key: 'warranty', module: 'warranties', labelEn: 'W
     const start = String(data.startDate ?? existing?.data.startDate); const months = Number(data.months ?? existing?.data.months);
     const d = new Date(`${start}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + months);
     if (action === 'update' && existing!.data.status !== 'active' && data.status !== undefined && data.status !== existing!.data.status) ctx.fail(409, 'INVALID_TRANSITION', 'A claimed or void warranty is final');
-    if (data.kind === 'part' && !data.partId && action === 'create') ctx.fail(400, 'VALIDATION_ERROR', 'partId is required for a part warranty');
-    if (data.kind === 'service' && !data.serviceId && action === 'create') ctx.fail(400, 'VALIDATION_ERROR', 'serviceId is required for a service warranty');
+    if (data.kind === 'part' && !data.partId && action === 'create') ctx.fail(400, 'VALIDATION_ERROR', 'partId is required for a part warranty', 'partId');
+    if (data.kind === 'service' && !data.serviceId && action === 'create') ctx.fail(400, 'VALIDATION_ERROR', 'serviceId is required for a service warranty', 'serviceId');
     return { ...data, endDate: d.toISOString().slice(0, 10) };
   } };
 
@@ -140,7 +140,7 @@ async function compute(ctx: HookCtx, data: Record<string, unknown>) {
     return { partId: id, sku: String(p!.data.sku), name: String(p!.data.name), qty, unitPrice: Number(p!.data.price), lineTotal: Number(p!.data.price) * qty };
   });
   const laborTotal = serviceItems.reduce((a, i) => a + i.lineTotal, 0), partsTotal = partItems.reduce((a, i) => a + i.lineTotal, 0), subtotal = laborTotal + partsTotal;
-  const discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal');
+  const discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal', 'discount');
   const tax = applyBasisPoints(subtotal - discount, Number(data.taxBp ?? 0));
   return { ...data, discount, taxBp: Number(data.taxBp ?? 0), serviceItems, partItems, laborTotal, partsTotal, tax, total: subtotal - discount + tax };
 }
@@ -171,7 +171,7 @@ const workOrder: EntityDef = { key: 'workOrder', module: 'workOrders', labelEn: 
         if (!inv || inv.data.status !== 'paid') ctx.fail(409, 'UNPAID', 'The invoice must be fully paid before delivery');
       }
     }
-    if (data.odometerOut != null && Number(data.odometerOut) < Number(data.odometerIn ?? 0)) ctx.fail(400, 'VALIDATION_ERROR', 'odometerOut cannot be lower than odometerIn');
+    if (data.odometerOut != null && Number(data.odometerOut) < Number(data.odometerIn ?? 0)) ctx.fail(400, 'VALIDATION_ERROR', 'odometerOut cannot be lower than odometerIn', 'odometerOut');
     const out = locked ? { ...data, serviceItems: existing!.data.serviceItems, partItems: existing!.data.partItems, laborTotal: existing!.data.laborTotal, partsTotal: existing!.data.partsTotal, tax: existing!.data.tax, total: existing!.data.total } : await compute(ctx, data);
     return next === 'delivered' && prev !== 'delivered' ? { ...out, deliveredAt: ctx.now.toISOString() } : out;
   },

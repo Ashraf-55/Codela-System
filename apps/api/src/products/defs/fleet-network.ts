@@ -114,7 +114,7 @@ export const transportLine: EntityDef = { key: 'transportLine', module: 'network
     durationHours: { type: 'int', min: 1, max: 96, required: true }, capacityKg: { type: 'int', min: 1, max: 100_000, required: true }, costPerTrip: { type: 'money', default: 0 }, active: { type: 'bool', default: true } },
   beforeSave: async (ctx, { data, existing }) => {
     const d = { ...(existing?.data ?? {}), ...data };
-    if (d.fromHubId === d.toHubId) ctx.fail(400, 'VALIDATION_ERROR', 'A line must go between two different hubs');
+    if (d.fromHubId === d.toHubId) ctx.fail(400, 'VALIDATION_ERROR', 'A line must go between two different hubs', 'toHubId');
     await mustBeHub(ctx, d.fromHubId); await mustBeHub(ctx, d.toHubId);
     return { ...data, name: `${await hubName(ctx, d.fromHubId)} ← ${await hubName(ctx, d.toHubId)} ${d.departureTime}` };
   } };
@@ -128,7 +128,7 @@ export const lineTrip: EntityDef = { key: 'lineTrip', module: 'lineTrips', label
     shipmentCount: { type: 'int', readonly: true }, loadGrams: { type: 'int', readonly: true }, cost: { type: 'money', readonly: true }, departedAt: { type: 'datetime', readonly: true }, arrivedAt: { type: 'datetime', readonly: true } },
   beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') {
-      const line = await ctx.get(String(data.lineId)); if (!line || line.entityType !== 'transportLine' || !line.data.active) ctx.fail(400, 'VALIDATION_ERROR', 'Choose an active transport line');
+      const line = await ctx.get(String(data.lineId)); if (!line || line.entityType !== 'transportLine' || !line.data.active) ctx.fail(400, 'VALIDATION_ERROR', 'Choose an active transport line', 'lineId');
       if ((await ctx.find('lineTrip', { lineId: data.lineId, date: data.date })).some((t) => t.data.status !== 'cancelled')) ctx.fail(409, 'TRIP_EXISTS', 'This line already has a trip on this day');
       return { ...data, status: 'planned', shipmentCount: 0, loadGrams: 0 };
     }

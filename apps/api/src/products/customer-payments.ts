@@ -56,11 +56,11 @@ function paymentRequest(slug: string): EntityDef {
       if (next === 'refunded') {
         if (prev !== 'approved') ctx.fail(409, 'INVALID_TRANSITION', 'Only an approved payment can be refunded');
         if (!REFUNDERS[slug]) ctx.fail(409, 'REFUND_NOT_SUPPORTED', 'Refund this payment from the item\'s own refund flow (e.g. returns / cancellation), then record it there');
-        if (!String(data.reviewNote ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'A refund reason is required');
+        if (!String(data.reviewNote ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'A refund reason is required', 'reviewNote');
         return { ...data, reviewedBy: ctx.userId, reviewedAt: ctx.now.toISOString() };
       }
       if (prev !== 'pending') ctx.fail(409, 'INVALID_TRANSITION', 'This payment request was already reviewed');
-      if (next === 'rejected' && !String(data.reviewNote ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'A rejection reason is required');
+      if (next === 'rejected' && !String(data.reviewNote ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'A rejection reason is required', 'reviewNote');
       return { ...data, reviewedBy: ctx.userId, reviewedAt: ctx.now.toISOString() };
     },
     afterSave: async (ctx, { action, record, previous }) => {
@@ -107,10 +107,10 @@ export function withCustomerPayments(p: ProductDef): ProductDef {
         if (!cfg.open(t)) ctx.fail(409, 'NOT_PAYABLE', 'This item cannot take payments');
         const method = String(b.method ?? ''); const acc = (await ctx.find('paymentAccount', { method, active: true }))[0];
         if (!acc) ctx.fail(400, 'METHOD_UNAVAILABLE', 'This payment method is not offered by the business');
-        const amount = Number(b.amount); if (!Number.isInteger(amount) || amount <= 0) ctx.fail(400, 'VALIDATION_ERROR', 'amount must be a positive whole number of minor units');
+        const amount = Number(b.amount); if (!Number.isInteger(amount) || amount <= 0) ctx.fail(400, 'VALIDATION_ERROR', 'amount must be a positive whole number of minor units', 'amount');
         const room = Math.max(0, await cfg.due(ctx, t)) - await pendingSum(ctx, t.id); if (amount > room) ctx.fail(409, 'OVERPAYMENT', room > 0 ? 'The amount exceeds what is still payable (pending requests count)' : 'Nothing is payable right now');
         const reference = String(b.reference ?? '').trim().slice(0, 80); const receiptId = String(b.receiptId ?? '');
-        if (reference.length < 4 && !receiptId) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the transfer reference or attach the receipt');
+        if (reference.length < 4 && !receiptId) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the transfer reference or attach the receipt', 'reference');
         const refNorm = reference ? `${method}:${normRef(reference)}` : '';
         if (refNorm && (await ctx.find('paymentRequest', { refNorm })).some((r) => r.data.status !== 'rejected')) ctx.fail(409, 'DUPLICATE_PAYMENT', 'This transfer reference was already submitted');
         if (receiptId) {

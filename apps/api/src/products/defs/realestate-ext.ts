@@ -29,7 +29,7 @@ export const installment: EntityDef = { key: 'installment', module: 'installment
     if (data.status !== existing!.data.status) {
       if (data.status !== 'cancelled' || existing!.data.status !== 'pending') ctx.fail(409, 'INVALID_TRANSITION', 'An instalment can only be cancelled while nothing has been paid on it');
     } else if (existing!.data.status === 'partial' && Number(data.amount) !== Number(existing!.data.amount)) ctx.fail(409, 'IMMUTABLE', 'The amount cannot change after a part payment');
-    else if (Number(data.amount) < Number(existing!.data.paidAmount ?? 0)) ctx.fail(400, 'VALIDATION_ERROR', 'The amount cannot be less than what is already paid');
+    else if (Number(data.amount) < Number(existing!.data.paidAmount ?? 0)) ctx.fail(400, 'VALIDATION_ERROR', 'The amount cannot be less than what is already paid', 'amount');
   } };
 
 export const installmentPayment: EntityDef = { key: 'installmentPayment', module: 'installments', labelEn: 'Instalment payment', labelAr: 'دفعة قسط', titleField: '$code', subtitleField: 'method', autoCode: 'IP-', noUpdate: true, noDelete: true,
@@ -60,7 +60,7 @@ export const maintenanceRequest: EntityDef = { key: 'maintenanceRequest', module
     if (data.propertyId !== existing!.data.propertyId || data.unitId !== existing!.data.unitId) ctx.fail(409, 'IMMUTABLE', 'The property of a request cannot change');
     if (st === existing!.data.status) return;
     if (!MT_NEXT[String(existing!.data.status)]?.includes(st)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change maintenance request from ${existing!.data.status} to ${st}`);
-    if (['assigned', 'in_progress', 'done'].includes(st) && !String(data.technician ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Assign a technician first');
+    if (['assigned', 'in_progress', 'done'].includes(st) && !String(data.technician ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Assign a technician first', 'technician');
     if (st === 'done') return { ...data, completedAt: ctx.now.toISOString() };
   },
   afterSave: async (ctx, { record, previous }) => { // the repair's cost is an office expense, written once when the work is done

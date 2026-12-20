@@ -34,7 +34,7 @@ const stockMovement: EntityDef = { key: 'stockMovement', module: 'stock', labelE
 const transfer: EntityDef = { key: 'transfer', module: 'transfers', labelEn: 'Warehouse transfer', labelAr: 'تحويل مخزني', titleField: '$code', autoCode: 'TR-', noUpdate: true, noDelete: true, filterable: ['productId'],
   fields: { productId: { type: 'ref', entity: 'product', required: true }, fromWarehouseId: { type: 'ref', entity: 'warehouse', required: true }, toWarehouseId: { type: 'ref', entity: 'warehouse', required: true }, qty: { type: 'int', min: 1, required: true } },
   beforeSave: async (ctx, { data }) => {
-    if (data.fromWarehouseId === data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'Source and destination warehouses must differ');
+    if (data.fromWarehouseId === data.toWarehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'Source and destination warehouses must differ', 'toWarehouseId');
     const b = await balance(ctx, String(data.productId), String(data.fromWarehouseId)); if (Number(data.qty) > b) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${b} available in the source warehouse`);
   },
   afterSave: async (ctx, { record }) => { const d = record.data; // net effect on total stock is zero, so only the warehouse ledger changes
@@ -82,12 +82,12 @@ async function invoiceTotals(ctx: HookCtx, data: Record<string, unknown>) {
       const p = (await ctx.get(l.productId))!; if (p.data.active === false) ctx.fail(409, 'NOT_AVAILABLE', `${p.data.name} is not available`);
       return { kind: 'product' as const, productId: p.id, sku: String(p.data.sku), name: String(p.data.name), qty: l.qty, unitPrice: Number(p.data.price), lineTotal: Number(p.data.price) * l.qty };
     }
-    if (!l.description?.trim() || !(Number(l.unitPrice) > 0)) ctx.fail(400, 'VALIDATION_ERROR', 'A service line needs a description and a price (or choose a product)');
+    if (!l.description?.trim() || !(Number(l.unitPrice) > 0)) ctx.fail(400, 'VALIDATION_ERROR', 'A service line needs a description and a price (or choose a product)', 'lines');
     return { kind: 'service' as const, name: l.description.trim(), qty: l.qty, unitPrice: Number(l.unitPrice), lineTotal: Number(l.unitPrice) * l.qty };
   });
-  if (items.some((i) => i.kind === 'product') && !data.warehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the warehouse the products leave from');
-  if (data.projectId) { const pj = await ctx.get(String(data.projectId)); if (pj?.data.customerId && pj.data.customerId !== data.customerId) ctx.fail(400, 'VALIDATION_ERROR', 'The project belongs to another customer'); if (pj && ['cancelled'].includes(String(pj.data.status))) ctx.fail(409, 'PROJECT_CLOSED', 'This project is cancelled'); }
-  const subtotal = items.reduce((a, i) => a + i.lineTotal, 0); const discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal');
+  if (items.some((i) => i.kind === 'product') && !data.warehouseId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the warehouse the products leave from', 'warehouseId');
+  if (data.projectId) { const pj = await ctx.get(String(data.projectId)); if (pj?.data.customerId && pj.data.customerId !== data.customerId) ctx.fail(400, 'VALIDATION_ERROR', 'The project belongs to another customer', 'projectId'); if (pj && ['cancelled'].includes(String(pj.data.status))) ctx.fail(409, 'PROJECT_CLOSED', 'This project is cancelled'); }
+  const subtotal = items.reduce((a, i) => a + i.lineTotal, 0); const discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal', 'discount');
   const tax = applyBasisPoints(subtotal - discount, Number(data.taxBp ?? 0));
   return { ...data, discount, taxBp: Number(data.taxBp ?? 0), items, subtotal, tax, total: subtotal - discount + tax };
 }
@@ -138,7 +138,7 @@ const payment: EntityDef = { key: 'payment', module: 'payments', labelEn: 'Payme
 const paymentReversal: EntityDef = { key: 'paymentReversal', module: 'payments', createAction: 'approve', labelEn: 'Payment reversal', labelAr: 'عكس دفعة', titleField: '$code', subtitleField: 'reason', autoCode: 'REV-', noUpdate: true, noDelete: true, filterable: ['paymentId', 'invoiceId'],
   fields: { paymentId: { type: 'ref', entity: 'payment', required: true }, reason: { type: 'string', required: true, max: 300 }, invoiceId: { type: 'ref', entity: 'invoice', readonly: true }, amount: { type: 'money', readonly: true }, reversedAt: { type: 'datetime', readonly: true } },
   beforeSave: async (ctx, { data }) => {
-    if (!String(data.reason ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Write the reason for the reversal');
+    if (!String(data.reason ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Write the reason for the reversal', 'reason');
     const pay = await ctx.get(String(data.paymentId)); if (!pay || pay.entityType !== 'payment') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown payment');
     if ((await ctx.find('paymentReversal', { paymentId: pay!.id })).length) ctx.fail(409, 'ALREADY_REVERSED', 'This payment is already reversed');
     return { paymentId: pay!.id, reason: String(data.reason).trim(), invoiceId: pay!.data.invoiceId, amount: Number(pay!.data.amount), reversedAt: ctx.now.toISOString() };
@@ -183,8 +183,8 @@ const task: EntityDef = { key: 'task', module: 'tasks', labelEn: 'Task', labelAr
   ownRows: { roles: ['employee'], field: 'assigneeId', from: 'employee' }, // a plain employee works with their own tasks only
   fields: { title: { type: 'string', required: true }, description: { type: 'text' }, projectId: { type: 'ref', entity: 'project' }, stageId: { type: 'ref', entity: 'projectStage' }, assigneeId: { type: 'ref', entity: 'employee' }, status: { type: 'enum', values: ['todo', 'doing', 'review', 'done'], default: 'todo' }, priority: { type: 'enum', values: ['low', 'normal', 'high'], default: 'normal' }, startDate: { type: 'date' }, dueDate: { type: 'date' }, estimateHours: { type: 'int', min: 0, max: 10000 } },
   beforeSave: async (ctx, { data }) => {
-    if (data.stageId && !data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the project of this stage'); if (data.stageId && (await ctx.get(String(data.stageId)))?.data.projectId !== data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'The stage belongs to another project');
-    if (data.startDate && data.dueDate && String(data.startDate) > String(data.dueDate)) ctx.fail(400, 'VALIDATION_ERROR', 'The start date cannot be after the due date');
+    if (data.stageId && !data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the project of this stage', 'projectId'); if (data.stageId && (await ctx.get(String(data.stageId)))?.data.projectId !== data.projectId) ctx.fail(400, 'VALIDATION_ERROR', 'The stage belongs to another project', 'stageId');
+    if (data.startDate && data.dueDate && String(data.startDate) > String(data.dueDate)) ctx.fail(400, 'VALIDATION_ERROR', 'The start date cannot be after the due date', 'dueDate');
   },
   afterSave: async (ctx, { record, previous }) => { await recalcProject(ctx, record.data.projectId); if (previous && previous.data.projectId && previous.data.projectId !== record.data.projectId) await recalcProject(ctx, previous.data.projectId); },
   beforeDelete: async (ctx, rec) => await recalcProject(ctx, rec.data.projectId, rec.id) };
@@ -201,8 +201,8 @@ const attendance: EntityDef = { key: 'attendance', module: 'attendance', labelEn
   fields: { employeeId: { type: 'ref', entity: 'employee', required: true }, date: { type: 'date', required: true }, checkIn: { type: 'time' }, checkOut: { type: 'time' }, status: { type: 'enum', values: ['present', 'late', 'absent', 'leave'], default: 'present' }, notes: { type: 'text' }, minutes: { type: 'int', readonly: true } },
   beforeSave: async (ctx, { data, existing }) => {
     const a = MIN(data.checkIn), b = MIN(data.checkOut);
-    if (data.checkOut && !data.checkIn) ctx.fail(400, 'VALIDATION_ERROR', 'A check-out needs a check-in'); if (a !== null && b !== null && b <= a) ctx.fail(400, 'VALIDATION_ERROR', 'Check-out must be after check-in');
-    if (['absent', 'leave'].includes(String(data.status)) && (data.checkIn || data.checkOut)) ctx.fail(400, 'VALIDATION_ERROR', 'An absent / leave day has no check-in or check-out');
+    if (data.checkOut && !data.checkIn) ctx.fail(400, 'VALIDATION_ERROR', 'A check-out needs a check-in', 'checkIn'); if (a !== null && b !== null && b <= a) ctx.fail(400, 'VALIDATION_ERROR', 'Check-out must be after check-in', 'checkOut');
+    if (['absent', 'leave'].includes(String(data.status)) && (data.checkIn || data.checkOut)) ctx.fail(400, 'VALIDATION_ERROR', 'An absent / leave day has no check-in or check-out', 'status');
     if ((await ctx.find('attendance', { employeeId: data.employeeId, date: data.date })).some((r) => r.id !== existing?.id)) ctx.fail(409, 'DUPLICATE', 'This employee already has an attendance record for that day');
     return { ...data, minutes: a !== null && b !== null ? b - a : 0 };
   } };
@@ -217,12 +217,12 @@ const quotation: EntityDef = { key: 'quotation', module: 'quotations', labelEn: 
     subtotal: { type: 'money', readonly: true }, tax: { type: 'money', readonly: true }, total: { type: 'money', readonly: true } },
   beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create' && data.status && data.status !== 'draft') ctx.fail(409, 'INVALID_TRANSITION', 'A new quotation starts as a draft');
-    if (data.dealId && (await ctx.get(String(data.dealId)))!.data.customerId !== data.customerId) ctx.fail(400, 'VALIDATION_ERROR', 'The deal belongs to another customer');
+    if (data.dealId && (await ctx.get(String(data.dealId)))!.data.customerId !== data.customerId) ctx.fail(400, 'VALIDATION_ERROR', 'The deal belongs to another customer', 'dealId');
     const prev = existing ? String(existing.data.status) : 'draft', next = String(data.status ?? 'draft');
     if (existing && next !== prev && !QT_NEXT[prev]?.includes(next)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change quotation from ${prev} to ${next}`);
     if (existing && prev !== 'draft' && JSON.stringify(data.lines) !== JSON.stringify(existing.data.lines)) ctx.fail(409, 'LOCKED', 'A sent quotation cannot be edited');
     const lines = (data.lines as { qty: number; unitPrice: number }[]); const subtotal = lines.reduce((n, l) => n + Number(l.qty) * Number(l.unitPrice), 0); const discount = Number(data.discount ?? 0);
-    if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'The discount cannot exceed the subtotal');
+    if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'The discount cannot exceed the subtotal', 'discount');
     const tax = applyBasisPoints(subtotal - discount, Number(data.taxBp ?? 0));
     return { ...data, status: next, subtotal, tax, total: subtotal - discount + tax };
   },

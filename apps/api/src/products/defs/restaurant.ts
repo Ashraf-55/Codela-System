@@ -21,7 +21,7 @@ const menuItem: EntityDef = { key: 'menuItem', module: 'menuItems', labelEn: 'Me
     groupIds: { type: 'lines', max: 10, fields: { groupId: { type: 'ref', entity: 'modifierGroup', required: true } } },
     isCombo: { type: 'bool', default: false }, comboItems: { type: 'lines', max: 20, fields: { itemId: { type: 'ref', entity: 'menuItem', required: true }, qty: { type: 'int', min: 1, max: 20, required: true } } },
     onlinePrice: { type: 'money' }, availableFrom: { type: 'time' }, availableTo: { type: 'time' }, stationId: { type: 'ref', entity: 'station' } },
-  beforeSave: (ctx, { data }) => { if (!!data.availableFrom !== !!data.availableTo) ctx.fail(400, 'VALIDATION_ERROR', 'Set both the start and the end of the hours this item is sold'); if (data.isCombo === true && !(data.comboItems as unknown[] | undefined)?.length) ctx.fail(400, 'VALIDATION_ERROR', 'A combo needs at least one item'); return data; },
+  beforeSave: (ctx, { data }) => { if (!!data.availableFrom !== !!data.availableTo) ctx.fail(400, 'VALIDATION_ERROR', 'Set both the start and the end of the hours this item is sold'); if (data.isCombo === true && !(data.comboItems as unknown[] | undefined)?.length) ctx.fail(400, 'VALIDATION_ERROR', 'A combo needs at least one item', 'comboItems'); return data; },
   public: { fields: ['name', 'categoryId', 'description', 'price', 'image', 'extras', 'prepTimeMin', 'sizes', 'groupIds', 'isCombo', 'comboItems', 'onlinePrice', 'availableFrom', 'availableTo'], filter: { available: true }, filterable: ['categoryId'] } };
 const branch = branchEntity({ name: field.name(), address: field.address(), phone: field.phone(), hours: field.hours(), mapUrl: field.url() },
   { public: { fields: ['name', 'address', 'phone', 'hours', 'mapUrl'] } });
@@ -61,7 +61,7 @@ const branchStockLedger: EntityDef = { key: 'branchStockLedger', module: 'stock'
 const ingredientTransfer: EntityDef = { key: 'ingredientTransfer', module: 'stock', labelEn: 'Branch stock transfer', labelAr: 'تحويل مخزون بين الفروع', titleField: '$code', autoCode: 'TRF-', noUpdate: true, noDelete: true, filterable: ['ingredientId', 'fromBranchId', 'toBranchId'],
   fields: { ingredientId: { type: 'ref', entity: 'ingredient', required: true }, fromBranchId: { type: 'ref', entity: 'branch', required: true }, toBranchId: { type: 'ref', entity: 'branch', required: true }, qty: { type: 'int', min: 1, required: true }, note: { type: 'string', max: 200 } },
   beforeSave: async (ctx, { data }) => {
-    if (data.fromBranchId === data.toBranchId) ctx.fail(400, 'VALIDATION_ERROR', 'The source and target branches must differ');
+    if (data.fromBranchId === data.toBranchId) ctx.fail(400, 'VALIDATION_ERROR', 'The source and target branches must differ', 'toBranchId');
     const b = await branchBalance(ctx, String(data.ingredientId), String(data.fromBranchId));
     if (Number(data.qty) > b) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${b} in stock at the source branch`);
   },
@@ -100,7 +100,7 @@ const supplierPayment: EntityDef = { key: 'supplierPayment', module: 'purchasing
   fields: { purchaseId: { type: 'ref', entity: 'purchase', required: true }, supplierId: { type: 'ref', entity: 'supplier', readonly: true }, amount: { type: 'money', required: true }, method: { type: 'enum', values: ['cash', 'bank', 'wallet'], required: true }, reference: { type: 'string', max: 80 } },
   beforeSave: async (ctx, { data }) => {
     const p = (await ctx.get(String(data.purchaseId)))!; if (p.data.status !== 'received') ctx.fail(409, 'NOT_RECEIVED', 'Only a received purchase can be paid');
-    const due = Number(p.data.total) - Number(p.data.paidAmount ?? 0) - Number(p.data.returnedAmount ?? 0); if (Number(data.amount) <= 0) ctx.fail(400, 'VALIDATION_ERROR', 'amount must be positive'); if (Number(data.amount) > due) ctx.fail(409, 'OVERPAYMENT', `Only ${due} is outstanding`);
+    const due = Number(p.data.total) - Number(p.data.paidAmount ?? 0) - Number(p.data.returnedAmount ?? 0); if (Number(data.amount) <= 0) ctx.fail(400, 'VALIDATION_ERROR', 'amount must be positive', 'amount'); if (Number(data.amount) > due) ctx.fail(409, 'OVERPAYMENT', `Only ${due} is outstanding`);
     return { ...data, supplierId: p.data.supplierId };
   },
   afterSave: async (ctx, { record }) => {
@@ -113,7 +113,7 @@ const orderPayment: EntityDef = { key: 'orderPayment', module: 'orders', labelEn
   beforeSave: async (ctx, { data }) => {
     const o = (await ctx.get(String(data.orderId)))!; if (o.data.paymentStatus === 'paid' || o.data.status === 'cancelled') ctx.fail(409, 'NOT_PAYABLE', 'This order cannot take payments');
     const paid = (await ctx.find('orderPayment', { orderId: o.id })).reduce((a, x) => a + Number(x.data.amount), 0); const rest = Number(o.data.total) - paid;
-    if (Number(data.amount) <= 0) ctx.fail(400, 'VALIDATION_ERROR', 'amount must be positive'); if (Number(data.amount) > rest) ctx.fail(409, 'OVERPAYMENT', `Only ${rest} is outstanding`);
+    if (Number(data.amount) <= 0) ctx.fail(400, 'VALIDATION_ERROR', 'amount must be positive', 'amount'); if (Number(data.amount) > rest) ctx.fail(409, 'OVERPAYMENT', `Only ${rest} is outstanding`);
   },
   afterSave: async (ctx, { record }) => {
     const o = (await ctx.get(String(record.data.orderId)))!; const all = await ctx.find('orderPayment', { orderId: o.id }); const paid = all.reduce((a, x) => a + Number(x.data.amount), 0);
@@ -134,13 +134,13 @@ const need = async (ctx: HookCtx, items: OItem[]) => {
   return t;
 };
 async function priceLines(ctx: HookCtx, lines: { itemId: string; qty: number; extras?: string; note?: string; size?: string; modifiers?: string }[], channel = 'pos', branchId?: unknown) {
-  if (!lines?.length) ctx.fail(400, 'VALIDATION_ERROR', 'lines are required');
+  if (!lines?.length) ctx.fail(400, 'VALIDATION_ERROR', 'lines are required', 'lines');
   return await mapSeq(lines, async (l) => {
     const it = await ctx.get(l.itemId); if (!it || it.entityType !== 'menuItem') ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown menu item');
     if (it!.data.available === false) ctx.fail(409, 'NOT_AVAILABLE', `${it!.data.name} is not available`);
     const defs = (it!.data.extras as { name: string; price: number }[] | undefined) ?? [];
     const chosen = String(l.extras ?? '').split(',').map((s) => s.trim()).filter(Boolean).map((n) => {
-      const e = defs.find((d) => d.name.toLowerCase() === n.toLowerCase()); if (!e) ctx.fail(400, 'VALIDATION_ERROR', `Unknown extra "${n}" for ${it!.data.name}`); return e!;
+      const e = defs.find((d) => d.name.toLowerCase() === n.toLowerCase()); if (!e) ctx.fail(400, 'VALIDATION_ERROR', `Unknown extra "${n}" for ${it!.data.name}`, 'lines'); return e!;
     });
     const m = await priceMenuLine(ctx, it!, l, channel); if (!(it!.data.sizes as unknown[] | undefined)?.length) m.base = await branchBase(ctx, it!, branchId, m.base);
     const unitPrice = m.base + chosen.reduce((a, e) => a + e.price, 0) + m.modifierTotal;
@@ -181,7 +181,7 @@ const order: EntityDef = { key: 'order', module: 'orders', labelEn: 'Order', lab
     if (action === 'create') {
       const type = String(data.type);
       if (type === 'dine_in') {
-        if (!data.tableId) ctx.fail(400, 'VALIDATION_ERROR', 'tableId is required for dine-in orders');
+        if (!data.tableId) ctx.fail(400, 'VALIDATION_ERROR', 'tableId is required for dine-in orders', 'tableId');
         if ((await ctx.get(String(data.tableId)))!.data.status === 'out_of_service') ctx.fail(409, 'TABLE_UNAVAILABLE', 'This table is out of service');
       }
       if (type === 'delivery' && (!data.customerPhone || !data.address)) ctx.fail(400, 'VALIDATION_ERROR', 'Delivery orders need customerPhone and address');
@@ -189,7 +189,7 @@ const order: EntityDef = { key: 'order', module: 'orders', labelEn: 'Order', lab
       const items = await priceLines(ctx, data.lines as never, String(data.channel ?? 'pos'), data.branchId);
       const taxBp = data.taxBp === undefined || data.taxBp === null ? await tenantTaxBp(ctx) : Number(data.taxBp); // a POS order that does not state a rate gets the business's default tax
       const c = data.customerPhone ? await dinerFor(ctx, data.customerPhone, data.customerName) : undefined;
-      let pointsDiscount = 0; if (data.redeemPoints) { if (!c) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the customer phone to redeem points'); const sub = items.reduce((a, i) => a + i.lineTotal, 0); pointsDiscount = await redeemValue(ctx, c!.id, Number(data.redeemPoints), sub - Number(data.discount ?? 0)); }
+      let pointsDiscount = 0; if (data.redeemPoints) { if (!c) ctx.fail(400, 'VALIDATION_ERROR', 'Enter the customer phone to redeem points', 'customerPhone'); const sub = items.reduce((a, i) => a + i.lineTotal, 0); pointsDiscount = await redeemValue(ctx, c!.id, Number(data.redeemPoints), sub - Number(data.discount ?? 0)); }
       const { hold, ...rest } = data;
       return { ...rest, ...(c ? { customerId: c.id, customerPhone: c.data.phone } : {}), ...orderTotals(ctx, items, { discount: Number(data.discount ?? 0), pointsDiscount, serviceBp: Number(data.serviceBp ?? 0), taxBp }), status: hold === true ? 'held' : 'new', paymentStatus: 'unpaid', placedAt: ctx.now.toISOString() };
     }
@@ -197,18 +197,18 @@ const order: EntityDef = { key: 'order', module: 'orders', labelEn: 'Order', lab
     for (const k of EDITABLE) if (k in data) out[k] = data[k];
     if (out.tableId !== existing!.data.tableId) { // table transfer: only a dine-in order that is still open, onto a free table
       if (existing!.data.type !== 'dine_in' || !LIVE.includes(String(existing!.data.status))) ctx.fail(409, 'INVALID_TRANSITION', 'Only an open dine-in order can change table');
-      const nt = out.tableId ? await ctx.get(String(out.tableId)) : undefined; if (!nt) ctx.fail(400, 'VALIDATION_ERROR', 'tableId is required for dine-in orders');
+      const nt = out.tableId ? await ctx.get(String(out.tableId)) : undefined; if (!nt) ctx.fail(400, 'VALIDATION_ERROR', 'tableId is required for dine-in orders', 'tableId');
       if (nt!.data.status !== 'free') ctx.fail(409, 'TABLE_BUSY', 'The target table is not free');
     }
     const prev = String(existing!.data.status), next = String(out.status);
     if (next !== prev) {
       if (!nextStates(String(out.type), prev).includes(next)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change order from ${prev} to ${next}`);
       if (next === 'completed' && out.paymentStatus !== 'paid') ctx.fail(409, 'UNPAID', 'The order must be paid before it is completed');
-      if (next === 'cancelled' && existing!.data.paymentStatus === 'paid' && !String(out.cancelReason ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Write why a paid order is cancelled (the money is refunded)');
+      if (next === 'cancelled' && existing!.data.paymentStatus === 'paid' && !String(out.cancelReason ?? '').trim()) ctx.fail(400, 'VALIDATION_ERROR', 'Write why a paid order is cancelled (the money is refunded)', 'cancelReason');
     }
     if (out.paymentStatus !== existing!.data.paymentStatus) {
       if (existing!.data.paymentStatus !== 'unpaid') ctx.fail(409, 'INVALID_TRANSITION', 'Paid orders cannot be reopened');
-      if (!out.paymentMethod) ctx.fail(400, 'VALIDATION_ERROR', 'paymentMethod is required when marking an order paid');
+      if (!out.paymentMethod) ctx.fail(400, 'VALIDATION_ERROR', 'paymentMethod is required when marking an order paid', 'paymentMethod');
       out.paidAt = ctx.now.toISOString();
     }
     return out;
@@ -243,7 +243,7 @@ const order: EntityDef = { key: 'order', module: 'orders', labelEn: 'Order', lab
   } };
 /** Subtotal, discounts, service and tax of priced items: one place for a new order, a merged bill and a voided item. */
 export function orderTotals(_ctx: HookCtx, items: OItem[], o: { discount: number; pointsDiscount: number; serviceBp: number; taxBp: number }) {
-  const subtotal = items.reduce((a, i) => a + i.lineTotal, 0); if (o.discount + o.pointsDiscount > subtotal) _ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal');
+  const subtotal = items.reduce((a, i) => a + i.lineTotal, 0); if (o.discount + o.pointsDiscount > subtotal) _ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal', 'discount');
   const base = subtotal - o.discount - o.pointsDiscount; const serviceCharge = applyBasisPoints(base, o.serviceBp); const tax = applyBasisPoints(base + serviceCharge, o.taxBp);
   return { items, subtotal, discount: o.discount, pointsDiscount: o.pointsDiscount, serviceBp: o.serviceBp, taxBp: o.taxBp, serviceCharge, tax, total: base + serviceCharge + tax };
 }
@@ -262,7 +262,7 @@ const shift: EntityDef = { key: 'shift', module: 'shifts', labelEn: 'Cashier shi
     }
     const out = { ...existing!.data, ...data };
     if (data.status === 'closed') {
-      if (data.closingCash === undefined || data.closingCash === null) ctx.fail(400, 'VALIDATION_ERROR', 'closingCash is required to close the shift');
+      if (data.closingCash === undefined || data.closingCash === null) ctx.fail(400, 'VALIDATION_ERROR', 'closingCash is required to close the shift', 'closingCash');
       const cash = await cashOrdersTotalSince(ctx.db, ctx.tenantId, String(existing!.data.openedAt));
       const expected = Number(existing!.data.openingCash) + cash;
       return { ...out, closedAt: ctx.now.toISOString(), expectedCash: expected, difference: Number(data.closingCash) - expected };
@@ -325,7 +325,7 @@ export const restaurant: ProductDef = {
   publicForms: [{ key: 'reservation', entity: 'reservation', fields: ['name', 'phone', 'date', 'time', 'partySize', 'notes'] }],
   publicActions: [
     { key: 'order', method: 'POST', write: true, status: 201, handler: async (ctx, b) => {
-      if (!['takeaway', 'delivery', 'pickup'].includes(String(b.type))) ctx.fail(400, 'VALIDATION_ERROR', 'Online orders must be takeaway, pickup or delivery');
+      if (!['takeaway', 'delivery', 'pickup'].includes(String(b.type))) ctx.fail(400, 'VALIDATION_ERROR', 'Online orders must be takeaway, pickup or delivery', 'type');
       const c = validateData({ fields: { name: { type: 'string', required: true }, phone: { type: 'phone', required: true } } }, b.customer, { partial: false });
       if (Object.keys(c.errors).length) ctx.fail(400, 'VALIDATION_ERROR', Object.entries(c.errors).map(([k, v]) => `${k} ${v}`).join('; '));
       const o = await ctx.createFull('order', { type: b.type, customerName: c.data.name, customerPhone: c.data.phone, address: b.address, ...(b.type === 'pickup' ? { pickupAt: b.pickupAt } : {}), lines: b.lines, channel: 'online', taxBp: await tenantTaxBp(ctx) });

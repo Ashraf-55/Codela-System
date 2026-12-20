@@ -87,7 +87,7 @@ const shipment: EntityDef = { key: 'shipment', module: 'shipments', labelEn: 'Sh
     proofName: { type: 'string', readonly: true }, proofNote: { type: 'text', readonly: true }, proofFileId: { type: 'string', readonly: true }, collectedAmount: { type: 'money', readonly: true }, lastLocation: { type: 'string', readonly: true, max: 40 }, lastLocationAt: { type: 'datetime', readonly: true } },
   beforeSave: async (ctx, { action, data, existing }) => {
     // the delivery area names the city when no city is typed (the old free-text city keeps working)
-    const city = async (d: Record<string, unknown>) => { if (!d.recipientCity && d.areaId) d.recipientCity = (await ctx.get(String(d.areaId)))?.data.name; if (!d.recipientCity) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the delivery area or type the city'); return d; };
+    const city = async (d: Record<string, unknown>) => { if (!d.recipientCity && d.areaId) d.recipientCity = (await ctx.get(String(d.areaId)))?.data.name; if (!d.recipientCity) ctx.fail(400, 'VALIDATION_ERROR', 'Choose the delivery area or type the city', 'recipientCity'); return d; };
     if (action === 'create') {
       if (data.requestId) { const rq = await ctx.get(String(data.requestId)); if (!rq || rq.entityType !== 'shippingRequest' || rq.data.status !== 'new') ctx.fail(409, 'REQUEST_HANDLED', 'This shipping request was already converted or rejected'); }
       const f = await computeFee(ctx, data as { serviceType: unknown; weightGrams: unknown; codAmount?: unknown });

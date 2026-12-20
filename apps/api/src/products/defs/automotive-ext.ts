@@ -49,8 +49,8 @@ export const partTransfer: EntityDef = { key: 'partTransfer', module: 'partTrans
       for (const l of d.lines as TLine[]) { const have = await availableAt(ctx, l.partId, String(d.fromBranchId)) + (selfId ? 0 : 0); if (l.qty > have) ctx.fail(409, 'INSUFFICIENT_STOCK', `Only ${have} in stock at the source branch`); }
     };
     if (action === 'create') {
-      if (data.fromBranchId === data.toBranchId) ctx.fail(400, 'VALIDATION_ERROR', 'The source and target branches must differ');
-      const seen = new Set<string>(); for (const l of data.lines as TLine[]) { if (seen.has(l.partId)) ctx.fail(400, 'VALIDATION_ERROR', 'Each part can appear once in a transfer'); seen.add(l.partId); }
+      if (data.fromBranchId === data.toBranchId) ctx.fail(400, 'VALIDATION_ERROR', 'The source and target branches must differ', 'toBranchId');
+      const seen = new Set<string>(); for (const l of data.lines as TLine[]) { if (seen.has(l.partId)) ctx.fail(400, 'VALIDATION_ERROR', 'Each part can appear once in a transfer', 'lines'); seen.add(l.partId); }
       await check(data); return { ...data, status: 'requested', requestedAt: ctx.now.toISOString() };
     }
     const e = existing!.data; const out: Record<string, unknown> = { ...e }; if ('note' in data) out.note = data.note;
@@ -83,7 +83,7 @@ export const transferReceipt: EntityDef = { key: 'transferReceipt', module: 'par
     const seen = new Set<string>();
     for (const l of data.lines as TLine[]) {
       const ord = (t.data.lines as TLine[]).find((x) => x.partId === l.partId); if (!ord) ctx.fail(409, 'NOT_ORDERED', 'This part is not in the transfer');
-      if (seen.has(l.partId)) ctx.fail(400, 'VALIDATION_ERROR', 'Each part can appear once in a receipt'); seen.add(l.partId);
+      if (seen.has(l.partId)) ctx.fail(400, 'VALIDATION_ERROR', 'Each part can appear once in a receipt', 'lines'); seen.add(l.partId);
       const left = ord!.qty - await receivedQtyOf(ctx, t.id, l.partId); if (l.qty > left) ctx.fail(409, 'RECEIVE_TOO_MANY', `Only ${left} are still on the road`);
     }
   },
@@ -115,7 +115,7 @@ export const poReceipt: EntityDef = { key: 'poReceipt', module: 'purchasing', la
     const done = await receivedSoFar(ctx, po.id); const seen = new Set<string>();
     for (const l of data.lines as TLine[]) {
       const ord = (po.data.lines as PoLine[]).find((x) => x.partId === l.partId); if (!ord) ctx.fail(409, 'NOT_ORDERED', 'This part is not on the purchase order');
-      if (seen.has(l.partId)) ctx.fail(400, 'VALIDATION_ERROR', 'Each part can appear once in a receipt'); seen.add(l.partId);
+      if (seen.has(l.partId)) ctx.fail(400, 'VALIDATION_ERROR', 'Each part can appear once in a receipt', 'lines'); seen.add(l.partId);
       const left = ord!.qty - (done.get(l.partId) ?? 0); if (l.qty > left) ctx.fail(409, 'RECEIVE_TOO_MANY', `Only ${left} are still expected`);
     }
   },
@@ -137,15 +137,15 @@ export const partBarcode: EntityDef = { key: 'partBarcode', module: 'partBarcode
 
 export const carModel: EntityDef = { key: 'carModel', module: 'carModels', labelEn: 'Car model', labelAr: 'موديل سيارة', titleField: 'name', subtitleField: 'makeId', searchFields: ['name'], filterable: ['makeId', 'active'],
   fields: { makeId: { type: 'ref', entity: 'supportedMake', required: true }, name: { type: 'string', required: true }, yearFrom: { type: 'int', min: 1950, max: 2100 }, yearTo: { type: 'int', min: 1950, max: 2100 }, active: { type: 'bool', default: true } },
-  beforeSave: (ctx, { data }) => { if (data.yearFrom && data.yearTo && Number(data.yearFrom) > Number(data.yearTo)) ctx.fail(400, 'VALIDATION_ERROR', 'yearFrom cannot be after yearTo'); return data; },
+  beforeSave: (ctx, { data }) => { if (data.yearFrom && data.yearTo && Number(data.yearFrom) > Number(data.yearTo)) ctx.fail(400, 'VALIDATION_ERROR', 'yearFrom cannot be after yearTo', 'yearTo'); return data; },
   public: { fields: ['makeId', 'name', 'yearFrom', 'yearTo'], filter: { active: true }, filterable: ['makeId'] } };
 
 /** Which cars a part fits: a make, optionally one model, optionally a range of years and an engine. A fit with no model fits every model of the make. */
 export const partFit: EntityDef = { key: 'partFit', module: 'partFitments', labelEn: 'Part fitment', labelAr: 'توافق قطعة', titleField: '$code', subtitleField: 'partId', autoCode: 'FIT-', filterable: ['partId', 'makeId', 'modelId'],
   fields: { partId: { type: 'ref', entity: 'sparePart', required: true }, makeId: { type: 'ref', entity: 'supportedMake', required: true }, modelId: { type: 'ref', entity: 'carModel' }, yearFrom: { type: 'int', min: 1950, max: 2100 }, yearTo: { type: 'int', min: 1950, max: 2100 }, engine: { type: 'string', max: 60 } },
   beforeSave: async (ctx, { data }) => {
-    if (data.yearFrom && data.yearTo && Number(data.yearFrom) > Number(data.yearTo)) ctx.fail(400, 'VALIDATION_ERROR', 'yearFrom cannot be after yearTo');
-    if (data.modelId && (await ctx.get(String(data.modelId)))?.data.makeId !== data.makeId) ctx.fail(400, 'VALIDATION_ERROR', 'The model does not belong to this make');
+    if (data.yearFrom && data.yearTo && Number(data.yearFrom) > Number(data.yearTo)) ctx.fail(400, 'VALIDATION_ERROR', 'yearFrom cannot be after yearTo', 'yearTo');
+    if (data.modelId && (await ctx.get(String(data.modelId)))?.data.makeId !== data.makeId) ctx.fail(400, 'VALIDATION_ERROR', 'The model does not belong to this make', 'modelId');
     return data;
   } };
 
@@ -191,7 +191,7 @@ export const sale: EntityDef = { key: 'sale', module: 'sales', labelEn: 'Sale', 
       const unitPrice = data.tier === 'wholesale' && p!.data.wholesalePrice ? Number(p!.data.wholesalePrice) : Number(p!.data.price);
       items.push({ partId: p!.id, name: String(p!.data.name), sku: String(p!.data.sku), qty: Number(l.qty), unitPrice, unitCost: Number(p!.data.cost ?? 0), lineTotal: unitPrice * Number(l.qty) });
     }
-    const subtotal = items.reduce((a, i) => a + i.lineTotal, 0), discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal');
+    const subtotal = items.reduce((a, i) => a + i.lineTotal, 0), discount = Number(data.discount ?? 0); if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal', 'discount');
     const free = Math.floor((subtotal * DISCOUNT_FREE_BP) / 10000);
     if (discount > free) { // a bigger discount needs a manager's approval that covers it and was not used before
       const a = data.discountApprovalId ? await ctx.get(String(data.discountApprovalId)) : undefined;
@@ -202,7 +202,7 @@ export const sale: EntityDef = { key: 'sale', module: 'sales', labelEn: 'Sale', 
     const paid = ((data.payments as { amount: number }[] | undefined) ?? []).reduce((a, p) => a + Number(p.amount), 0);
     if (paid > total) ctx.fail(409, 'OVERPAYMENT', `Only ${total} is outstanding`);
     if (paid < total && !data.customerId) ctx.fail(409, 'PAYMENT_SHORT', 'The payment is less than the total; pick a customer to sell on credit');
-    if (data.offlineAt && (Date.parse(String(data.offlineAt)) > ctx.now.getTime() + 300_000 || Date.parse(String(data.offlineAt)) < ctx.now.getTime() - 14 * 86_400_000)) ctx.fail(400, 'VALIDATION_ERROR', 'An offline sale must be synced within 14 days');
+    if (data.offlineAt && (Date.parse(String(data.offlineAt)) > ctx.now.getTime() + 300_000 || Date.parse(String(data.offlineAt)) < ctx.now.getTime() - 14 * 86_400_000)) ctx.fail(400, 'VALIDATION_ERROR', 'An offline sale must be synced within 14 days', 'offlineAt');
     return { ...data, discount, items, subtotal, tax, total, paidAmount: paid, dueAmount: total - paid, returnedTotal: 0, status: 'completed', soldAt: ctx.now.toISOString() };
   },
   afterSave: async (ctx, { record }) => {
