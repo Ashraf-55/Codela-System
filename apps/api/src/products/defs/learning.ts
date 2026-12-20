@@ -28,10 +28,10 @@ const lesson: EntityDef = { key: 'lesson', module: 'lessons', labelEn: 'Lesson',
   /** A hosted video / downloadable material is a file that was uploaded FOR THIS lesson (same tenant, attached to it); anything else is refused. */
   beforeSave: async (ctx, { action, data, existing }) => {
     const id = String(data.fileId ?? ''); if (!id) return;
-    if (action === 'create' || !existing) ctx.fail(400, 'VALIDATION_ERROR', 'Upload the file after the lesson is created');
+    if (action === 'create' || !existing) ctx.fail(400, 'VALIDATION_ERROR', 'Upload the file after the lesson is created', 'fileId');
     const f = await getOne(ctx.db.select().from(files).where(and(eq(files.id, id), eq(files.tenantId, ctx.tenantId))));
-    if (!f || f.entityType !== 'lesson' || f.entityId !== existing!.id) ctx.fail(400, 'VALIDATION_ERROR', 'This file was not uploaded for this lesson');
-    if (data.kind === 'video' && !f!.mime.startsWith('video/')) ctx.fail(400, 'VALIDATION_ERROR', 'A video lesson needs an MP4 or WebM file');
+    if (!f || f.entityType !== 'lesson' || f.entityId !== existing!.id) ctx.fail(400, 'VALIDATION_ERROR', 'This file was not uploaded for this lesson', 'fileId');
+    if (data.kind === 'video' && !f!.mime.startsWith('video/')) ctx.fail(400, 'VALIDATION_ERROR', 'A video lesson needs an MP4 or WebM file', 'fileId');
   } };
 const liveSession: EntityDef = { key: 'liveSession', module: 'sessions', labelEn: 'Live session', labelAr: 'جلسة مباشرة', titleField: 'title', searchFields: ['title'], filterable: ['courseId', 'status'],
   fields: { courseId: { type: 'ref', entity: 'course', required: true }, title: { type: 'string', required: true }, startsAt: { type: 'datetime', required: true }, durationMin: { type: 'int', min: 5, max: 1440, default: 60 },
@@ -94,8 +94,8 @@ const question: EntityDef = { key: 'question', module: 'questions', labelEn: 'Qu
     correctIndex: { type: 'int', min: 0, max: 5, required: true, sensitive: true }, points: { type: 'int', min: 1, max: 100, default: 1 } },
   beforeSave: (ctx, { data }) => {
     const n = (data.options as unknown[]).length;
-    if (n < 2) ctx.fail(400, 'VALIDATION_ERROR', 'A question needs at least two options');
-    if (Number(data.correctIndex) >= n) ctx.fail(400, 'VALIDATION_ERROR', 'correctIndex must point to an existing option');
+    if (n < 2) ctx.fail(400, 'VALIDATION_ERROR', 'A question needs at least two options', 'options');
+    if (Number(data.correctIndex) >= n) ctx.fail(400, 'VALIDATION_ERROR', 'correctIndex must point to an existing option', 'correctIndex');
   } };
 const attempt: EntityDef = { key: 'attempt', module: 'attempts', labelEn: 'Exam attempt', labelAr: 'محاولة اختبار', titleField: '$code', subtitleField: 'score', autoCode: 'AT-', noUpdate: true, noDelete: true, filterable: ['examId', 'enrollmentId', 'passed'],
   fields: { examId: { type: 'ref', entity: 'exam', required: true }, enrollmentId: { type: 'ref', entity: 'enrollment', required: true },
@@ -108,8 +108,8 @@ const attempt: EntityDef = { key: 'attempt', module: 'attempts', labelEn: 'Exam 
     const qs = await ctx.find('question', { examId: ex.id }); if (!qs.length) ctx.fail(409, 'NO_QUESTIONS', 'This exam has no questions');
     const seen = new Set<string>(); let earned = 0;
     for (const a of data.answers as { questionId: string; choice: number }[]) {
-      const q = qs.find((x) => x.id === a.questionId); if (!q) ctx.fail(400, 'VALIDATION_ERROR', 'An answer references a question outside this exam');
-      if (seen.has(a.questionId)) ctx.fail(400, 'VALIDATION_ERROR', 'Duplicate answer for a question'); seen.add(a.questionId);
+      const q = qs.find((x) => x.id === a.questionId); if (!q) ctx.fail(400, 'VALIDATION_ERROR', 'An answer references a question outside this exam', 'answers');
+      if (seen.has(a.questionId)) ctx.fail(400, 'VALIDATION_ERROR', 'Duplicate answer for a question', 'answers'); seen.add(a.questionId);
       if (a.choice === q!.data.correctIndex) earned += Number(q!.data.points ?? 1);
     }
     const total = qs.reduce((s, q) => s + Number(q.data.points ?? 1), 0); const score = Math.floor((earned * 100) / total);
@@ -153,8 +153,8 @@ const submission: EntityDef = { key: 'submission', module: 'submissions', labelE
     }
     // Staff update = grading only (the submitted answer itself is never edited).
     const a = (await ctx.get(String(existing!.data.assignmentId)))!; const score = data.score;
-    if (score === undefined || score === null || score === '') ctx.fail(400, 'VALIDATION_ERROR', 'A score is required to grade a submission');
-    if (Number(score) > Number(a.data.maxScore ?? 100)) ctx.fail(400, 'VALIDATION_ERROR', 'The score exceeds the maximum for this assignment');
+    if (score === undefined || score === null || score === '') ctx.fail(400, 'VALIDATION_ERROR', 'A score is required to grade a submission', 'score');
+    if (Number(score) > Number(a.data.maxScore ?? 100)) ctx.fail(400, 'VALIDATION_ERROR', 'The score exceeds the maximum for this assignment', 'score');
     return { ...existing!.data, score: Number(score), feedback: data.feedback ?? existing!.data.feedback, status: 'graded' };
   },
   afterSave: async (ctx, { action, record, previous }) => { if (action === 'update' && previous) await logGrade(ctx, record.id, previous.data.score, record.data.score); } };
@@ -219,7 +219,7 @@ export const learning: ProductDef = {
     { key: 'submitReview', method: 'POST', write: true, status: 201, handler: async (ctx, b) => {
       const en = await ctx.byCode('enrollment', String(b.enrollmentCode ?? '').trim().toUpperCase()); const st = en && await ctx.get(String(en.data.studentId));
       if (!en || !st || String(st.data.email).toLowerCase() !== String(b.email ?? '').trim().toLowerCase() || en.data.status === 'cancelled') ctx.fail(404, 'NOT_FOUND', 'No enrollment found for this code and e-mail');
-      const rating = Number(b.rating); if (!Number.isInteger(rating) || rating < 1 || rating > 5) ctx.fail(400, 'VALIDATION_ERROR', 'rating must be 1 to 5');
+      const rating = Number(b.rating); if (!Number.isInteger(rating) || rating < 1 || rating > 5) ctx.fail(400, 'VALIDATION_ERROR', 'rating must be 1 to 5', 'rating');
       const comment = String(b.comment ?? '').trim().slice(0, 1000); if ((await ctx.find('review', { studentId: st!.id, courseId: en!.data.courseId })).length) ctx.fail(409, 'ALREADY_REVIEWED', 'You already reviewed this course');
       const rv = await ctx.create('review', { courseId: en!.data.courseId, studentId: st!.id, authorName: st!.data.name, rating, comment: comment || undefined, status: 'pending' });
       await notifyTenant(ctx.db, ctx.tenantId, 'review', `New course review ${rv.code}`, `${rating}/5`); return { code: rv.code, status: rv.data.status };

@@ -142,12 +142,12 @@ export const feeInvoice: EntityDef = { key: 'feeInvoice', module: 'fees', labelE
   beforeSave: async (ctx, { action, data: input, existing }) => {
     let data = input;
     if (action === 'create') {
-      if (data.enrollmentId && (await ctx.get(String(data.enrollmentId)))?.data.studentId !== data.studentId) ctx.fail(400, 'VALIDATION_ERROR', 'The enrollment belongs to another student');
+      if (data.enrollmentId && (await ctx.get(String(data.enrollmentId)))?.data.studentId !== data.studentId) ctx.fail(400, 'VALIDATION_ERROR', 'The enrollment belongs to another student', 'enrollmentId');
       const st = data.structureId ? await ctx.get(String(data.structureId)) : undefined; const lines = ((data.lines as FLine[] | undefined)?.length ? data.lines : st?.data.lines) as FLine[] | undefined;
-      if (!lines?.length) ctx.fail(400, 'VALIDATION_ERROR', 'Add invoice lines or choose a fee structure');
+      if (!lines?.length) ctx.fail(400, 'VALIDATION_ERROR', 'Add invoice lines or choose a fee structure', 'lines');
       const subtotal = lines!.reduce((a, l) => a + Number(l.amount), 0), rule = data.discountRuleId ? await ctx.get(String(data.discountRuleId)) : undefined;
       if (rule && rule.data.active === false) ctx.fail(409, 'DISCOUNT_INACTIVE', 'This discount is not in use');
-      const discount = Number(data.discount ?? 0) + (rule ? ruleDiscount(rule, subtotal) : 0); data = { ...data, lines }; if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal');
+      const discount = Number(data.discount ?? 0) + (rule ? ruleDiscount(rule, subtotal) : 0); data = { ...data, lines }; if (discount > subtotal) ctx.fail(400, 'VALIDATION_ERROR', 'discount cannot exceed the subtotal', 'discount');
       return { ...data, discount, subtotal, total: subtotal - discount, paidAmount: 0, dueAmount: subtotal - discount, status: 'unpaid', issuedAt: ctx.now.toISOString() };
     }
     const e = existing!.data, out = { ...e } as Record<string, unknown>;

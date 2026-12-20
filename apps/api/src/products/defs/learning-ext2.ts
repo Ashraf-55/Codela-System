@@ -37,7 +37,7 @@ async function work(ctx: HookCtx, d: Record<string, unknown>, selfId?: string) {
   const feeShareAmount = Math.max(0, Math.round((feeBase * bp) / 10000));
   const classAmount = lines.length * Number(rule!.data.perClass ?? 0), attendeeAmount = attendees * Number(rule!.data.perAttendee ?? 0), salaryAmount = Number(rule!.data.salary ?? 0);
   const bonus = Number(d.bonus ?? 0), deduction = Number(d.deduction ?? 0), gross = classAmount + attendeeAmount + salaryAmount + feeShareAmount + bonus;
-  if (deduction > gross) ctx.fail(400, 'VALIDATION_ERROR', 'The deduction cannot exceed the amount earned');
+  if (deduction > gross) ctx.fail(400, 'VALIDATION_ERROR', 'The deduction cannot exceed the amount earned', 'deduction');
   if (!lines.length && !salaryAmount && !feeShareAmount) ctx.fail(409, 'NOTHING_TO_PAY', 'No held classes in this period and no salary');
   return { lines, classCount: lines.length, attendeeCount: attendees, classAmount, attendeeAmount, salaryAmount, feeShareAmount, total: gross - deduction };
 }
@@ -49,7 +49,7 @@ export const teacherPayout: EntityDef = { key: 'teacherPayout', module: 'teacher
     lines: { type: 'lines', readonly: true, fields: {} }, classCount: { type: 'int', readonly: true }, attendeeCount: { type: 'int', readonly: true }, classAmount: { type: 'money', readonly: true }, attendeeAmount: { type: 'money', readonly: true }, salaryAmount: { type: 'money', readonly: true }, feeShareAmount: { type: 'money', readonly: true }, total: { type: 'money', readonly: true },
     reviewedAt: { type: 'datetime', readonly: true }, reviewedBy: { type: 'string', readonly: true }, approvedAt: { type: 'datetime', readonly: true }, approvedBy: { type: 'string', readonly: true }, paidAt: { type: 'datetime', readonly: true } },
   beforeSave: async (ctx, { action, data, existing }) => {
-    if (String(data.fromDate) > String(data.toDate)) ctx.fail(400, 'VALIDATION_ERROR', 'fromDate cannot be after toDate');
+    if (String(data.fromDate) > String(data.toDate)) ctx.fail(400, 'VALIDATION_ERROR', 'fromDate cannot be after toDate', 'toDate');
     if (action === 'create') return { ...data, ...await work(ctx, data), status: 'calculated' };
     const e = existing!.data, out: Record<string, unknown> = { ...e };
     if (data.instructorId !== e.instructorId || data.fromDate !== e.fromDate || data.toDate !== e.toDate) ctx.fail(409, 'IMMUTABLE', 'The teacher and the period of a payout cannot change; cancel it and make a new one');
@@ -59,7 +59,7 @@ export const teacherPayout: EntityDef = { key: 'teacherPayout', module: 'teacher
     } else if (Number(data.bonus ?? 0) !== Number(e.bonus ?? 0) || Number(data.deduction ?? 0) !== Number(e.deduction ?? 0)) ctx.fail(409, 'IMMUTABLE', 'A reviewed payout cannot be adjusted; send it back first');
     if (to !== e.status) {
       if (!(PAY_NEXT[String(e.status)] ?? []).includes(to)) ctx.fail(409, 'INVALID_TRANSITION', `Cannot change payout from ${e.status} to ${to}`);
-      if (to === 'paid' && !(data.payMethod ?? e.payMethod)) ctx.fail(400, 'VALIDATION_ERROR', 'Choose how the teacher was paid');
+      if (to === 'paid' && !(data.payMethod ?? e.payMethod)) ctx.fail(400, 'VALIDATION_ERROR', 'Choose how the teacher was paid', 'payMethod');
       out.status = to; out.payMethod = data.payMethod ?? e.payMethod;
       if (to === 'reviewed') { out.reviewedAt = ctx.now.toISOString(); out.reviewedBy = ctx.userId; }
       if (to === 'approved') { out.approvedAt = ctx.now.toISOString(); out.approvedBy = ctx.userId; }
@@ -74,7 +74,7 @@ export const feeStructure: EntityDef = { key: 'feeStructure', module: 'feeSetup'
     lines: { type: 'lines', required: true, max: 50, fields: { description: { type: 'string', required: true }, amount: { type: 'money', min: 1, required: true } } } } };
 export const feeDiscountRule: EntityDef = { key: 'feeDiscountRule', module: 'feeSetup', labelEn: 'Fee discount', labelAr: 'خصم رسوم', titleField: 'name', subtitleField: 'kind', searchFields: ['name'], filterable: ['active', 'kind'],
   fields: { name: { type: 'string', required: true, unique: true }, kind: { type: 'enum', values: ['percent', 'fixed'], required: true }, percentBp: { type: 'int', min: 1, max: 10000 }, amount: { type: 'money', min: 1 }, active: { type: 'bool', default: true } },
-  beforeSave: (ctx, { data }) => { if (data.kind === 'percent' ? !data.percentBp : !data.amount) ctx.fail(400, 'VALIDATION_ERROR', data.kind === 'percent' ? 'A percentage discount needs a percentage' : 'A fixed discount needs an amount'); } };
+  beforeSave: (ctx, { data }) => { if (data.kind === 'percent' ? !data.percentBp : !data.amount) ctx.fail(400, 'VALIDATION_ERROR', data.kind === 'percent' ? 'A percentage discount needs a percentage' : 'A fixed discount needs an amount', data.kind === 'percent' ? 'percentBp' : 'amount'); } };
 /** What a discount rule takes off a subtotal. */
 export const ruleDiscount = (rule: RecordRow, subtotal: number) => Math.min(subtotal, rule.data.kind === 'percent' ? Math.round((subtotal * Number(rule.data.percentBp)) / 10000) : Number(rule.data.amount));
 
@@ -97,7 +97,7 @@ export const bankQuestion: EntityDef = { key: 'bankQuestion', module: 'questionB
   fields: { subjectId: { type: 'ref', entity: 'subject' }, gradeLevelId: { type: 'ref', entity: 'gradeLevel' }, difficulty: { type: 'enum', values: ['easy', 'medium', 'hard'], default: 'medium' }, text: { type: 'text', required: true },
     options: { type: 'lines', required: true, max: 6, fields: { text: { type: 'string', required: true } } }, correctIndex: { type: 'int', min: 0, max: 5, required: true, sensitive: true }, points: { type: 'int', min: 1, max: 100, default: 1 }, tags: { type: 'string', max: 200 }, active: { type: 'bool', default: true }, usedCount: { type: 'int', readonly: true } },
   beforeSave: (ctx, { action, data, existing }) => {
-    const n = (data.options as Opt[]).length; if (n < 2) ctx.fail(400, 'VALIDATION_ERROR', 'A question needs at least two options'); if (Number(data.correctIndex) >= n) ctx.fail(400, 'VALIDATION_ERROR', 'correctIndex must point to an existing option');
+    const n = (data.options as Opt[]).length; if (n < 2) ctx.fail(400, 'VALIDATION_ERROR', 'A question needs at least two options', 'options'); if (Number(data.correctIndex) >= n) ctx.fail(400, 'VALIDATION_ERROR', 'correctIndex must point to an existing option', 'correctIndex');
     return { ...data, usedCount: action === 'create' ? 0 : existing!.data.usedCount ?? 0 };
   } };
 const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
