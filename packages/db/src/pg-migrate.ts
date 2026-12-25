@@ -108,6 +108,8 @@ export async function verifyCopy(src: Database.Database, pg: PgTarget): Promise<
  */
 async function trigramIndex(pg: PgTarget) {
   const have = await pg.query(`select 1 from pg_available_extensions where name = 'pg_trgm'`); if (!have.rows.length) return;
+  // "if not exists" does not wait for another copy into the same database that is creating it right now: take turns (released at commit)
+  await pg.query("select pg_advisory_xact_lock(hashtext('codela_ext'))");
   await pg.query('create schema if not exists codela_ext');
   await pg.query('create extension if not exists pg_trgm with schema codela_ext');
   const at = await pg.query(`select n.nspname as s from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'pg_trgm'`);

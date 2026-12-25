@@ -34,3 +34,11 @@
 ## 2026-11-24
 - Added: default public-site copy for all products; builder SEO/hours/team/gallery/theme; `site` upload purpose; `approve`/`export` permissions and CSV export; custom roles; add-on lifecycle (migration 0019); announcements, notification templates, customer detail and manual subscription actions in Super Admin; pharmacist / lab / radiology screens; lab & imaging results in patient portal; medication batch/expiry; booking refunds; driver GPS + offline queue; server-side store paging in the UI.
 - Fixed: 4 completion tests used 2-character slugs; pharmacist test omitted the required `sku`.
+
+## 2026-12-25 — branch `codela-v10`
+- **Design:** each of the ten products has its own look, on the public site and in the dashboard: one animated drawing (`apps/web/src/components/site2/Scene.tsx`, styles in `public/scene/<product>.css`), one site style (`public/identity/<product>.css`), a greeting banner and its own KPI cards. One icon set replaces the emoji. Owner colours still win; motion stops with `prefers-reduced-motion`.
+- **Fixed:** the API span for ever and ate the memory when the program reading its logs went away (EPIPE reached the crash handler, which logs to the same pipe). Test: `log-pipe.test.ts`.
+- **Fixed:** voiding, merging and joining in the restaurant did not wait for the change before writing the audit row, so a refusal became an unhandled rejection on PostgreSQL.
+- **Fixed:** several copies into one new PostgreSQL server at once failed on creating the search extension; they take turns now.
+- **Fixed (phones):** the search box in the dashboard's top bar was squeezed to a dot. The browser sweep now checks that every screen fills the width of a phone.
+- **Speed:** each drawing's styles load only where it is shown, dashboard styles left the public sites, and the estate map library loads when the map is opened.

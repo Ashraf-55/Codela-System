@@ -23,10 +23,10 @@ export function restaurantRouter(db: Db) {
   const need = (req: Request, perm: string) => { if (!hasPermission(req.auth!.permissions, perm)) throw forbidden(); };
   const kitchen = async (req: Request) => { const p = await productOf(db, req.auth!.tenantId); if (p.slug !== 'restaurant') throw notFound('Route not found'); return p; };
   /** Runs `fn` with hook helpers inside one transaction and writes one audit row. */
-  const run = async <T>(req: Request, action: string, entity: string, entityId: string, meta: Record<string, unknown>, fn: (ctx: HookCtx) => T): Promise<T> => {
+  const run = async <T>(req: Request, action: string, entity: string, entityId: string, meta: Record<string, unknown>, fn: (ctx: HookCtx) => T | Promise<T>): Promise<T> => {
     const p = await kitchen(req);
     return await withTransaction(db, async (tx) => { const d = tx as unknown as Db; const ctx = makeHookCtx({ db: d, tenantId: req.auth!.tenantId, userId: req.auth!.userId, product: p }, d);
-      const out = fn(ctx); await d.insert(auditLogs).values({ action, tenantId: req.auth!.tenantId, actorId: req.auth!.userId, entity, entityId, meta }); return out; });
+      const out = await fn(ctx); await d.insert(auditLogs).values({ action, tenantId: req.auth!.tenantId, actorId: req.auth!.userId, entity, entityId, meta }); return out; });
   };
   const orderOf = async (ctx: HookCtx, id: string) => { const o = await ctx.get(id); if (!o || o.entityType !== 'order') ctx.fail(404, 'NOT_FOUND', 'Order not found'); return o!; };
   const freeTable = async (ctx: HookCtx, tableId: unknown, except: string) => {
