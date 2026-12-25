@@ -55,7 +55,7 @@ export default function EInvoicePage() {
         <b>{t('المستندات', 'Documents')}</b>
         {docs.error ? <ErrorBox error={docs.error} retry={docs.reload} /> : !docs.data ? <Loading /> : !docs.data.length ? <p className="muted">{t('لا توجد فواتير بعد.', 'No invoices yet.')}</p> :
           <ul className="stack" data-testid="eta-docs" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{docs.data.map((d) => { const x = stateOf(d.id); const status = x ? String(x.data.status) : ''; return (
-            <li key={d.id} className="stack" style={{ borderBottom: '1px solid var(--line, #e5e7eb)', paddingBottom: 8 }} data-testid={`eta-${d.code}`}>
+            <li key={d.id} className="stack" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 8 }} data-testid={`eta-${d.code}`}>
               <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <span><b className="mono">{d.code}</b> <span className="small muted">{kind(d)} · {new Date(d.at).toLocaleDateString(intlTag(locale, 'date'))}</span></span>
                 <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}><b className="mono">{app.money(d.total)}</b>

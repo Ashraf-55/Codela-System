@@ -37,7 +37,7 @@ export function VisitInvoice({ visit }: { visit: Rec }) {
         <dt><b>{closedFee ? t('رسوم الإلغاء', 'Cancellation fee') : t('المطلوب', 'Total')}</b></dt><dd className="mono"><b>{m(closedFee ? Number(d.cancelFee ?? 0) : net)}</b></dd>
         <dt>{t('المدفوع', 'Paid')}</dt><dd className="mono">{m(paid)}</dd>
         {refunded > 0 && <><dt>{t('المسترد', 'Refunded')}</dt><dd className="mono">{m(refunded)}</dd></>}
-        <dt>{due > 0 ? t('المتبقي', 'Balance due') : t('الرصيد', 'Balance')}</dt><dd className="mono" style={{ color: due > 0 ? 'var(--color-danger, #b91c1c)' : undefined }}><b>{m(Math.max(0, due))}</b></dd>
+        <dt>{due > 0 ? t('المتبقي', 'Balance due') : t('الرصيد', 'Balance')}</dt><dd className="mono" style={{ color: due > 0 ? 'var(--danger)' : undefined }}><b>{m(Math.max(0, due))}</b></dd>
       </dl>
       {!!res.data?.pays.length && <div className="small"><b>{t('الدفعات', 'Payments')}:</b> {res.data.pays.map((p) => `${p.code} · ${enumLabel(String(p.data.method), app.locale, payDef?.fields.method)} · ${m(Number(p.data.amount))}`).join(' — ')}</div>}
       {!!res.data?.earned && <p className="small" style={{ margin: 0 }}><Icon name="star" size={16} /> {t(`نقاط ولاء مكتسبة من هذه الزيارة: ${res.data.earned}`, `Loyalty points earned on this visit: ${res.data.earned}`)}</p>}

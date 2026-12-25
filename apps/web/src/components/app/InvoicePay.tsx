@@ -31,7 +31,7 @@ export function InvoicePay({ invoice, onChanged }: { invoice: Rec; onChanged: ()
       <div className="grid g3">
         <div className="card flat"><span className="small muted">{t('الإجمالي', 'Total')}</span><b className="mono" style={{ display: 'block', fontSize: '1.2rem' }}>{app.money(total)}</b></div>
         <div className="card flat"><span className="small muted">{t('المدفوع', 'Paid')}</span><b className="mono" style={{ display: 'block', fontSize: '1.2rem' }}>{app.money(paid)}</b></div>
-        <div className="card flat"><span className="small muted">{t('المتبقي', 'Left to pay')}</span><b className="mono" style={{ display: 'block', fontSize: '1.2rem', color: due > 0 ? 'var(--color-warn, #b45309)' : 'var(--color-ok, #15803d)' }}>{app.money(due)}</b></div>
+        <div className="card flat"><span className="small muted">{t('المتبقي', 'Left to pay')}</span><b className="mono" style={{ display: 'block', fontSize: '1.2rem', color: due > 0 ? 'var(--warn)' : 'var(--ok)' }}>{app.money(due)}</b></div>
       </div>
       {total > 0 && <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((paid / total) * 100)} aria-label={t('نسبة السداد', 'Paid share')}><i style={{ width: `${Math.min(100, (paid / total) * 100)}%` }} /></div>}
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}

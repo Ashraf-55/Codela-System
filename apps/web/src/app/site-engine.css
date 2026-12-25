@@ -57,7 +57,7 @@
 .tsite[data-dv="2"] .icon-card .ico { width: 54px; height: 54px; border-radius: 16px; background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: var(--color-primary); }
 .tsite[data-dv="2"][data-cards="elevated"] .icon-card, .tsite[data-dv="2"][data-cards="elevated"] .catalog-card { box-shadow: 0 6px 22px rgba(15,30,50,.09); }
 .tsite[data-dv="2"][data-cards="flat"] .icon-card, .tsite[data-dv="2"][data-cards="flat"] .catalog-card { background: color-mix(in srgb, var(--color-primary) 6%, var(--color-background)); }
-.tsite[data-dv="2"][data-cards="outline"] .icon-card, .tsite[data-dv="2"][data-cards="outline"] .catalog-card { border: 1.5px solid color-mix(in srgb, var(--color-primary) 22%, var(--color-border, #d6dde5)); }
+.tsite[data-dv="2"][data-cards="outline"] .icon-card, .tsite[data-dv="2"][data-cards="outline"] .catalog-card { border: 1.5px solid color-mix(in srgb, var(--color-primary) 22%, var(--border)); }
 .tsite[data-dv="2"][data-cards="glass"] .icon-card, .tsite[data-dv="2"][data-cards="glass"] .catalog-card { background: color-mix(in srgb, var(--color-background) 72%, transparent); border: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent); backdrop-filter: blur(8px); }
 @media (hover: hover) { .tsite[data-dv="2"] .icon-card:hover, .tsite[data-dv="2"] .catalog-card:hover { transform: translateY(-5px); box-shadow: 0 14px 34px rgba(15,30,50,.16); } .tsite[data-dv="2"] .catalog-card:hover .thumb img { transform: scale(1.05); } }
 .tsite[data-dv="2"] .more-text { margin-top: 6px; } .tsite[data-dv="2"] .more-text summary { cursor: pointer; font-weight: 700; color: var(--color-primary); } .tsite[data-dv="2"] .more-text p { max-width: 70ch; }

@@ -37,9 +37,9 @@ export default function EstateMoney() {
       </div>
       {canMoney && (fin.error ? <ErrorBox error={fin.error} retry={fin.reload} /> : !fin.data ? <Loading /> : <>
         <section className="grid g4" aria-label={t('ملخص الشهر', 'Month summary')}>
-          <div className="card kpi"><span className="muted small">{t('المحصَّل', 'Collected')}</span><b data-testid="em-in" style={{ color: 'var(--color-success, #059669)' }}>{app.money(fin.data.collectedTotal)}</b></div>
+          <div className="card kpi"><span className="muted small">{t('المحصَّل', 'Collected')}</span><b data-testid="em-in" style={{ color: 'var(--ok)' }}>{app.money(fin.data.collectedTotal)}</b></div>
           <div className="card kpi"><span className="muted small">{t('المصروفات', 'Expenses')}</span><b data-testid="em-out">{app.money(fin.data.spentTotal)}</b></div>
-          <div className="card kpi"><span className="muted small">{t('الصافي', 'Net')}</span><b data-testid="em-net" style={{ color: fin.data.net < 0 ? 'var(--color-danger, #dc2626)' : undefined }}>{app.money(fin.data.net)}</b></div>
+          <div className="card kpi"><span className="muted small">{t('الصافي', 'Net')}</span><b data-testid="em-net" style={{ color: fin.data.net < 0 ? 'var(--danger)' : undefined }}>{app.money(fin.data.net)}</b></div>
           <div className="card kpi"><span className="muted small">{t('أقساط متأخرة', 'Overdue instalments')}</span><b data-testid="em-overdue">{app.money(fin.data.overdueTotal)}</b><span className="muted small">{fin.data.overdueCount ? <Link href="/app/collections">{t(`${fin.data.overdueCount} قسط — التحصيل`, `${fin.data.overdueCount} due — collections`)}</Link> : t('لا يوجد', 'None')}</span></div>
         </section>
         {fin.data.commissionsPending !== null && fin.data.commissionsPending > 0 && <div className="alert info" role="status">{t('عمولات مستحقة لم تُصرف بعد: ', 'Commissions waiting to be paid: ')}<b className="mono">{app.money(fin.data.commissionsPending)}</b> — <Link href="/app/commissions">{t('صرف العمولات', 'Pay commissions')}</Link></div>}

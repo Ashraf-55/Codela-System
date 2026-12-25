@@ -13,6 +13,8 @@ export function themeToCssVars(slug: ProductSlug): string {
     `--font-en:${t.fonts.en.map((x) => `"${x}"`).join(',')};}`,
     `[data-theme="dark"]{`,
     `--color-primary:${t.dark.primary};--color-on-primary:${t.dark.onPrimary};`,
-    `--color-background:${t.dark.background};--color-foreground:${t.dark.foreground};}`,
+    `--color-background:${t.dark.background};--color-foreground:${t.dark.foreground};`,
+    // the light muted grey is unreadable on a dark screen; cards and borders follow the background in globals.css
+    `--color-muted-foreground:color-mix(in srgb, ${t.dark.foreground} 72%, ${t.dark.background});}`,
   ].join('\n');
 }

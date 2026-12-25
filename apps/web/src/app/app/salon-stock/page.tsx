@@ -32,7 +32,7 @@ export default function SalonStock() {
       <section className="card stack"><div className="table-wrap"><table data-testid="stock-table"><caption className="sr-only">{t('المخزون', 'Stock')}</caption>
         <thead><tr><th scope="col">{t('الصنف', 'Product')}</th>{shown.map((c) => <th key={c.id} scope="col">{c.name}</th>)}<th scope="col">{t('الإجمالي', 'Total')}</th></tr></thead>
         <tbody>{d.products.map((p) => { const isLow = p.lowStockAt > 0 && p.total <= p.lowStockAt; return <tr key={p.id}><th scope="row" style={{ fontWeight: 600 }}><Link href={`/app/e/product/${p.id}`}>{p.name}</Link>{p.unit ? <span className="muted small"> ({p.unit})</span> : null}</th>
-          {shown.map((c) => <td key={c.id} className="mono">{p.byBranch[c.id] ?? 0}</td>)}<td className="mono" style={{ color: isLow ? 'var(--color-danger, #b91c1c)' : undefined }}><b>{p.total}</b></td></tr>; })}</tbody></table></div>
+          {shown.map((c) => <td key={c.id} className="mono">{p.byBranch[c.id] ?? 0}</td>)}<td className="mono" style={{ color: isLow ? 'var(--danger)' : undefined }}><b>{p.total}</b></td></tr>; })}</tbody></table></div>
         {!d.products.length && <p className="muted">{t('لا توجد أصناف بعد.', 'No products yet.')}</p>}</section>
       {app.can('inventory.create') && d.products.length > 0 && cols.length > 1 && <form className="card stack" onSubmit={move} aria-labelledby="tr-h"><h2 id="tr-h" style={{ margin: 0, fontSize: '1.1rem' }}>{t('نقل بين الفروع', 'Move between branches')}</h2>
         {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role="status">{msg.text}</div>}

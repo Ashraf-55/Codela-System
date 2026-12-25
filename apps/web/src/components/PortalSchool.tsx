@@ -68,7 +68,7 @@ export function TeacherCard({ site, locale, currency }: { site?: string; locale:
   async function held(c: Cls) { setBusy(c.id); setMsg(null); try { await pcall(`/teacher/classes/${c.id}/held`, site, 'POST'); setMsg({ ok: true, text: t('سُجّلت الحصة كمُنفّذة.', 'The class is marked as held.') }); await load(); } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } finally { setBusy(''); } }
   const upcoming = rows.filter((c) => c.date >= today); const past = rows.filter((c) => c.date < today).reverse();
   const row = (c: Cls) => { const marked = Object.keys(c.attendance).length; const canMark = c.date <= today && c.status !== 'cancelled'; return (
-    <li key={c.id} className="stack" style={{ borderBottom: '1px solid var(--line, #e5e7eb)', paddingBottom: 8 }} data-testid={`class-${c.date}-${c.startTime}`}>
+    <li key={c.id} className="stack" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 8 }} data-testid={`class-${c.date}-${c.startTime}`}>
       <div className="row between" style={{ flexWrap: 'wrap', gap: 6 }}>
         <span><b>{day(c.date, locale)}</b> <span className="mono ltr">{c.startTime}–{c.endTime}</span> · {c.group ?? c.student}{c.room ? ` · ${c.room}` : ''}</span>
         <span className="row" style={{ gap: 6 }}><span className={`badge ${c.status === 'held' ? 'ok' : c.status === 'cancelled' ? 'bad' : 'info'}`}>{enumLabel(c.status, locale)}</span>

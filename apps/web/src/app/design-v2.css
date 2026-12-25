@@ -1,5 +1,5 @@
 /* ===== Codela design v2 — per-product identity (dashboard + tenant website). Loaded after globals.css. ===== */
-:root { --sb-bg: #0f1b2d; --sb-fg: #cfd9e6; --sb-muted: #a9b8cb; --sb-active: rgba(255,255,255,.12); --sb-accent: var(--color-primary); --head-font: inherit; --head-weight: 800; --head-tracking: -.02em; --head-case: none;
+:root { --head-font: inherit; --head-weight: 800; --head-tracking: -.02em; --head-case: none;
   --shadow: 0 1px 2px rgba(15,27,45,.05), 0 10px 30px -14px rgba(15,27,45,.22); --ring: color-mix(in srgb, var(--color-primary) 35%, transparent); }
 h1, h2, h3, .tsite h1, .tsite h2, .tsite h3 { font-family: var(--head-font); font-weight: var(--head-weight); letter-spacing: var(--head-tracking); text-transform: var(--head-case); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 4px var(--ring); }
@@ -119,9 +119,9 @@ tbody tr { transition: background .1s; } tbody tr:hover { background: color-mix(
 .ins, .ins .grid > *, .ins .ins-kpis > * { min-width: 0; } /* wide tables scroll inside their card instead of widening the page on phones */ /* the menu takes two columns only where two fit */
 /* fleet route strip (phase 8 step 3) */
 .route { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; }
-.route-stop { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--surface-2, color-mix(in srgb, var(--fg, #111) 4%, transparent)); }
+.route-stop { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--surface-2, color-mix(in srgb, var(--color-foreground) 4%, transparent)); }
 .route-stop > span:nth-child(2) { display: grid; line-height: 1.25; } .route-stop small { font-size: .75rem; }
-.route-dot { inline-size: 24px; block-size: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .75rem; font-weight: 800; background: color-mix(in srgb, var(--fg, #111) 10%, transparent); }
+.route-dot { inline-size: 24px; block-size: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .75rem; font-weight: 800; background: color-mix(in srgb, var(--color-foreground) 10%, transparent); }
 .route-stop.done .route-dot { background: var(--ok); color: #fff; } .route-stop.now { background: color-mix(in srgb, var(--color-primary) 12%, transparent); box-shadow: inset 0 0 0 1.5px var(--color-primary); }
 .route-stop.now .route-dot { background: var(--color-primary); color: #fff; }
 @keyframes route-pulse { 50% { opacity: .65; } }

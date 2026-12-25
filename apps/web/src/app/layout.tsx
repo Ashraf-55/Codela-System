@@ -5,7 +5,7 @@ import './globals.css';
 import './design-v2.css';
 import './site-engine.css';
 import { Providers } from '@/components/Providers';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { getLocale } from '@/lib/locale';
 import { serverApi, siteHost } from '@/lib/server-api';
 import { dirOf } from '@/lib/i18n';
@@ -20,8 +20,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const site = (await headers()).get('x-site-slug');
   const siteLang = site ? (await serverApi<{ locale?: string }>('/public/site', await siteHost(site))).data?.locale : undefined;
   const lang = siteLang === undefined ? locale : asLocale(siteLang);
+  // the chosen light / dark mode is in the first HTML, so a dark screen never opens with a white flash
+  const theme = site ? undefined : (await cookies()).get('theme')?.value;
   return (
-    <html lang={lang} dir={dirOf(lang)}>
+    <html lang={lang} dir={dirOf(lang)} data-theme={theme === 'dark' || theme === 'light' ? theme : undefined}>
       <body suppressHydrationWarning><a className="skip" href="#main">{lang === 'ar' ? 'تخطَّ إلى المحتوى' : 'Skip to content'}</a><Providers locale={locale}>{children}</Providers></body>
     </html>
   );

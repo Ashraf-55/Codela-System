@@ -19,6 +19,6 @@ export function LocaleSwitch() {
 }
 export function ThemeToggle() {
   const { t } = useI18n();
-  const flip = () => { const cur = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = cur; try { localStorage.setItem('theme', cur); } catch { /* ignore */ } };
+  const flip = () => { const cur = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = cur; document.cookie = `theme=${cur}; path=/; max-age=31536000; samesite=lax`; try { localStorage.setItem('theme', cur); } catch { /* ignore */ } };
   return <button className="btn sm" type="button" onClick={flip} aria-label={t('theme')}>◐</button>;
 }

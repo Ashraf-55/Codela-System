@@ -30,3 +30,11 @@ describe('product identity', () => {
     const used = [...readFileSync(join(SRC, 'lib/menu-icons.ts'), 'utf8').matchAll(/, '([a-z-]+)'\]/g)].map((m) => m[1]); for (const u of used) expect(ICONS[u], u).toBeDefined();
   });
 });
+
+describe('one palette for the menu and the screen', () => {
+  const css = readFileSync(join(SRC, 'app/platform.css'), 'utf8');
+  it('the dashboard menu has no fixed colour, so light / dark changes it with the rest of the screen', () => {
+    const rules = css.split('\n').filter((l) => /\.sidebar|--sb-/.test(l)); expect(rules.length).toBeGreaterThan(8);
+    for (const r of rules) for (const [rule] of r.matchAll(/[^{}]*(?:\.sidebar|--sb-)[^{}]*\{?[^{}]*\}/g)) expect(rule).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+  });
+});
