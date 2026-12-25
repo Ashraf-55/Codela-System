@@ -196,7 +196,7 @@ const simple = (key: string, module: string, en: string, ar: string, fields: Ent
 
 const MIN = (t: unknown) => { const m = /^(\d{2}):(\d{2})$/.exec(String(t ?? '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 /** One row per employee and day. Hours are computed on the server from check-in / check-out (HH:MM, business-local time). */
-const attendance: EntityDef = { key: 'attendance', module: 'attendance', labelEn: 'Attendance', labelAr: 'حضور وانصراف', titleField: '$code', subtitleField: 'date', autoCode: 'AT-', sensitive: true, filterable: ['employeeId', 'date', 'status'],
+const attendance: EntityDef = { key: 'attendance', module: 'attendance', labelEn: 'Attendance', labelAr: 'سجل الحضور', titleField: '$code', subtitleField: 'date', autoCode: 'AT-', sensitive: true, filterable: ['employeeId', 'date', 'status'],
   ownRows: { roles: [], field: 'employeeId', from: 'employee', team: DEPARTMENT_MANAGERS }, // a department manager sees their department's attendance
   fields: { employeeId: { type: 'ref', entity: 'employee', required: true }, date: { type: 'date', required: true }, checkIn: { type: 'time' }, checkOut: { type: 'time' }, status: { type: 'enum', values: ['present', 'late', 'absent', 'leave'], default: 'present' }, notes: { type: 'text' }, minutes: { type: 'int', readonly: true } },
   beforeSave: async (ctx, { data, existing }) => {

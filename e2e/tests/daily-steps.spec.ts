@@ -104,7 +104,16 @@ const TASKS: Record<string, Task[]> = {
   ],
   realestate: [
     form('add a client', 'client'),
-    form('list a property', 'property', async (b) => { await b.mk('location', { name: 'Nasr City', governorate: 'cairo', city: 'Cairo' }); await b.mk('propertyType', { name: 'Apartment' }); }, async (s) => { for (const l of [/^النوع$|^Type$/, /^المحافظة$|^Governorate$/, /^المدينة$|^City$/, /^المنطقة$|^Area$/]) await s.pick(s.page.locator('form').getByRole('combobox', { name: l }).first()); }),
+    // a property is added with its short wizard (every "add property" entry opens it); it saves from the first step
+    { name: 'list a property', setup: async (b) => { await b.mk('location', { name: 'Nasr City', governorate: 'cairo', city: 'Cairo' }); await b.mk('propertyType', { name: 'Apartment' }); },
+      run: async (s) => {
+        await s.menu('/app/property-new'); await s.page.waitForURL(/\/app\/property-new$/);
+        const field = (re: RegExp) => s.page.locator('main label').filter({ hasText: re }).locator('select, input').first();
+        await s.pick(field(/نوع العقار|Property type/)); await s.fill(field(/^(السعر|Price)$/), '1500000');
+        await s.pick(s.page.getByTestId('loc-gov')); await s.pick(s.page.getByTestId('loc-city')); // the city's only area fills in
+        await s.click(s.page.getByRole('button', { name: /^(حفظ ونشر الآن|Save & publish now)$/ }));
+        await s.page.waitForURL((u) => /\/app\/e\/property\/[^/]+$/.test(u.pathname) && !u.pathname.endsWith('/new'), { timeout: 20_000 });
+      } },
     form('schedule a viewing', 'viewing', async (b) => { await b.mk('lead', { name: 'Viewing Lead', phone: '01055500033' }); }, async (s) => { await s.pick(s.page.locator('form').getByRole('combobox', { name: /^(العقار|Property)$/ })); }), // the property listed in the task before
   ],
   ecommerce: [

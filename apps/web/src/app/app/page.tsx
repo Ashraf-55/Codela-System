@@ -7,6 +7,7 @@ import { useI18n } from '@/components/Providers';
 import { ReportCard, num, type ReportMeta } from '@/components/app/ReportCard';
 import { MyTasks } from '@/components/app/MyTasks';
 import { useEffect, useState } from 'react';
+import { newRecordHref } from '@/lib/new-record';
 
 interface Dash { kpis: Record<string, number>; labels: Record<string, { en: string; ar: string; money: boolean; percent?: boolean }>; reports: ReportMeta[]; scoped?: string[] }
 
@@ -30,7 +31,7 @@ function GettingStarted() {
       let pub = false; if (app.can('tenant.settings')) try { pub = !!(await api<{ publishedAt: string | null }>('/tenant/site')).data.publishedAt; } catch { /* no site permission */ } if (live) { setDone(out); setPublished(pub); } })();
     return () => { live = false; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (hide || !done || published === null) return null;
-  const steps = [{ ok: published, href: '/app/site', text: t('خصّص موقعك وانشره', 'Customise and publish your website') }, ...keys.map((k) => ({ ok: !!done[k], href: `/app/e/${k}/new`, text: `${t('أضف', 'Add')}: ${app.label(app.entity(k)!)}` }))];
+  const steps = [{ ok: published, href: '/app/site', text: t('خصّص موقعك وانشره', 'Customise and publish your website') }, ...keys.map((k) => ({ ok: !!done[k], href: newRecordHref(k), text: `${t('أضف', 'Add')}: ${app.label(app.entity(k)!)}` }))];
   const left = steps.filter((x) => !x.ok).length; if (!left) return null;
   return (
     <section className="card stack" aria-label={t('ابدأ من هنا', 'Getting started')}><div className="row between"><h3 style={{ margin: 0 }}>{t('ابدأ من هنا', 'Getting started')} <span className="badge info">{steps.length - left}/{steps.length}</span></h3><button className="btn sm" onClick={() => setHide(true)} aria-label={t('إخفاء', 'Dismiss')}>✕</button></div>
@@ -46,7 +47,7 @@ export default function Dashboard() {
     <>
       <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('dashboard')} · {app.me.tenant.name}</h1>
         <div className="row">{(QUICK[app.me.tenant.productSlug] ?? []).filter((q) => !q.href.includes('/e/') || app.entity(q.href.split('/')[3])?.canCreate).map((q, i) => <Link key={q.href} className={`btn sm${i === 0 ? ' primary' : ''}`} href={q.href}>{locale === 'ar' ? q.ar : q.en}</Link>)}
-          {!QUICK[app.me.tenant.productSlug] && app.entities.filter((e) => e.canCreate).slice(0, 3).map((e) => <Link key={e.key} className="btn sm primary" href={`/app/e/${e.key}/new`}>+ {app.label(e)}</Link>)}</div></div>
+          {!QUICK[app.me.tenant.productSlug] && app.entities.filter((e) => e.canCreate).slice(0, 3).map((e) => <Link key={e.key} className="btn sm primary" href={newRecordHref(e.key)}>+ {app.label(e)}</Link>)}</div></div>
       {app.can('tenant.settings') && <GettingStarted />}
       {d.scoped?.includes('task') && <MyTasks />}
       <div className="grid g4">{Object.entries(d.kpis).map(([k, v]) => <div key={k} className="card kpi"><span>{d.labels[k][locale]}</span><b className="mono">{d.labels[k].money ? app.money(v) : num(v, locale)}{d.labels[k].percent && (locale === 'ar' ? '٪' : '%')}</b></div>)}</div>

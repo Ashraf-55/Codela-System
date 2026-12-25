@@ -111,7 +111,7 @@ export const shootRequest: EntityDef = { key: 'shootRequest', module: 'shoots', 
   beforeSave: async (ctx, { data, existing }) => {
     await sameClient(ctx, data.projectId, data.customerId); const to = String(data.status ?? 'requested');
     if (existing) step(ctx, 'shoot request', { requested: ['scheduled', 'cancelled'], scheduled: ['done', 'cancelled', 'requested'] }, String(existing.data.status), to);
-    if (to === 'scheduled' && (!data.date || !data.time || !data.photographerId)) ctx.fail(400, 'VALIDATION_ERROR', 'A scheduled shoot needs a date, a time and a photographer');
+    if (to === 'scheduled' && (!data.date || !data.time || !data.photographerId)) ctx.fail(400, 'VALIDATION_ERROR', 'A scheduled shoot needs a date, a time and a photographer', ['date', 'time', 'photographerId']);
     if (data.photographerId && data.date && data.time && ['requested', 'scheduled'].includes(to) && (await ctx.find('shootRequest', { photographerId: data.photographerId, date: data.date, time: data.time })).some((x: RecordRow) => x.id !== existing?.id && ['requested', 'scheduled'].includes(String(x.data.status)))) ctx.fail(409, 'SLOT_TAKEN', 'This photographer already has a shoot at that time');
   } };
 

@@ -78,7 +78,7 @@ function hookCtx(c: Ctx, db: Db): HookCtx {
       const next = (await getRecord(db, c.tenantId, id))!; await reindex(db, c.tenantId, def, next); return await recordEvent(c, db, def, 'updated', next, cur) ? await getRecord(db, c.tenantId, id) ?? next : next; // a status a hook moves (an invoice paid by its payment) is an event too
     },
     remove: async (id) => { await db.delete(records).where(and(eq(records.id, id), eq(records.tenantId, c.tenantId))); },
-    fail: (status, code, message, field) => { const e = new HttpError(status, code, message, field ? { [field]: [message] } : undefined); if (field) { e.fieldCodes = { [field]: code }; e.fieldMessages = { [field]: { ar: '', en: message } }; /* the Arabic is filled in where errors are sent (app.ts), as for the error's own message */ } throw e; },
+    fail: (status, code, message, field) => { const fs = field === undefined ? [] : typeof field === 'string' ? [field] : [...field]; const e = new HttpError(status, code, message, fs.length ? Object.fromEntries(fs.map((f) => [f, [message]])) : undefined); if (fs.length) { e.fieldCodes = Object.fromEntries(fs.map((f) => [f, code])); e.fieldMessages = Object.fromEntries(fs.map((f) => [f, { ar: '', en: message }])); /* the Arabic is filled in where errors are sent (app.ts), as for the error's own message */ } throw e; },
   };
   return self;
 }

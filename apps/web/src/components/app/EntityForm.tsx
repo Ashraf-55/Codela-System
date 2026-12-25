@@ -86,7 +86,7 @@ export function EntityForm({ def, record, prefill, onSaved }: { def: EntityMeta;
     return <input id={id} type={inputType(f.type)} inputMode={f.type === 'int' || f.type === 'money' ? 'decimal' : undefined} className={['email', 'phone', 'url', 'money', 'int', 'date', 'time', 'datetime'].includes(f.type) ? 'ltr' : undefined} value={v ?? ''} onChange={(e) => on(e.target.value)} onBlur={k === 'phone' || k === 'email' ? () => void checkDup() : undefined} />;
   };
   const renderField = ([k, f]: [string, FieldMeta]) => {
-    if (k === 'address' && f.type === 'string') return <AddressField key={k} value={String(vals[k] ?? '')} onChange={(v) => set(k, v)} error={errs[k]} />;
+    if (k === 'address' && f.type === 'string' && !f.contactOf) return <AddressField key={k} value={String(vals[k] ?? '')} onChange={(v) => set(k, v)} error={errs[k]} />;
     if (f.type === 'lines') return (
           <fieldset key={k} className="card flat" style={{ gridColumn: '1 / -1' }}><legend>{fieldLabel(k, locale, f)}</legend>
             <div className="stack">{(vals[k] as Raw[]).map((row, i) => (
@@ -96,6 +96,11 @@ export function EntityForm({ def, record, prefill, onSaved }: { def: EntityMeta;
               <div><button type="button" className="btn sm" onClick={() => set(k, [...(vals[k] as Raw[]), Object.fromEntries(Object.entries(f.fields ?? {}).map(([sk, sf]) => [sk, sf.default !== undefined ? toRaw(sf, sf.default, app.currency) : sf.type === 'bool' ? false : '']))])}>{t('addRow')}</button></div>
               {errs[k] && <span className="err" role="alert">{errs[k].join(', ')}</span>}</div></fieldset>
     );
+    if (f.contactOf) { // an e-mail or a mobile number, by the chosen channel: one plain input named for what it holds
+      const mail = vals[f.contactOf] === 'email';
+      return <label key={k} className="field" htmlFor={`f-${k}`}>{mail ? (locale === 'ar' ? 'البريد الإلكتروني' : 'E-mail') : (locale === 'ar' ? 'رقم الموبايل' : 'Mobile number')}{f.required && ' *'}
+        <input id={`f-${k}`} type={mail ? 'email' : 'tel'} inputMode={mail ? 'email' : 'tel'} className="ltr" value={vals[k] ?? ''} onChange={(e) => set(k, e.target.value)} />{errs[k] && <span className="err" role="alert">{errs[k].join(', ')}</span>}</label>;
+    }
     return (
           <label key={k} className="field" htmlFor={`f-${k}`}>{fieldLabel(k, locale, f)}{f.required && ' *'}{control(k, f, vals[k], (v) => set(k, v), `f-${k}`)}
             {f.type === 'money' && <span className="hint">{app.currency}</span>}{errs[k] && <span className="err" role="alert">{errs[k].join(', ')}</span>}</label>

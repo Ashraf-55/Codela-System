@@ -98,7 +98,7 @@ const viewing: EntityDef = { key: 'viewing', module: 'viewings', labelEn: 'Viewi
     status: { type: 'enum', values: ['requested', 'scheduled', 'done', 'no_show', 'cancelled'], default: 'requested' } },
   beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') {
-      if (!!data.propertyId === !!data.unitId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of propertyId or unitId');
+      if (!!data.propertyId === !!data.unitId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of propertyId or unitId', ['propertyId', 'unitId']);
       const t = (await ctx.get(String(data.propertyId ?? data.unitId)))!; if (t.entityType === 'property') await releaseExpiredHolds(ctx, t.id);
       if (!['available', 'held'].includes(String((await ctx.get(t.id))!.data.status))) ctx.fail(409, 'NOT_AVAILABLE', 'This property/unit is not available for viewing');
       if (!['requested', 'scheduled'].includes(String(data.status ?? 'requested'))) ctx.fail(409, 'INVALID_TRANSITION', 'New viewings are requested or scheduled');
@@ -108,7 +108,7 @@ const viewing: EntityDef = { key: 'viewing', module: 'viewings', labelEn: 'Viewi
       if (data.propertyId !== existing!.data.propertyId || data.unitId !== existing!.data.unitId) ctx.fail(409, 'IMMUTABLE', 'The viewed property cannot be changed');
     }
     if (data.status === 'scheduled') { // a scheduled viewing needs a broker and a time, and a broker cannot be in two places at once
-      if (!data.brokerId || !data.startTime) ctx.fail(400, 'VALIDATION_ERROR', 'A scheduled viewing needs a broker and a start time');
+      if (!data.brokerId || !data.startTime) ctx.fail(400, 'VALIDATION_ERROR', 'A scheduled viewing needs a broker and a start time', ['brokerId', 'startTime']);
       const clash = (await ctx.find('viewing', { brokerId: data.brokerId, date: data.date, startTime: data.startTime, status: 'scheduled' })).filter((v) => v.id !== existing?.id);
       if (clash.length) ctx.fail(409, 'BROKER_BUSY', 'This broker already has a viewing at that time');
     }
@@ -134,7 +134,7 @@ const saleDeal: EntityDef = { key: 'saleDeal', module: 'sales', labelEn: 'Sale d
     price: { type: 'money', min: 1, required: true }, status: { type: 'enum', values: ['reserved', 'contracted', 'completed', 'cancelled'], default: 'reserved' }, completedAt: { type: 'datetime', readonly: true }, notes: { type: 'text' } },
   beforeSave: async (ctx, { action, data, existing }) => {
     if (action === 'create') {
-      if (!!data.propertyId === !!data.unitId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of propertyId or unitId');
+      if (!!data.propertyId === !!data.unitId) ctx.fail(400, 'VALIDATION_ERROR', 'Provide exactly one of propertyId or unitId', ['propertyId', 'unitId']);
       const t = await target(ctx, data);
       if (t.entityType === 'property') await buyable(ctx, t.id, data.clientId); // available, or held for this same client
       else if (t.data.status !== 'available') ctx.fail(409, 'NOT_AVAILABLE', 'This property/unit is not available for sale');

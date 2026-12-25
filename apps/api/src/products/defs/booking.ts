@@ -231,7 +231,7 @@ export const booking: ProductDef = {
       const pol = (await ctx.find('policy', { active: true })).sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0];
       const hoursLeft = await minutesUntilLocal(ctx, String(a!.data.date), String(a!.data.startTime)) / 60;
       if (pol && hoursLeft < Number(pol.data.freeCancelHours ?? 0)) ctx.fail(409, 'TOO_LATE_TO_CHANGE', 'This booking is too close to its start time to be rescheduled online');
-      const date = String(b.date ?? ''), time = String(b.startTime ?? ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) ctx.fail(400, 'VALIDATION_ERROR', 'date and startTime are required');
+      const date = String(b.date ?? ''), time = String(b.startTime ?? ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) ctx.fail(400, 'VALIDATION_ERROR', 'date and startTime are required', ['date', 'startTime']);
       await checkRules(ctx, date, time);
       const staffId = b.staffId ? String(b.staffId) : String(a!.data.staffId);
       const ids = (a!.data.items as { serviceId: string }[] | undefined)?.map((i) => i.serviceId) ?? [String(a!.data.serviceId)];
@@ -244,7 +244,7 @@ export const booking: ProductDef = {
     { key: 'hold', method: 'POST', write: true, status: 201, handler: async (ctx, b) => {
       const ids = idsOf(b); const date = String(b.date ?? ''), time = String(b.startTime ?? '');
       if (!ids.length) ctx.fail(400, 'REFERENCE_NOT_FOUND', 'Unknown service');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) ctx.fail(400, 'VALIDATION_ERROR', 'date and startTime are required');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) ctx.fail(400, 'VALIDATION_ERROR', 'date and startTime are required', ['date', 'startTime']);
       const svcs = await serviceList(ctx, ids); await checkRules(ctx, date, time);
       const staffId = b.staffId ? String(b.staffId) : (await computeSlots(ctx, ids, date)).find((x) => x.slots.includes(time))?.staffId;
       if (!staffId) ctx.fail(409, 'NO_AVAILABILITY', 'No staff member is available at this time');
