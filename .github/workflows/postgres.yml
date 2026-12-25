@@ -1,0 +1,30 @@
+# H-5 (experimental): the suite on a real PostgreSQL. SQLite (verify.yml) stays the supported database.
+name: postgres
+on:
+  workflow_dispatch:
+  push:
+    paths: ['packages/db/**', 'apps/api/src/**', '.github/workflows/postgres.yml']
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: t, POSTGRES_PASSWORD: t, POSTGRES_DB: t }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10 --shm-size=256m
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Suite on PostgreSQL (files that test the SQLite engine itself are left out)
+        env: { TEST_PG_URL: 'postgres://t:t@127.0.0.1:5432/t' }
+        run: >
+          npx vitest run --testTimeout=30000 --hookTimeout=60000
+          --exclude '**/backup.test.ts' --exclude '**/performance.test.ts' --exclude '**/upgrade*.test.ts'
+          --exclude '**/schema-integrity.test.ts' --exclude '**/pg-migrate.test.ts' --exclude '**/tenant-scope.test.ts'
+          --exclude '**/node_modules/**'

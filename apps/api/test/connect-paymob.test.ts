@@ -8,6 +8,7 @@ import { createApp } from '../src/app';
 import { PaymobClient, computePaymobHmac, computePaymobRedirectHmac, parsePaymobRedirect } from '../src/providers/paymob';
 import { getEntitlements } from '../src/entitlements';
 import { tenantClient } from './_helpers';
+import { getOne } from '@codela/db';
 
 /*
  * Paymob (Accept, classic API) against an IN-PROCESS FAKE of Paymob's documented endpoints. These tests prove our side
@@ -59,7 +60,7 @@ describe('Paymob client against the fake Paymob server', () => {
     const { app, db } = mk(); fail = '/api/auth/tokens';
     const t = await tenantClient(app, 'pmx-b', 'medical'); const r = await t.post('/api/v1/tenant/subscription/checkout', { billingPeriod: 'monthly' });
     expect(r.status).toBe(502); expect(r.body.error.code).toBe('PAYMENT_PROVIDER_ERROR'); expect(JSON.stringify(r.body)).not.toContain('test-api-key');
-    expect(db.select().from(paymentTransactions).all()).toHaveLength(0); expect(db.select().from(billingInvoices).all()).toHaveLength(0);
+    expect((await db.select().from(paymentTransactions))).toHaveLength(0); expect((await db.select().from(billingInvoices))).toHaveLength(0);
     fail = null; const client = new PaymobClient({ apiKey: 'test-api-key', integrationId: 77, iframeId: 88, hmacSecret: SECRET, baseUrl: base });
     expect(await client.retrieveTransaction(5001)).toMatchObject({ id: 5001, success: true }); expect(seen.at(-1)!.auth).toBe('Bearer AUTH-T');
     expect(await client.refund(5001, 100)).toMatchObject({ is_refunded: true }); expect(seen.at(-1)!.body).toMatchObject({ auth_token: 'AUTH-T', transaction_id: 5001, amount_cents: 100 });
@@ -74,7 +75,7 @@ describe('Paymob callbacks: the HMAC is mandatory', () => {
     expect((await post(app, { ...good, amount_cents: 1 }, sign(good))).status).toBe(401); // a signed field was changed
     expect((await post(app, { ...good, id: 9 }, sign({ ...good, success: false }))).status).toBe(401);
     expect((await request(app).post(`/api/v1/webhooks/paymob?hmac=${sign(good)}`).set('content-type', 'application/json').send('not json')).status).toBe(401);
-    expect((await getEntitlements(db, c.t.tenantId)).sub.status).toBe('trialing'); expect(db.select().from(webhookEvents).all()).toHaveLength(0);
+    expect((await getEntitlements(db, c.t.tenantId)).sub.status).toBe('trialing'); expect((await db.select().from(webhookEvents))).toHaveLength(0);
     expect((await post(app, good, sign(good).toUpperCase())).status).toBe(200); // hex case does not matter
     expect((await getEntitlements(db, c.t.tenantId)).sub.status).toBe('active');
   });
@@ -82,17 +83,17 @@ describe('Paymob callbacks: the HMAC is mandatory', () => {
     const { app, db } = mk(); const c = await checkout(app, 'pmx-d'); const good = txObj(c.order, c.amount);
     const [a, b] = await Promise.all([post(app, good), post(app, good)]);
     expect([a.body.data.duplicate, b.body.data.duplicate].sort()).toEqual([false, true]);
-    expect(db.select().from(webhookEvents).all()).toHaveLength(1);
+    expect((await db.select().from(webhookEvents))).toHaveLength(1);
     expect((await post(app, txObj(c.order, c.amount, { id: 5002, success: false }))).status).toBe(200);
     expect((await getEntitlements(db, c.t.tenantId)).sub.status).toBe('active');
-    expect(db.select().from(paymentTransactions).get()!.status).toBe('succeeded'); expect(db.select().from(billingInvoices).get()!.status).toBe('paid');
+    expect((await getOne(db.select().from(paymentTransactions)))!.status).toBe('succeeded'); expect((await getOne(db.select().from(billingInvoices)))!.status).toBe('paid');
   });
   it('an unknown order is 404 (Paymob retries), a wrong currency is refused, a failure is recorded without activation', async () => {
     const { app, db } = mk(); const c = await checkout(app, 'pmx-e');
     expect((await post(app, txObj('999999', c.amount))).status).toBe(404);
     expect((await post(app, txObj(c.order, c.amount, { currency: 'USD', id: 6001 }))).status).toBe(409);
     expect((await post(app, txObj(c.order, c.amount, { success: false, id: 6002 }))).body.data).toEqual({ duplicate: false });
-    expect(db.select().from(paymentTransactions).get()!.status).toBe('failed'); expect((await getEntitlements(db, c.t.tenantId)).sub.status).not.toBe('active');
+    expect((await getOne(db.select().from(paymentTransactions)))!.status).toBe('failed'); expect((await getEntitlements(db, c.t.tenantId)).sub.status).not.toBe('active');
   });
 });
 
@@ -109,12 +110,12 @@ describe('Paymob browser return (signed GET)', () => {
     expect(forged.status).toBe(303); expect(forged.headers.location).toBe('/app/billing?payment=invalid'); expect((await getEntitlements(db, c.t.tenantId)).sub.status).toBe('trialing');
     expect((await back(app, { ...q, hmac: computePaymobRedirectHmac(q, SECRET) })).headers.location).toBe('/app/billing?payment=success');
     expect((await getEntitlements(db, c.t.tenantId)).sub.status).toBe('active');
-    expect((await post(app, txObj(c.order, c.amount))).body.data.duplicate).toBe(true); expect(db.select().from(webhookEvents).all()).toHaveLength(1);
+    expect((await post(app, txObj(c.order, c.amount))).body.data.duplicate).toBe(true); expect((await db.select().from(webhookEvents))).toHaveLength(1);
     const pend = flat(txObj(c.order, c.amount, { pending: true, success: false, id: 7 }));
     expect((await back(app, { ...pend, hmac: computePaymobRedirectHmac(pend, SECRET) })).headers.location).toBe('/app/billing?payment=pending');
     const bad = flat(txObj(c.order, c.amount - 1, { id: 8 }));
     expect((await back(app, { ...bad, hmac: computePaymobRedirectHmac(bad, SECRET) })).headers.location).toBe('/app/billing?payment=error');
-    expect(db.select().from(paymentTransactions).get()!.status).toBe('succeeded');
+    expect((await getOne(db.select().from(paymentTransactions)))!.status).toBe('succeeded');
   });
   it('without Paymob keys the return goes to Billing with an error, never a crash', async () => {
     vi.stubEnv('PAYMOB_HMAC_SECRET', ''); const { app } = mk();

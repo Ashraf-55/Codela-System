@@ -73,9 +73,9 @@ const set = async (db: Db, id: string, v: Partial<Row>) => await runQuery(db.upd
 /** One attempt at a webhook delivery row: sign, send, record the status code; after the last attempt count the failure against the endpoint. */
 export async function deliverWebhookRow(db: Db, row: Row, send: WebhookSender, now = new Date()): Promise<void> {
   const ep = await getOne(db.select().from(webhookEndpoints).where(and(eq(webhookEndpoints.id, row.toAddr), eq(webhookEndpoints.tenantId, row.tenantId))));
-  if (!ep || ep.status !== 'active') return void set(db, row.id, { status: 'failed', attempts: WEBHOOK_MAX_ATTEMPTS, lastError: ep ? 'The endpoint is switched off' : 'The endpoint was removed' });
+  if (!ep || ep.status !== 'active') return void await set(db, row.id, { status: 'failed', attempts: WEBHOOK_MAX_ATTEMPTS, lastError: ep ? 'The endpoint is switched off' : 'The endpoint was removed' });
   const secret = unseal(ep.secret); // never logged, never returned
-  if (!secret) return void set(db, row.id, { status: 'no_provider', lastError: 'Webhook signing is not configured on the server (SECRETS_KEY)' });
+  if (!secret) return void await set(db, row.id, { status: 'no_provider', lastError: 'Webhook signing is not configured on the server (SECRETS_KEY)' });
   const body = JSON.stringify(row.payload); const ts = Math.floor(now.getTime() / 1000);
   const headers = { 'content-type': 'application/json', 'user-agent': 'Codela-Webhooks/1.0', 'codela-event': row.template, 'codela-delivery': row.id, 'codela-signature': signWebhook(secret, ts, body) };
   let r: SendResult; try { r = await send(ep.url, headers, body); } catch (e) { r = { error: String((e as Error)?.message ?? e) }; }

@@ -173,6 +173,15 @@ export const tenantAddOns = sqliteTable('tenant_add_ons', {
   renewalDueAt: text('renewal_due_at'),  // when the renewal reminder was raised
 }, (t) => [uniqueIndex('tenant_addon_uq').on(t.tenantId, t.addOnKey)]);
 
+/** A platform operator's on / off override of one feature for one business; no row means the feature's default. */
+export const tenantFeatureFlags = sqliteTable('tenant_feature_flags', {
+  id: id(),
+  tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  flag: text('flag').notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (t) => [uniqueIndex('tenant_flag_uq').on(t.tenantId, t.flag)]);
+
 /** Append-only history of an add-on's lifecycle (granted, renewal_due, renewed, expired, renewal_failed, canceled). */
 export const addonEvents = sqliteTable('addon_events', {
   id: id(),
@@ -541,6 +550,7 @@ export const aiSettings = sqliteTable('ai_settings', {
   monthlyBudgetMicros: integer('monthly_budget_micros'),
   medicalConsentAt: text('medical_consent_at'),
   medicalConsentBy: text('medical_consent_by'),
+  disabledAgents: text('disabled_agents', { mode: 'json' }).$type<string[]>().notNull().default([]),
   updatedAt: updatedAt(),
 });
 /** Tokens and cost in integer micro-dollars per business per month (the cost cap). */
@@ -605,12 +615,17 @@ export const webhookEndpoints = sqliteTable('webhook_endpoints', {
 export interface AutomationTrigger { on: 'created' | 'status_changed' | 'field_matches'; field?: string; from?: string; to?: string }
 export interface AutomationCondition { field: string; op: 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'empty' | 'not_empty'; value?: string | number | boolean }
 export type AutomationValue = { value: unknown } | { from: string };
-export type AutomationAction =
+type ActionKind =
   | { type: 'notify_team'; title: string; body?: string }
   | { type: 'notify_customer'; via?: string }
+  | { type: 'delay'; days: number } // the other actions run this many days later
+  | { type: 'ai_note'; prompt: string } // a short AI note about the record goes to the team
+  | { type: 'approval' } // the rule waits for a manager before its other actions run
   | { type: 'set_field'; field: string; value: unknown }
   | { type: 'create_record'; entity: string; data: Record<string, AutomationValue> }
   | { type: 'send_webhook'; endpointId: string }; // to one of the business's webhook endpoints (Codela Connect)
+/** `otherwise`: the action belongs to the branch that runs when the rule's event happens but its conditions do not hold. */
+export type AutomationAction = ActionKind & { otherwise?: boolean };
 export const automationRules = sqliteTable('automation_rules', {
   id: id(),
   tenantId: text('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),

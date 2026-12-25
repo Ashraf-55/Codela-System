@@ -3,6 +3,7 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { createDb, records, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
+import { runQuery } from '@codela/db';
 
 /** Audit H-2: a plan's branch limit (Starter 1, Professional 3, Business 20, +2 per "extra branches" add-on) holds for NEW branches; branches a business already has are kept. */
 let db: ReturnType<typeof createDb>; let app: ReturnType<typeof createApp>;
@@ -36,7 +37,7 @@ describe('branch limit (audit H-2)', () => {
   });
   it('a business already above its limit keeps every branch and can still edit them; only a new one is refused', async () => {
     const c = await clinic('branch-three'); const now = new Date().toISOString();
-    for (const n of [1, 2, 3]) db.insert(records).values({ id: randomUUID(), tenantId: c.tenantId, entityType: 'branch', data: { name: `قديم ${n}`, address: 'x', phone: '0225550000' }, createdAt: now, updatedAt: now }).run(); // data from before the limit was enforced
+    for (const n of [1, 2, 3]) (await runQuery(db.insert(records).values({ id: randomUUID(), tenantId: c.tenantId, entityType: 'branch', data: { name: `قديم ${n}`, address: 'x', phone: '0225550000' }, createdAt: now, updatedAt: now }))); // data from before the limit was enforced
     expect((await c.branch(9)).status).toBe(403);
     const list = (await c.agent.get('/api/v1/tenant/p/branch')).body; expect(list.meta.total).toBe(3);
     expect((await c.agent.patch(`/api/v1/tenant/p/branch/${list.data[0].id}`).set('x-csrf-token', c.csrf).send({ phone: '0225559999' })).status).toBe(200);

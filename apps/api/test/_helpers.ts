@@ -1,3 +1,5 @@
+import { sql } from 'drizzle-orm';
+import { rawRun } from '@codela/db';
 import request from 'supertest';
 import { expect } from 'vitest';
 import { createDb, seedPlatform } from '@codela/db';
@@ -28,8 +30,8 @@ export async function tenantClient(app: ReturnType<typeof createApp>, slug: stri
 }
 export type TC = Awaited<ReturnType<typeof tenantClient>>;
 /** Moves a test business to a higher plan of its own product, as an upgrade would: for fixtures that need more branches than Starter's one (plan limits, audit H-2). */
-export function onTier(db: ReturnType<typeof createDb>, t: { tenantId: string }, tier: 'professional' | 'business') {
-  db.$client.prepare('update subscriptions set plan_id = (select p2.id from plans p2 where p2.tier = ? and p2.product_slug = (select p1.product_slug from plans p1 where p1.id = subscriptions.plan_id)) where tenant_id = ?').run(tier, t.tenantId);
+export async function onTier(db: ReturnType<typeof createDb>, t: { tenantId: string }, tier: 'professional' | 'business') {
+  await rawRun(db, sql`update subscriptions set plan_id = (select p2.id from plans p2 where p2.tier = ${tier} and p2.product_slug = (select p1.product_slug from plans p1 where p1.id = subscriptions.plan_id)) where tenant_id = ${t.tenantId}`);
 }
 export async function employeeAgent(app: ReturnType<typeof createApp>, owner: TC, slug: string) {
   await owner.post('/api/v1/tenant/employees', { name: 'Emp', email: `emp@${slug}.test`, password: 'Emp-Pass-1234!', role: 'employee' });

@@ -4,6 +4,7 @@ import { createDb, seedPlatform, records, parties, partyLinks, partyRoles } from
 import { eq } from 'drizzle-orm';
 import { createApp } from '../src/app';
 import { backfillParties, normEmail, normPhone, rollbackBackfill } from '../src/parties';
+import { runQuery, getOne } from '@codela/db';
 
 let db: ReturnType<typeof createDb>; let app: ReturnType<typeof createApp>;
 beforeEach(() => { db = createDb(':memory:'); seedPlatform(db); app = createApp({ db, secureCookies: false, authRateLimitMax: 1000, publicFormRateLimitMax: 1000, rootDomain: 'codela.test' }); });
@@ -84,8 +85,8 @@ describe('duplicate detection', () => {
   it('lists suggested merges for contacts sharing a phone', async () => {
     const b = await biz('md4', 'medical');
     await b.create('patient', { name: 'P1', phone: '01066666666', gender: 'male', birthDate: '1990-05-01' }, '');
-    const ctx = db.select().from(parties).all()[0];
-    db.insert(parties).values({ tenantId: ctx.tenantId, name: 'P1 copy', phone: '0106 666 6666', phoneNorm: '01066666666' }).run();
+    const ctx = (await db.select().from(parties))[0];
+    (await runQuery(db.insert(parties).values({ tenantId: ctx.tenantId, name: 'P1 copy', phone: '0106 666 6666', phoneNorm: '01066666666' })));
     const g = (await b.get('/parties/duplicates')).body.data; expect(g).toHaveLength(1); expect(g[0].kind).toBe('phone'); expect(g[0].parties).toHaveLength(2);
   });
 });
@@ -101,7 +102,7 @@ describe('merge and undo', () => {
     const { b, from, into } = await two();
     const m = await b.post('/parties/merge', { fromId: from, intoId: into }); expect(m.status).toBe(201);
     const list = (await b.get('/parties')).body.data; expect(list).toHaveLength(1); expect(list[0].roles.sort()).toEqual(['broker', 'lead']);
-    expect(db.select().from(parties).where(eq(parties.id, from)).get()!.mergedInto).toBe(into); // nothing deleted
+    expect((await getOne(db.select().from(parties).where(eq(parties.id, from))))!.mergedInto).toBe(into); // nothing deleted
   });
   it('undo restores both contacts exactly', async () => {
     const { b, from, into } = await two();
@@ -113,7 +114,7 @@ describe('merge and undo', () => {
   });
   it('refuses merging a contact into itself and across tenants', async () => {
     const { b, from } = await two(); const other = await biz('mg2', 'realestate'); await other.create('lead', { name: 'Elsewhere', phone: '01099999999' });
-    const foreign = db.select().from(parties).where(eq(parties.name, 'Elsewhere')).get()!.id;
+    const foreign = (await getOne(db.select().from(parties).where(eq(parties.name, 'Elsewhere'))))!.id;
     expect((await b.post('/parties/merge', { fromId: from, intoId: from })).status).toBe(400);
     expect((await b.post('/parties/merge', { fromId: from, intoId: foreign })).status).toBe(404);
   });
@@ -123,28 +124,28 @@ describe('backfill of existing records (no deletion, mapping table, rollback)', 
   async function legacy() {
     const b = await biz('bf1', 'realestate');
     // records that exist from before contacts: inserted straight into the table so no hook runs
-    const ins = (entityType: string, data: Record<string, unknown>) => db.insert(records).values({ tenantId: b.tenantId, entityType, data }).returning().get();
-    const l = ins('lead', { name: 'Sara', phone: '01011112222' }); const c = ins('client', { name: 'Sara', phone: '+201011112222' }); const o = ins('client', { name: 'Omar', phone: '01033334444' });
-    ins('client', { phone: '01000000000' }); // no name: skipped
+    const ins = async (entityType: string, data: Record<string, unknown>) => (await getOne(db.insert(records).values({ tenantId: b.tenantId, entityType, data }).returning()));
+    const l = (await ins('lead', { name: 'Sara', phone: '01011112222' })); const c = (await ins('client', { name: 'Sara', phone: '+201011112222' })); const o = (await ins('client', { name: 'Omar', phone: '01033334444' }));
+    (await ins('client', { phone: '01000000000' })); // no name: skipped
     return { b, l, c, o };
   }
   it('dry run changes nothing', async () => {
     await legacy(); const s = await backfillParties(db, 'dry', { apply: false });
-    expect(s.linked).toBe(3); expect(db.select().from(parties).all()).toHaveLength(0); expect(db.select().from(partyLinks).all()).toHaveLength(0);
+    expect(s.linked).toBe(3); expect((await db.select().from(parties))).toHaveLength(0); expect((await db.select().from(partyLinks))).toHaveLength(0);
   });
   it('apply links every record, merges same phone, leaves records untouched, is idempotent', async () => {
-    const { l } = await legacy(); const before = JSON.stringify(db.select().from(records).all());
+    const { l } = await legacy(); const before = JSON.stringify((await db.select().from(records)));
     const s = await backfillParties(db, 'b1', { apply: true });
     expect(s).toMatchObject({ scanned: 4, linked: 3, createdParties: 2, reused: 1, skipped: 1 });
-    expect(db.select().from(partyLinks).all()).toHaveLength(3); expect(db.select().from(partyRoles).all()).toHaveLength(3);
-    expect(JSON.stringify(db.select().from(records).all())).toBe(before);
+    expect((await db.select().from(partyLinks))).toHaveLength(3); expect((await db.select().from(partyRoles))).toHaveLength(3);
+    expect(JSON.stringify((await db.select().from(records)))).toBe(before);
     const again = await backfillParties(db, 'b2', { apply: true }); expect(again.linked).toBe(0);
-    expect(db.select().from(partyLinks).where(eq(partyLinks.recordId, l.id)).get()!.entityType).toBe('lead');
+    expect((await getOne(db.select().from(partyLinks).where(eq(partyLinks.recordId, l.id))))!.entityType).toBe('lead');
   });
   it('rollback removes exactly what that batch created', async () => {
     await legacy(); await backfillParties(db, 'b1', { apply: true });
     const r = await rollbackBackfill(db, 'b1'); expect(r).toEqual({ links: 3, roles: 3, parties: 2 });
-    expect(db.select().from(parties).all()).toHaveLength(0); expect(db.select().from(records).all().length).toBe(4);
+    expect((await db.select().from(parties))).toHaveLength(0); expect((await db.select().from(records)).length).toBe(4);
   });
 });
 

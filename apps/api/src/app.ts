@@ -1,3 +1,5 @@
+import { pgOf } from '@codela/db';
+import { isUniqueViolation } from '@codela/db';
 import './async-routes'; // async handlers: a rejected promise reaches the error handler (Express 5 behaviour)
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { logLine, requestLog, type LogSink } from './request-log';
@@ -11,7 +13,7 @@ import { addOns, addonEvents, auditLogs, leads, memberships, notifications, plan
 import { applyEvent, startTrial, SUPPORTED_CURRENCIES, SUPPORTED_LOCALES, SYSTEM_ROLES } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
 import { translateMessage } from './messages-ar';
-import { dbHealth } from './perf';
+import { dbHealth, pgHealth } from './perf';
 import { CSRF_COOKIE, DEFAULT_IDLE_MINUTES, SESSION_COOKIE, authenticate, requirePermission } from './auth';
 import { csrfFor, hashPassword, newToken, sha256 } from './security';
 import * as S from './schemas';
@@ -21,6 +23,7 @@ import { z } from 'zod';
 import { defaultResolveTxt, siteRouters, type ResolveTxt } from './site';
 import { platformRouter } from './platform-admin';
 import { dispatchQueued, outboxRouter, type Providers } from './outbox';
+import { requireFeature } from './feature-flags';
 import { developersRouter } from './connect/routes';
 import { applyPaymentResult, billingRouters, resolveGateways, startCheckout, type ProviderChoice } from './billing';
 import { getProduct } from './products/registry';
@@ -69,7 +72,6 @@ export interface AppOptions { globalRateLimitMax?: number; providers?: Providers
   /** Phase 5: where the rate limiters count: 'memory' (one instance, the default) or 'database' (shared by every instance); default RATE_LIMIT_STORE. */ rateLimitStore?: RateLimitStoreKind;
   /** P1-3: platform staff must turn on two-step sign-in (default on; PLATFORM_MFA_REQUIRED=0 turns it off, local development only). */ platformMfaRequired?: boolean }
 
-const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
 
 export function createApp(opts: AppOptions) {
   const { db } = opts;
@@ -121,7 +123,7 @@ export function createApp(opts: AppOptions) {
 
   const api = express.Router();
   api.get('/health', (_req, res) => res.json({ data: { status: 'ok' } }));
-  api.get('/health/db', (_req, res, next) => { try { res.json({ data: dbHealth(db) }); } catch (e) { next(e); } });
+  api.get('/health/db', async (_req, res, next) => { try { res.json({ data: pgOf(db) ? await pgHealth(db) : dbHealth(db) }); } catch (e) { next(e); } });
   // Readiness: proves the database answers (use for load-balancer / uptime checks); /health only proves the process is up.
   api.get('/ready', async (_req, res) => { try { await rawGet(db, sql`select 1 as ok`); res.json({ data: { status: 'ready' } }); } catch { res.status(503).json({ error: { code: 'NOT_READY', message: 'Database unavailable' } }); } });
 
@@ -160,7 +162,7 @@ export function createApp(opts: AppOptions) {
       res.status(201).json({ data: { tenant: { id: result.tenant.id, slug: result.tenant.slug, name: result.tenant.name, productSlug: result.tenant.productSlug },
         user: { id: result.user.id, email: result.user.email, name: result.user.name }, csrfToken } });
     } catch (e) {
-      if (isUnique(e)) {
+      if (isUniqueViolation(e)) {
         const m = String((e as Error).message); logLine({ level: 'warn', msg: 'register-business unique violation', requestId: req.requestId, error: m });   // shows which constraint really failed
         return next(conflict(/users\.email/.test(m) ? 'Email already registered' : /tenants\.slug/.test(m) ? 'Business address already taken' : 'Registration conflict (see API log)'));
       }
@@ -222,7 +224,7 @@ export function createApp(opts: AppOptions) {
       await indexCustomer(req.auth!.tenantId, row);
       await audit('customer.created', req.auth!.tenantId, req.auth!.userId, 'customer', row.id);
       res.status(201).json({ data: row });
-    } catch (e) { next(isUnique(e) ? conflict('Customer reference already exists') : e); }
+    } catch (e) { next(isUniqueViolation(e) ? conflict('Customer reference already exists') : e); }
   });
   cust.patch('/:id', requirePermission('customers.update'), async (req, res, next) => {
     try {
@@ -234,7 +236,7 @@ export function createApp(opts: AppOptions) {
       const updated = (await s.get(String(req.params.id)))!;
       await indexCustomer(req.auth!.tenantId, updated);
       res.json({ data: updated });
-    } catch (e) { next(isUnique(e) ? conflict('Customer reference already exists') : e); }
+    } catch (e) { next(isUniqueViolation(e) ? conflict('Customer reference already exists') : e); }
   });
   cust.delete('/:id', requirePermission('customers.delete'), async (req, res, next) => {
     if (await scoped(db, req.auth!.tenantId).customers.remove(String(req.params.id)) === 0) return next(notFound('Customer not found'));
@@ -278,7 +280,7 @@ export function createApp(opts: AppOptions) {
   });
   authed.get('/tenant/employees', requirePermission('employees.read'), async (req, res) => {
     const rows = await db.select({ id: users.id, name: users.name, email: users.email, role: roles.name, status: memberships.status, joinedAt: memberships.createdAt }).from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId)).innerJoin(roles, eq(roles.id, memberships.roleId)).where(eq(memberships.tenantId, req.auth!.tenantId));
+      .innerJoin(users, eq(users.id, memberships.userId)).innerJoin(roles, eq(roles.id, memberships.roleId)).where(eq(memberships.tenantId, req.auth!.tenantId)).orderBy(memberships.createdAt, users.id);
     res.json({ data: rows });
   });
   authed.patch('/tenant/employees/:id', requirePermission('employees.manage'), async (req, res, next) => {
@@ -308,7 +310,7 @@ export function createApp(opts: AppOptions) {
       });
       await audit('employee.created', tenantId, req.auth!.userId, 'user', out.id);
       res.status(201).json({ data: { id: out.id, email: out.email, name: out.name, role: b.role } });
-    } catch (e) { next(isUnique(e) ? conflict('Email already registered') : e); }
+    } catch (e) { next(isUniqueViolation(e) ? conflict('Email already registered') : e); }
   });
 
 
@@ -358,10 +360,10 @@ export function createApp(opts: AppOptions) {
   authed.use(billing.authed);
   authed.use(manualPaymentTenantRouter(db, { uploadDir }));
   authed.use(customerPaymentTenantRouter(db, { uploadDir }));
-  fleetDriverRoutes(authed, db, { uploadDir, hashPassword, assertWithinLimit, audit, isUnique });
+  fleetDriverRoutes(authed, db, { uploadDir, hashPassword, assertWithinLimit, audit, isUnique: isUniqueViolation });
   buildRoutes(authed, db);
   authed.use(outboxRouter(db, providers));
-  authed.use('/tenant/developers', developersRouter(db, providers)); // Codela Connect: API keys and webhooks (Settings → Developers)
+  authed.use('/tenant/developers', requireFeature(db, 'developers'), developersRouter(db, providers)); // Codela Connect: API keys and webhooks (Settings → Developers)
   authed.use('/tenant', automationRouter(db));
   authed.use('/tenant', customFieldsRouter(db, productOf));
   authed.use('/tenant', reportBuilderRouter(db, productOf));
@@ -369,7 +371,7 @@ export function createApp(opts: AppOptions) {
   authed.use('/tenant/auto/eta', etaRouter(db));
   // Codela AI: its tools run the routes below as the signed-in user, through the same guard and router stack as a browser request
   const inner = express.Router(); inner.use('/tenant', async (req, res, next) => await writableGuard(req, res, next)); inner.use(authed);
-  authed.use('/tenant/ai', aiRouter(db, { provider: opts.aiProvider === undefined ? providerFromEnv() : opts.aiProvider, dispatch: makeDispatch(inner), limiterStore: rlStore('ai') }));
+  authed.use('/tenant/ai', requireFeature(db, 'ai'), aiRouter(db, { provider: opts.aiProvider === undefined ? providerFromEnv() : opts.aiProvider, dispatch: makeDispatch(inner), limiterStore: rlStore('ai') }));
   authed.use('/tenant', productTenantRouter(db));
   authed.use('/tenant/medical', medicalRouter(db));
   authed.use('/tenant/realestate', realestateRouter(db));

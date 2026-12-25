@@ -1,3 +1,4 @@
+import { getEntitlements } from '../entitlements';
 import type Anthropic from '@anthropic-ai/sdk';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -12,14 +13,11 @@ import type { Dispatch } from './dispatch';
 import { costMicros, type AiMessage, type AiProvider } from './provider';
 import { CORE_TOOLS, ToolRefused, readable, runTool, toolsFor, type ToolCtx } from './tools';
 import { USE_CASE_TOOLS } from './use-cases';
-import { addUsage, aiAudit, decideProposal, proposalOf, reopenProposal, saveSettings, setProposalResult, settingsOf, spentMicros } from './store';
+import { AGENTS, agentTools, agentsFor } from './agents';
+import { addUsage, aiAudit, limitOf, platformBudgetMicros, decideProposal, proposalOf, reopenProposal, saveSettings, setProposalResult, settingsOf, spentMicros } from './store';
 
 const MAX_STEPS = 8; // model calls per question; a loop that keeps calling tools stops here
 const MAX_RESULT_CHARS = 24_000;
-const DEFAULT_BUDGET_USD = 20;
-/** The platform's monthly AI budget per business (AI_MONTHLY_BUDGET_USD); a business may set a lower one, never a higher one. */
-export const platformBudgetMicros = (env: NodeJS.ProcessEnv = process.env) => Math.round((Number(env.AI_MONTHLY_BUDGET_USD) > 0 ? Number(env.AI_MONTHLY_BUDGET_USD) : DEFAULT_BUDGET_USD) * 1_000_000);
-const limitOf = (own: number | null) => Math.min(own ?? Infinity, platformBudgetMicros());
 
 /**
  * Fixed per product and language: no record data, business name or user text goes in here (those reach the model only as the
@@ -41,8 +39,14 @@ function systemPrompt(p: { slug: string; entities: { key: string; labelEn: strin
 const chatBody = z.object({
   message: z.string().trim().min(1).max(2000),
   history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) }).strict()).max(12).default([]),
+  agent: z.string().max(30).optional(),
 }).strict();
 
+/** The plan's monthly AI ceiling (limits.maxAiUsdMonthly, set by Codela staff on the plan); none = no extra ceiling. */
+const planAiMicros = async (db: Db, tenantId: string) => {
+  const v = (await getEntitlements(db, tenantId, new Date(), 'none')).limits.maxAiUsdMonthly;
+  return typeof v === 'number' ? v * 1_000_000 : Number.MAX_SAFE_INTEGER;
+};
 export interface AiRouterOpts { provider: AiProvider | null; dispatch: Dispatch; perUserPerMinute?: number; /** shared counters with more than one instance (rate-limit-store.ts); undefined = in memory */ limiterStore?: import('express-rate-limit').Store }
 
 export function aiRouter(db: Db, opts: AiRouterOpts) {
@@ -53,8 +57,10 @@ export function aiRouter(db: Db, opts: AiRouterOpts) {
   r.get('/status', async (req, res, next) => {
     try {
       const t = req.auth!.tenantId; const s = await settingsOf(db, t); const p = getProduct((await tenantOf(t)).productSlug);
-      res.json({ data: { configured: !!opts.provider, enabled: s.enabled, canManage: manage(req), medical: p?.slug === 'medical', medicalConsent: !!s.medicalConsentAt,
-        budget: { limitMicros: limitOf(s.monthlyBudgetMicros), ownLimitMicros: s.monthlyBudgetMicros, platformLimitMicros: platformBudgetMicros(), spentMicros: await spentMicros(db, t) } } });
+      const agents = p ? agentsFor({ product: p, permissions: req.auth!.permissions, medicalConsent: !!s.medicalConsentAt } as ToolCtx)
+        .map((g) => ({ id: g.id, ar: g.ar, en: g.en, enabled: !s.disabledAgents.includes(g.id) })) : [];
+      res.json({ data: { agents, provider: opts.provider?.name ?? null, configured: !!opts.provider, enabled: s.enabled, canManage: manage(req), medical: p?.slug === 'medical', medicalConsent: !!s.medicalConsentAt,
+        budget: { limitMicros: Math.min(limitOf(s.monthlyBudgetMicros), await planAiMicros(db, req.auth!.tenantId)), ownLimitMicros: s.monthlyBudgetMicros, platformLimitMicros: platformBudgetMicros(), spentMicros: await spentMicros(db, t) } } });
     } catch (e) { next(e); }
   });
 
@@ -62,8 +68,9 @@ export function aiRouter(db: Db, opts: AiRouterOpts) {
   r.put('/settings', async (req, res, next) => {
     try {
       if (!manage(req)) throw forbidden();
-      const b = z.object({ enabled: z.boolean(), monthlyBudgetUsd: z.number().min(0).max(100_000).nullable(), medicalConsent: z.boolean() }).partial().strict().parse(req.body);
-      const s = await saveSettings(db, req.auth!.tenantId, req.auth!.userId, { enabled: b.enabled, medicalConsent: b.medicalConsent,
+      const b = z.object({ enabled: z.boolean(), monthlyBudgetUsd: z.number().min(0).max(100_000).nullable(), medicalConsent: z.boolean(),
+        disabledAgents: z.array(z.enum(AGENTS.map((g) => g.id) as [string, ...string[]])).max(AGENTS.length) }).partial().strict().parse(req.body);
+      const s = await saveSettings(db, req.auth!.tenantId, req.auth!.userId, { enabled: b.enabled, medicalConsent: b.medicalConsent, disabledAgents: b.disabledAgents,
         monthlyBudgetMicros: b.monthlyBudgetUsd === undefined ? undefined : b.monthlyBudgetUsd === null ? null : Math.round(b.monthlyBudgetUsd * 1_000_000) });
       await aiAudit(db, { tenantId: req.auth!.tenantId, userId: req.auth!.userId, action: 'ai.settings', meta: b });
       res.json({ data: { enabled: s.enabled, medicalConsent: !!s.medicalConsentAt, limitMicros: limitOf(s.monthlyBudgetMicros) } });
@@ -80,14 +87,19 @@ export function aiRouter(db: Db, opts: AiRouterOpts) {
       if (!product) throw notFound('This product has no management modules yet');
       const s = await settingsOf(db, a.tenantId);
       if (!s.enabled) throw new HttpError(403, 'AI_DISABLED', 'The AI assistant is turned off for this business');
-      const b = chatBody.parse(req.body); const limit = limitOf(s.monthlyBudgetMicros);
+      const b = chatBody.parse(req.body); const limit = Math.min(limitOf(s.monthlyBudgetMicros), await planAiMicros(db, req.auth!.tenantId));
       if (await spentMicros(db, a.tenantId) >= limit) {
         await aiAudit(db, { tenantId: a.tenantId, userId: a.userId, action: 'ai.refused', meta: { reason: 'budget', limitMicros: limit } });
         throw new HttpError(429, 'AI_BUDGET_REACHED', 'This month\'s AI budget for your business is used up');
       }
       const ctx: ToolCtx = { req, db, dispatch: opts.dispatch, product, tenantId: a.tenantId, userId: a.userId, permissions: a.permissions, medicalConsent: !!s.medicalConsentAt, currency: t.currency, proposals: [] };
-      const { defs, wire } = toolsFor(ctx, [...CORE_TOOLS, ...USE_CASE_TOOLS]);
-      const system = systemPrompt({ slug: product.slug, entities: readable(ctx) });
+      const agent = b.agent ? agentsFor(ctx).find((g) => g.id === b.agent) : undefined;
+      if (b.agent && !agent) throw notFound('This agent is not available to you');
+      if (agent && s.disabledAgents.includes(agent.id)) throw new HttpError(403, 'AI_AGENT_OFF', 'This agent is switched off for your business');
+      const picked = agent ? agentTools(ctx, agent) : { tools: [...CORE_TOOLS, ...USE_CASE_TOOLS], view: ctx };
+      const { defs, wire } = toolsFor(ctx, picked.tools);
+      const system = systemPrompt({ slug: product.slug, entities: readable(picked.view) })
+        + (agent ? `\nYou are working as the ${agent.en}: stay on its subject and say so when a question is outside it.` : '');
       const today = (await tenantLocalNow({ db, tenantId: a.tenantId, now: new Date() })).date;
       const messages: AiMessage[] = [...b.history.map((h) => ({ role: h.role, content: h.text })), { role: 'user', content: `[today: ${today}]\n${b.message}` }];
       if (messages[0]?.role !== 'user') messages.shift();
@@ -115,7 +127,7 @@ export function aiRouter(db: Db, opts: AiRouterOpts) {
             content = JSON.stringify({ error: x.code, status: x.status, message: x.message }); calls.push({ name: u.name, ok: false, code: x.code });
           }
           if (content.length > MAX_RESULT_CHARS) content = content.slice(0, MAX_RESULT_CHARS) + '…[truncated: ask for a narrower list]';
-          await aiAudit(db, { tenantId: a.tenantId, userId: a.userId, action: 'ai.tool', entity: 'ai', meta: { tool: u.name, ok: !isError, code: calls.at(-1)?.code, entity: (u.input as { entity?: unknown })?.entity ?? null } });
+          await aiAudit(db, { tenantId: a.tenantId, userId: a.userId, action: 'ai.tool', entity: 'ai', meta: { agent: agent?.id, tool: u.name, ok: !isError, code: calls.at(-1)?.code, entity: (u.input as { entity?: unknown })?.entity ?? null } });
           results.push({ type: 'tool_result' as const, tool_use_id: u.id, content, is_error: isError });
         }
         messages.push({ role: 'user', content: results });
@@ -127,7 +139,7 @@ export function aiRouter(db: Db, opts: AiRouterOpts) {
       if (stop === 'max_tokens') reply = [reply, say('…(انقطعت الإجابة، اطلب إجابة أقصر)', '…(the answer was cut off; ask for a shorter one)')].join(' ');
       for (const p of ctx.proposals) await aiAudit(db, { tenantId: a.tenantId, userId: a.userId, action: 'ai.proposal', entity: p.entity, entityId: p.id, meta: { kind: p.kind, recordId: p.recordId, fields: Object.keys(p.data) } });
       // what was asked is not stored (it may hold personal data): only its size, the tools used, tokens and cost
-      await aiAudit(db, { tenantId: a.tenantId, userId: a.userId, action: 'ai.request', meta: { model, calls: used.calls, tools: calls, inputTokens: used.inputTokens, outputTokens: used.outputTokens, costMicros: used.costMicros, stop, chars: b.message.length, proposals: ctx.proposals.length } });
+      await aiAudit(db, { tenantId: a.tenantId, userId: a.userId, action: 'ai.request', meta: { agent: agent?.id, model, calls: used.calls, tools: calls, inputTokens: used.inputTokens, outputTokens: used.outputTokens, costMicros: used.costMicros, stop, chars: b.message.length, proposals: ctx.proposals.length } });
       res.json({ data: { reply, proposals: ctx.proposals, tools: calls, usage: { costMicros: used.costMicros, spentMicros: await spentMicros(db, a.tenantId), limitMicros: limit } } });
     } catch (e) {
       if (e instanceof HttpError || e instanceof z.ZodError) return next(e);

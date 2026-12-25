@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { fmtMoney, t, type Locale } from '@/lib/i18n';
 
 export interface Plan { id: string; tier: string; nameAr: string; nameEn: string; priceMonthly: number; priceAnnual: number; currency: string; trialDays: number; limits: Record<string, number | boolean> }
-const LIMIT_LABELS: Record<string, { ar: string; en: string }> = { maxEmployees: { ar: 'موظفون', en: 'Employees' }, maxBranches: { ar: 'فروع', en: 'Branches' }, maxRecords: { ar: 'سجلات', en: 'Records' }, storageMb: { ar: 'تخزين (MB)', en: 'Storage (MB)' }, customDomain: { ar: 'دومين مخصص', en: 'Custom domain' }, advancedReports: { ar: 'تقارير متقدمة', en: 'Advanced reports' } };
+const LIMIT_LABELS: Record<string, { ar: string; en: string }> = { maxEmployees: { ar: 'موظفون', en: 'Employees' }, maxBranches: { ar: 'فروع', en: 'Branches' }, maxRecords: { ar: 'سجلات', en: 'Records' }, maxAutomationRules: { ar: 'قواعد الأتمتة', en: 'Automation rules' }, maxApiKeys: { ar: 'مفاتيح API', en: 'API keys' }, maxWebhooks: { ar: 'روابط Webhook', en: 'Webhook endpoints' }, storageMb: { ar: 'تخزين (MB)', en: 'Storage (MB)' }, customDomain: { ar: 'دومين مخصص', en: 'Custom domain' }, advancedReports: { ar: 'تقارير متقدمة', en: 'Advanced reports' } };
 
 export function PlanCards({ plans, locale, slug }: { plans: Plan[]; locale: Locale; slug: string }) {
   if (!plans.length) return <div className="alert">{t('empty', locale)}</div>;

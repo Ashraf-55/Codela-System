@@ -59,7 +59,7 @@ describe('QR table orders and the floor', () => {
     const s = await tenantClient(ctx.app, 'rg-a', 'restaurant'); const x = await seed(s);
     const w = (await s.create('waitlistParty', { name: 'Hany', phone: '0100 222 3333', partySize: 8 })).body.data; expect(w.data.status).toBe('waiting');
     expect((await s.patch('waitlistParty', w.id, { status: 'notified' })).status).toBe(200);
-    const out = ctx.db.select().from(notificationOutbox).where(eq(notificationOutbox.template, 'table_ready')).all(); expect(out).toHaveLength(1); expect(out[0].toAddr).toBe('01002223333');
+    const out = (await ctx.db.select().from(notificationOutbox).where(eq(notificationOutbox.template, 'table_ready'))); expect(out).toHaveLength(1); expect(out[0].toAddr).toBe('01002223333');
     expect((await s.patch('waitlistParty', w.id, { status: 'seated', tableId: x.t3.id })).body.error.code).toBe('TABLE_TOO_SMALL');
     expect((await s.post(`${R}/tables/merge`, { intoId: x.t3.id, tableIds: [x.t2.id] })).status).toBe(200);
     expect((await s.get('restaurantTable', x.t2.id)).body.data.data).toMatchObject({ status: 'occupied', mergedIntoId: x.t3.id });
@@ -96,7 +96,7 @@ describe('cashier: void with a reason and merge bills', () => {
 describe('branches, purchasing, loyalty and the books', () => {
   it('a branch price replaces the menu price there only; a branch that does not sell an item refuses it', async () => {
     const s = await tenantClient(ctx.app, 'rg-a', 'restaurant'); const x = await seed(s);
-    onTier(ctx.db, s, 'professional'); // two branches: more than Starter's one
+    await onTier(ctx.db, s, 'professional'); // two branches: more than Starter's one
     const b1 = (await s.create('branch', { name: 'Nasr City' })).body.data; const b2 = (await s.create('branch', { name: 'Zayed' })).body.data;
     expect((await s.create('branchPrice', { branchId: b1.id, itemId: x.burger.id, price: 12000 })).status).toBe(201);
     expect((await s.create('branchPrice', { branchId: b1.id, itemId: x.burger.id, price: 13000 })).status).toBe(409);

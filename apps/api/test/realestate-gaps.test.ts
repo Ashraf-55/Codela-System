@@ -5,6 +5,7 @@ import { withTransaction } from '@codela/db';
 import { makeHookCtx } from '../src/products/store';
 import { productOf } from '../src/products/routes';
 import { releaseExpiredHolds } from '../src/products/defs/realestate-more';
+import { testRun } from './_db';
 
 // Estate gaps (plan 7.5): developers / phases / buildings, project units as properties, timed holds, price quotes that open the deal and its
 // instalments, the office's expenses with reversing entries, monthly targets, finance, auto-assigned leads, own-rows for sales reps, and the client portal.
@@ -48,7 +49,7 @@ describe('holds', () => {
     expect((await a.create('saleDeal', { propertyId: s.unit.id, clientId: other.id, brokerId: s.broker.id, price: 1_000_000 })).status).toBe(409);
     const pub = await request(env.app).get(`/api/v1/public/catalog/property?projectId=${s.pj.id}`).set('Host', 'est-a.codela.test'); expect(pub.body.data).toHaveLength(0);
     // time runs out: the sweeper (or the next look at the unit) frees it
-    env.db.$client.prepare(`update records set data = json_set(data, '$.expiresAt', '2000-01-01T00:00:00.000Z') where id = ?`).run(h.id);
+    (await testRun(env.db, `update records set data = json_set(data, '$.expiresAt', '2000-01-01T00:00:00.000Z') where id = ?`, h.id));
     const product = await productOf(env.db, a.tenantId); await withTransaction(env.db, async (tx) => await releaseExpiredHolds(makeHookCtx({ db: tx as never, tenantId: a.tenantId, userId: null, product }, tx as never), s.unit.id));
     expect((await a.get('unitHold', h.id)).body.data.data.status).toBe('expired'); expect((await a.get('property', s.unit.id)).body.data.data.status).toBe('available');
   });
@@ -71,7 +72,7 @@ describe('price quotes', () => {
     expect((await a.patch('priceQuote', q.id, { status: 'accepted' })).body.error.code).toBe('INVALID_TRANSITION'); // only along the flow: draft → sent → accepted
     expect((await a.patch('priceQuote', q.id, { status: 'sent' })).status).toBe(200);
     expect((await a.patch('priceQuote', q.id, { discount: 200_000 })).body.error.code).toBe('QUOTE_LOCKED');
-    const ok = (await a.patch('priceQuote', q.id, { status: 'accepted' })).body.data; expect(ok.data.dealId).toBeTruthy();
+    const ok = (await a.patch('priceQuote', q.id, { status: 'accepted' })).body.data; expect(ok.data.dealId, JSON.stringify(ok)).toBeTruthy();
     const deal = (await a.get('saleDeal', ok.data.dealId)).body.data; expect(deal.data).toMatchObject({ price: 900_000, clientId: s.client.id, status: 'reserved' });
     const inst = (await a.list('installment', `?dealId=${deal.id}&sort=dueDate&dir=asc`)).body.data as { data: { kind: string; dueDate: string; amount: number; clientId: string } }[];
     expect(inst.map((x) => [x.data.kind, x.data.dueDate, x.data.amount])).toEqual([['down_payment', '2031-01-15', 300_000], ['installment', '2031-04-15', 150_000], ['installment', '2031-07-15', 150_000], ['installment', '2031-10-15', 150_000], ['installment', '2032-01-15', 150_000]]);

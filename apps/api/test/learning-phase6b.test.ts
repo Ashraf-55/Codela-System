@@ -168,10 +168,10 @@ describe('automatic notices and child-data protection', () => {
     const past = (await c.create('classSession', klass(x, localDay(), { startTime: '16:00' }))).body.data; await c.create('classAttendance', { classSessionId: past.id, studentId: x.ali.id, status: 'absent' });
     await c.create('feeInvoice', { title: 'Fees', studentId: x.ali.id, dueDate: plusDays(-3), lines: [{ description: 'Fees', amount: 9900 }] });
     const n = await queueLearningNotices(db); expect(n).toBe(3);
-    const rows = db.select().from(notificationOutbox).all(); expect(rows.map((r) => r.toAddr)).toEqual(['h@x.test', 'h@x.test', 'h@x.test']); // Sara's guardian has not consented
+    const rows = (await db.select().from(notificationOutbox)); expect(rows.map((r) => r.toAddr)).toEqual(['h@x.test', 'h@x.test', 'h@x.test']); // Sara's guardian has not consented
     expect(rows.map((r) => r.template).sort()).toEqual(['absence_notice', 'class_reminder', 'fee_overdue']); const text = JSON.stringify(rows.map((r) => r.payload)); expect(text).toContain('Ali'); expect(text).not.toContain('Sara'); expect(text).not.toContain('9900'); expect(text).not.toContain('Mona');
     expect(await queueLearningNotices(db)).toBe(0); // never twice
-    expect(await scrubOldLearningNotices(db, new Date(Date.now() + 100 * 86_400_000))).toBe(3); expect(JSON.stringify(db.select().from(notificationOutbox).all().map((r) => r.payload))).not.toContain('Ali');
+    expect(await scrubOldLearningNotices(db, new Date(Date.now() + 100 * 86_400_000))).toBe(3); expect(JSON.stringify((await db.select().from(notificationOutbox)).map((r) => r.payload))).not.toContain('Ali');
   });
 });
 

@@ -54,6 +54,10 @@ export class AnthropicProvider implements AiProvider {
  *  AI_PROVIDER=demo (never in production) runs the offline DemoProvider, so the browser tests can exercise the whole flow without a key. */
 export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvider | null {
   if (env.AI_PROVIDER === 'demo' && env.NODE_ENV !== 'production') return new DemoProvider();
+  if (env.AI_PROVIDER === 'openai') { // no default model: the operator names it
+    const k = env.OPENAI_API_KEY?.trim(), model = env.AI_MODEL?.trim();
+    return k && model ? new OpenAiCompatibleProvider(k, model, env.OPENAI_BASE_URL?.trim() || undefined) : null;
+  }
   const key = env.ANTHROPIC_API_KEY?.trim(); if (!key) return null;
   const effort = (EFFORTS as readonly string[]).includes(env.AI_EFFORT ?? '') ? (env.AI_EFFORT as (typeof EFFORTS)[number]) : 'medium';
   return new AnthropicProvider(key, env.AI_MODEL?.trim() || DEFAULT_MODEL, effort);
@@ -106,5 +110,52 @@ export class DemoProvider implements AiProvider {
     if (data.proposalId) return reply(ar ? 'جهّزت الاقتراح بالأسفل. راجعه واضغط «تأكيد وحفظ» لحفظه.' : 'I prepared the suggestion below. Review it and press "Confirm & save" to save it.');
     const kpis = (data.kpis as { label?: string; labelAr?: string; value: number }[] | undefined) ?? [];
     return reply((ar ? 'أرقام لوحة التحكم: ' : 'Dashboard figures: ') + (kpis.slice(0, 6).map((k) => `${(ar ? k.labelAr : k.label) ?? ''}: ${k.value}`).join('، ') || (ar ? 'لا توجد أرقام بعد.' : 'none yet.')));
+  }
+}
+
+type Block = { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown };
+type Reply = { model?: string; choices?: { finish_reason?: string; message?: { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[];
+  usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } };
+
+/** The conversation in the assistant's one internal shape, translated to the chat-completions shape. */
+function toMessages(req: AiChatRequest) {
+  const out: Record<string, unknown>[] = [{ role: 'system', content: req.system }];
+  for (const m of req.messages) {
+    if (typeof m.content === 'string') { out.push({ role: m.role, content: m.content }); continue; }
+    const blocks = m.content as unknown as Block[];
+    const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+    if (m.role === 'assistant') {
+      const calls = blocks.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, type: 'function', function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } }));
+      out.push({ role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}) });
+    } else {
+      for (const b of blocks) if (b.type === 'tool_result') out.push({ role: 'tool', tool_call_id: b.tool_use_id, content: String(b.content) });
+      if (text) out.push({ role: 'user', content: text });
+    }
+  }
+  return out;
+}
+const parseArgs = (s: string): unknown => { try { return JSON.parse(s || '{}'); } catch { return {}; /* the tool's schema refuses it */ } };
+
+/** The second provider: any OpenAI-compatible chat-completions service (OpenAI, Azure-style gateways, a self-hosted model). */
+export class OpenAiCompatibleProvider implements AiProvider {
+  readonly name = 'openai';
+  constructor(private apiKey: string, readonly model: string, private baseUrl = 'https://api.openai.com/v1', private fetchFn: typeof fetch = fetch) {}
+  async chat(req: AiChatRequest): Promise<AiTurn> {
+    const res = await this.fetchFn(`${this.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST', signal: AbortSignal.timeout(120_000),
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
+      body: JSON.stringify({ model: this.model, max_completion_tokens: req.maxTokens ?? 16_000, messages: toMessages(req),
+        ...(req.tools.length ? { tools: req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) } : {}) }),
+    });
+    if (!res.ok) throw new Error(`AI provider HTTP ${res.status}`);
+    const body = (await res.json()) as Reply; const choice = body.choices?.[0];
+    if (!choice?.message) throw new Error('AI provider returned no answer');
+    const content: Block[] = [];
+    if (choice.message.content) content.push({ type: 'text', text: choice.message.content });
+    for (const c of choice.message.tool_calls ?? []) content.push({ type: 'tool_use', id: c.id, name: c.function.name, input: parseArgs(c.function.arguments) });
+    const stop = choice.message.tool_calls?.length ? 'tool_use' : choice.finish_reason === 'length' ? 'max_tokens' : choice.finish_reason === 'content_filter' ? 'refusal' : 'end_turn';
+    const cached = body.usage?.prompt_tokens_details?.cached_tokens ?? 0;
+    return { content: content as unknown as AiBlock[], stopReason: stop, model: body.model ?? this.model,
+      usage: { inputTokens: (body.usage?.prompt_tokens ?? 0) - cached, outputTokens: body.usage?.completion_tokens ?? 0, cacheReadTokens: cached, cacheWriteTokens: 0 } };
   }
 }

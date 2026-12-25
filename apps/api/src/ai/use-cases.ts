@@ -154,4 +154,65 @@ const medicalVisit = defineTool({
   },
 });
 
-export const USE_CASE_TOOLS: AiToolDef[] = [learnQuestions, businessOverdue, estateMatch, restaurantForecast, medicalVisit];
+/** Business sales: the open pipeline by stage, deals past their expected close date, the biggest open deals and what was won or lost in the last 90 days. */
+const businessPipeline = defineTool({
+  name: 'business_sales_pipeline',
+  description: 'The sales pipeline right now: open deals by stage (count, value, probability-weighted value), open deals whose expected close date has passed, the biggest open deals, and the deals won or lost in the last 90 days. Use it for questions about sales, forecasts and which deals need attention.',
+  applies: (ctx) => is(ctx, 'business') && can(ctx, 'deals.read'),
+  schema: () => z.object({}).strict(),
+  async run(ctx) {
+    const d = await today(ctx); const since = addDays(d, -90);
+    const res = ok(await ctx.dispatch(ctx.req, 'GET', '/tenant/p/deal?pageSize=100&sort=value&dir=desc'));
+    const rows = res.data as R[]; const open = rows.filter((x) => !['won', 'lost'].includes(String(x.data.stage)));
+    const byStage: Record<string, { count: number; value: number; weighted: number }> = {};
+    for (const x of open) { const s = (byStage[String(x.data.stage)] ??= { count: 0, value: 0, weighted: 0 }); s.count++; s.value += Number(x.data.value ?? 0); s.weighted += Number(x.data.weightedValue ?? 0); }
+    const late = open.filter((x) => x.data.expectedClose && String(x.data.expectedClose) < d);
+    const shown = [...new Map([...late, ...open.slice(0, 10)].map((x) => [x.id, x])).values()].slice(0, 20);
+    const cus = await namesOf(ctx, 'customer', shown.map((x) => x.data.customerId), res.meta?.refTitles);
+    const brief = (x: R) => ({ id: x.id, code: x.code, title: x.data.title, customer: cus[String(x.data.customerId)] ?? null, stage: x.data.stage, value: Number(x.data.value ?? 0), expectedClose: x.data.expectedClose ?? null });
+    const closed = rows.filter((x) => ['won', 'lost'].includes(String(x.data.stage)) && x.data.closedAt && String(x.data.closedAt).slice(0, 10) >= since);
+    const sum = (stage: string) => closed.filter((x) => x.data.stage === stage).reduce((n, x) => n + Number(x.data.value ?? 0), 0);
+    return { today: d, currency: ctx.currency, openDeals: open.length, byStage,
+      pastExpectedClose: late.map(brief), biggestOpen: open.slice(0, 10).map(brief),
+      last90Days: { won: closed.filter((x) => x.data.stage === 'won').length, wonValue: sum('won'), lost: closed.filter((x) => x.data.stage === 'lost').length, lostValue: sum('lost') },
+      note: `Money in minor units. Based on the ${rows.length} biggest deals (at most 100 of ${res.meta?.total ?? rows.length}).` };
+  },
+});
+
+/** Business HR: leave requests waiting for a decision, who is away now and who leaves in the next 14 days. The reason text is left out. */
+const businessLeaves = defineTool({
+  name: 'business_leave_overview',
+  description: 'Leave requests: the ones waiting for a decision, the employees who are on approved leave today and the approved leaves that start in the next 14 days. Use it for who is away, who is about to be, and which requests need an answer.',
+  applies: (ctx) => is(ctx, 'business') && can(ctx, 'leaves.read'),
+  schema: () => z.object({}).strict(),
+  async run(ctx) {
+    const d = await today(ctx); const soon = addDays(d, 14);
+    const res = ok(await ctx.dispatch(ctx.req, 'GET', '/tenant/p/leaveRequest?pageSize=100&sort=fromDate&dir=desc'));
+    const rows = res.data as R[]; const emp = await namesOf(ctx, 'employee', rows.map((x) => x.data.employeeId), res.meta?.refTitles);
+    const brief = (x: R) => ({ id: x.id, code: x.code, employee: emp[String(x.data.employeeId)] ?? null, type: x.data.type, fromDate: x.data.fromDate, toDate: x.data.toDate, days: x.data.days });
+    const approved = rows.filter((x) => x.data.status === 'approved');
+    return { today: d,
+      pending: rows.filter((x) => x.data.status === 'pending').map(brief),
+      onLeaveToday: approved.filter((x) => String(x.data.fromDate) <= d && String(x.data.toDate) >= d).map(brief),
+      startingWithin14Days: approved.filter((x) => String(x.data.fromDate) > d && String(x.data.fromDate) <= soon).map(brief),
+      note: `Based on the latest ${rows.length} leave requests (at most 100 of ${res.meta?.total ?? rows.length}); the reason of a request is not included.` };
+  },
+});
+
+/** Auto: active spare parts at or under their reorder level, lowest stock first, with the supplier to order from. */
+const autoLowStock = defineTool({
+  name: 'auto_low_stock',
+  description: 'Spare parts that are at or below their reorder level right now (active parts that have a reorder level), the most short first, with the shortage and the usual supplier. Use it to answer what to order for the workshop.',
+  applies: (ctx) => is(ctx, 'automotive') && can(ctx, 'parts.read'),
+  schema: () => z.object({}).strict(),
+  async run(ctx) {
+    const res = ok(await ctx.dispatch(ctx.req, 'GET', '/tenant/p/sparePart?active=true&pageSize=100&sort=stock&dir=asc'));
+    const low = (res.data as R[]).filter((x) => Number(x.data.reorderLevel ?? 0) > 0 && Number(x.data.stock ?? 0) <= Number(x.data.reorderLevel));
+    const sup = await namesOf(ctx, 'supplier', low.map((x) => x.data.supplierId), res.meta?.refTitles);
+    return { currency: ctx.currency, total: low.length,
+      parts: low.map((x) => ({ id: x.id, sku: x.data.sku, name: x.data.name, stock: Number(x.data.stock ?? 0), reorderLevel: Number(x.data.reorderLevel), shortage: Number(x.data.reorderLevel) - Number(x.data.stock ?? 0), supplier: x.data.supplierId ? sup[String(x.data.supplierId)] ?? null : null })),
+      note: 'Looked at the 100 active parts with the lowest stock; shortage = reorder level minus stock.' };
+  },
+});
+
+export const USE_CASE_TOOLS: AiToolDef[] = [learnQuestions, businessOverdue, estateMatch, restaurantForecast, medicalVisit, autoLowStock, businessPipeline, businessLeaves];

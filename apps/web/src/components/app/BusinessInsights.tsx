@@ -8,6 +8,7 @@ import { ErrorBox, useApp, useAsync } from '@/components/app/AppShell';
 // services, customers and the team — the numbers come from /business/insights; Excel and the printable PDF use the same report.
 interface Fig { revenue: number; expenses: number; netProfit: number; invoiced: number; collected: number; newCustomers: number; dealsWon: number; wonValue: number; dealsLost: number; winRateBp: number; projectsStarted: number; projectsCompleted: number; projectCosts: number }
 interface Ins {
+  anomalies: { metric: 'revenue' | 'expenses' | 'collected'; current: number; previous: number; changePct: number }[];
   period: { from: string; to: string }; previousPeriod: { from: string; to: string }; current: Fig; previous: Fig;
   now: { openDeals: number; pipeline: number; weightedPipeline: number; activeProjects: number; overdueProjects: number; receivable: number };
   services: { id: string; name: string; projects: number; invoiced: number; costs: number; margin: number }[];
@@ -56,6 +57,7 @@ export function BusinessInsights() {
       </div>
       {!d ? <div className="grid g4">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: 96 }} />)}</div> : <>
         <p className="muted small" style={{ margin: 0 }}>{t('مقارنة', 'Comparing')} {d.period.from} → {d.period.to} {t('بالفترة', 'with')} {d.previousPeriod.from} → {d.previousPeriod.to}{d.truncated ? ` · ${t('بيانات كثيرة: تم حساب أول 20,000 سجل فقط', 'Large data: only the first 20,000 records were counted')}` : ''}</p>
+        {d.anomalies.map((a) => <div key={a.metric} className="alert error" role="status">{({ revenue: t('الإيرادات قلّت', 'Revenue fell'), expenses: t('المصروفات زادت', 'Expenses rose'), collected: t('التحصيل قلّ', 'Collections fell') })[a.metric]} {Math.abs(a.changePct)}% {t('عن الفترة السابقة', 'against the previous period')}: {m(a.previous)} → {m(a.current)}</div>)}
         {d.books && !d.booksStarted && <p className="small" style={{ margin: 0 }}>ℹ️ {t('الدفاتر المحاسبية لم تُفتح بعد، لذلك الإيرادات والمصروفات صفر. افتحها من صفحة الإدارة المالية.', 'The books are not open yet, so revenue and expenses show zero. Open them from the Finance page.')}</p>}
         <div className="ins-kpis">
           {d.books && <>{tile(t('الإيرادات', 'Revenue'), d.current.revenue, d.previous.revenue, true)}{tile(t('المصروفات', 'Expenses'), d.current.expenses, d.previous.expenses, true, false)}{tile(t('صافي الربح', 'Net profit'), d.current.netProfit, d.previous.netProfit, true)}</>}

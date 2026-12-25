@@ -1,3 +1,5 @@
+import { pgOf } from '@codela/db';
+import { isUniqueViolation } from '@codela/db';
 import { and, count, eq, sql, type SQL } from 'drizzle-orm';
 import { auditLogs, records, type Db, getOne, rawGet, withTransaction, rawRun, rawAll } from '@codela/db';
 import { HttpError } from '../errors';
@@ -8,7 +10,7 @@ import { heavyQuery } from '../heavy';
 import { assertWithinLimit } from '../entitlements';
 import { ftsQuery, indexEntity, normalize, removeFromIndex } from '../search';
 import { emitRecordEvent } from '../connect/events';
-import { runAutomations, type Writes } from '../automation/engine';
+import { runAutomations, resumeRun, type Decision, type Writes } from '../automation/engine';
 import { validateData, type EntityDef, type FieldDef, type HookCtx, type ProductDef, type RecordRow } from './framework';
 
 // Field and entity names come from the product definitions (never from the request) and are checked once more here, then written into the SQL
@@ -22,7 +24,6 @@ export const publicRow = (r: RecordRow) => ({ id: r.id, entityType: r.entityType
 
 export interface Ctx { db: Db; tenantId: string; userId: string | null; product: ProductDef }
 const defOf = (product: ProductDef, key: string) => product.entities.find((e) => e.key === key);
-const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
 
 export async function getRecord(db: Db, tenantId: string, id: string): Promise<RecordRow | undefined> {
   const r = await getOne(db.select().from(records).where(and(eq(records.id, id), eq(records.tenantId, tenantId))));
@@ -33,7 +34,7 @@ export async function countRecords(db: Db, tenantId: string): Promise<number> {
 }
 async function nextCode(db: Db, tenantId: string, entity: string, prefix: string): Promise<string> {
   const row = await rawGet(db, sql`insert into counters (tenant_id, key, value) values (${tenantId}, ${entity}, 1)
-    on conflict (tenant_id, key) do update set value = value + 1 returning value`) as { value: number };
+    on conflict (tenant_id, key) do update set value = counters.value + 1 returning value`) as { value: number };
   return `${prefix}${String(row.value).padStart(4, '0')}`;
 }
 const eqValue = (f: FieldDef | undefined, v: unknown) => (f?.type === 'bool' ? (v === true || v === 'true' ? 1 : 0) : f?.type === 'int' || f?.type === 'money' ? Number(v) : v);
@@ -43,7 +44,9 @@ export const FIND_MAX_ROWS = 20_000;
 async function findWhere(db: Db, tenantId: string, entity: string, where: Record<string, unknown> = {}): Promise<RecordRow[]> {
   const conds: SQL[] = [eq(records.tenantId, tenantId), entityIs(entity)];
   for (const [k, v] of Object.entries(where)) conds.push(sql`${jf(k)} = ${typeof v === 'boolean' ? (v ? 1 : 0) : v}`);
-  const rows = await db.select().from(records).where(and(...conds)).limit(FIND_MAX_ROWS + 1);
+  const found = db.select().from(records).where(and(...conds));
+  // SQLite returns these in insertion order in practice; PostgreSQL promises no order unless asked
+  const rows = await (pgOf(db) ? found.orderBy(sql`rowid`) : found).limit(FIND_MAX_ROWS + 1);
   if (rows.length > FIND_MAX_ROWS) throw new HttpError(500, 'RESULT_TOO_LARGE', `find(${entity}) matched more than ${FIND_MAX_ROWS} records; this operation needs a bounded query`);
   return rows.map(toRow);
 }
@@ -52,6 +55,9 @@ export function makeHookCtx(c: Ctx, db: Db): HookCtx { return hookCtx(c, db); }
 /** The one record-event point: every create, update and delete, inside the change's own transaction. Webhooks (Codela Connect) and the
  *  business's automation rules both hear it here; neither has an event source of its own. */
 const WRITES: Writes = { create: async (c, def, input) => await createRecord(c, def, input), update: async (c, def, id, input) => await updateRecord(c, def, id, input) };
+export async function resumeAutomation(c: Ctx, db: Db, runId: string, decision: Decision): Promise<void> {
+  await withTransaction(db, async (tx) => await resumeRun(hookCtx(c, tx as unknown as Db), WRITES, c.product, runId, decision));
+}
 /** Returns whether a rule acted (the record may have changed since). */
 async function recordEvent(c: Ctx, db: Db, def: EntityDef, action: 'created' | 'updated' | 'deleted', rec: RecordRow, previous?: RecordRow): Promise<boolean> {
   await emitRecordEvent(db, c.tenantId, def, action, rec, previous);
@@ -137,7 +143,7 @@ export async function createRecord(c: Ctx, def: EntityDef, input: unknown, opts:
       const created = (await getRecord(db, c.tenantId, rec.id))!; // webhooks and automation rules, same transaction; a rule may have changed the record
       return await recordEvent(c, db, def, 'created', created) ? (await getRecord(db, c.tenantId, rec.id))! : created;
     });
-  } catch (e) { throw isUnique(e) ? new HttpError(409, 'CONFLICT', `${def.labelEn} already exists`) : e; }
+  } catch (e) { throw isUniqueViolation(e) ? new HttpError(409, 'CONFLICT', `${def.labelEn} already exists`) : e; }
 }
 
 export async function updateRecord(c: Ctx, def: EntityDef, id: string, input: unknown): Promise<RecordRow> {
@@ -169,7 +175,7 @@ export async function updateRecord(c: Ctx, def: EntityDef, id: string, input: un
       const updated = (await getRecord(db, c.tenantId, id))!;
       return await recordEvent(c, db, def, 'updated', updated, existing) ? (await getRecord(db, c.tenantId, id))! : updated;
     });
-  } catch (e) { throw isUnique(e) ? new HttpError(409, 'CONFLICT', `${def.labelEn} already exists`) : e; }
+  } catch (e) { throw isUniqueViolation(e) ? new HttpError(409, 'CONFLICT', `${def.labelEn} already exists`) : e; }
 }
 
 export async function deleteRecord(c: Ctx, def: EntityDef, id: string): Promise<void> {
@@ -261,7 +267,7 @@ async function rollup<T>(db: Db, tenantId: string, entity: string, key: string, 
   const hit = await rawGet(db, sql`select value from rollups where tenant_id = ${tenantId} and entity_type = ${entity} and key = ${key}`) as { value: string } | undefined;
   if (hit) return JSON.parse(hit.value) as T;
   const v = await compute();
-  await rawRun(db, sql`insert or replace into rollups (tenant_id, entity_type, key, value) values (${tenantId}, ${entity}, ${key}, ${JSON.stringify(v)})`);
+  await rawRun(db, sql`insert into rollups (tenant_id, entity_type, key, value) values (${tenantId}, ${entity}, ${key}, ${JSON.stringify(v)}) on conflict (tenant_id, entity_type, key) do update set value = excluded.value, computed_at = excluded.computed_at`);
   return v;
 }
 function kpiSql(tenantId: string, k: import('./framework').KpiDef, prefix: string): SQL {
@@ -287,7 +293,7 @@ export function kpiValueAsync(db: Db, tenantId: string, k: import('./framework')
 function reportSql(tenantId: string, r: import('./framework').ReportDef): SQL {
   const expr = r.agg === 'count' ? sql`count(*)` : sql`coalesce(sum(${jf(r.field!)}), 0)`;
   const extra = Object.entries(r.where ?? {}).map(([f, v]) => (Array.isArray(v) ? sql` and ${jf(f)} in (${sql.join(v.map((x) => sql`${x}`), sql`, `)})` : sql` and ${jf(f)} = ${typeof v === 'boolean' ? (v ? 1 : 0) : v}`)); // a list matches any of its values
-  return sql`select ${jf(r.groupBy)} as k, ${expr} as v from ${records} where ${records.tenantId} = ${tenantId} and ${entityIs(r.entity)}${sql.join(extra, sql``)} group by k order by v desc`;
+  return sql`select ${jf(r.groupBy)} as k, ${expr} as v from ${records} where ${records.tenantId} = ${tenantId} and ${entityIs(r.entity)}${sql.join(extra, sql``)} group by k order by v desc, k`;
 }
 const reportRows = (rows: { k: unknown; v: number }[]) => rows.map((x) => ({ key: x.k === null ? 'unspecified' : String(x.k), value: x.v }));
 export async function reportGroups(db: Db, tenantId: string, r: import('./framework').ReportDef) {
@@ -301,7 +307,7 @@ async function rollupAsync<T>(db: Db, tenantId: string, entity: string, key: str
   if (hit) return JSON.parse(hit.value) as T;
   const before = tenantVersion(tenantId); const v = await compute();
   // a write that landed while the worker was computing makes this answer stale: return it, but do not store it
-  if (tenantVersion(tenantId) === before) await rawRun(db, sql`insert or replace into rollups (tenant_id, entity_type, key, value) values (${tenantId}, ${entity}, ${key}, ${JSON.stringify(v)})`);
+  if (tenantVersion(tenantId) === before) await rawRun(db, sql`insert into rollups (tenant_id, entity_type, key, value) values (${tenantId}, ${entity}, ${key}, ${JSON.stringify(v)}) on conflict (tenant_id, entity_type, key) do update set value = excluded.value, computed_at = excluded.computed_at`);
   return v;
 }
 
@@ -383,7 +389,8 @@ export async function segmentMembers(db: Db, tenantId: string, f: { today: strin
     select c.id, c.code, json_extract(c.data, '$.name') as name, json_extract(c.data, '$.phone') as phone, json_extract(c.data, '$.email') as email, json_extract(c.data, '$.acceptsMarketing') as am,
       coalesce(v.visits, 0) as visits, coalesce(v.spend, 0) as spend, v.lastDate as lastVisit
     from records c left join v on v.customerId = c.id where c.tenant_id = ${tenantId} and c.entity_type = 'customer'${sql.join(conds, sql``)}`) as { id: string; code: string | null; name: unknown; phone: string | null; email: string | null; am: number | null; visits: number; spend: number; lastVisit: string | null }[];
-  return rows.map((r) => ({ id: r.id, code: r.code, name: String(r.name), phone: r.phone ?? undefined, email: r.email ?? undefined, acceptsMarketing: r.am === null ? undefined : r.am === 1, visits: r.visits, spend: r.spend, lastVisit: r.lastVisit }));
+  // Number(): PostgreSQL reads a JSON value back as text
+  return rows.map((r) => ({ id: r.id, code: r.code, name: String(r.name), phone: r.phone ?? undefined, email: r.email ?? undefined, acceptsMarketing: r.am === null ? undefined : Number(r.am) === 1, visits: r.visits, spend: r.spend, lastVisit: r.lastVisit }));
 }
 /** Stock per product and branch from the stock ledger (in/adjust_up add, everything else takes away); rows without a branch are the main store. */
 export async function stockByBranch(db: Db, tenantId: string, productId?: string): Promise<{ productId: string; branchId: string | null; qty: number }[]> {

@@ -9,7 +9,7 @@ const shop = (slug = 'alpha') => tenantClient(ctx.app, slug, 'automotive');
 const host = (slug = 'alpha') => `${slug}.codela.test`;
 
 async function seed(g: TC) {
-  onTier(ctx.db, g, 'professional'); // more than one branch: needs more than Starter's limit
+  await onTier(ctx.db, g, 'professional'); // more than one branch: needs more than Starter's limit
   const maadi = (await g.create('branch', { name: 'Maadi' })).body.data; const nasr = (await g.create('branch', { name: 'Nasr City' })).body.data;
   const filter = (await g.create('sparePart', { sku: 'OF-1', name: 'Oil filter', price: 8000, cost: 5000 })).body.data;
   const cust = (await g.create('customer', { name: 'Garage Co', phone: '01001234567' })).body.data;

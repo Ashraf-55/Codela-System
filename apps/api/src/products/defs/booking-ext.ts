@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { records, runQuery, getOne } from '@codela/db';
+import { records, runQuery, getOne, isUniqueViolation } from '@codela/db';
 import { applyBasisPoints } from '@codela/shared';
 import { notifyTenant } from '../../notify';
 import { enqueue } from '../../outbox';
@@ -218,7 +218,6 @@ export function newHoldCode() { return randomBytes(6).toString('hex'); }
 /* ------------------------------------------------------------------ database-level slot locks */
 // One row per staff/room per 5-minute cell, keyed by the records table's unique index (tenant, type, key). A second booking for the same
 // cell hits a UNIQUE violation, so a double booking is impossible even if some code path skips the application-level overlap check.
-const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
 export function claimCells(kind: 'staff' | 'room', id: string, date: string, start: number, block: number): string[] {
   const out: string[] = []; for (let i = Math.floor(start / CELL); i < Math.ceil((start + block) / CELL); i++) out.push(`${kind}:${id}:${date}:${i}`); return out;
 }
@@ -228,7 +227,7 @@ async function dropClaim(ctx: HookCtx, rowId: string) { await ctx.db.delete(reco
 async function insertClaim(ctx: HookCtx, cell: string, owner: Owner) {
   const put = async () => await runQuery(ctx.db.insert(records).values({ tenantId: ctx.tenantId, entityType: 'slotClaim', code: null, uniqueKey: cell, data: { cell, ...owner }, createdBy: ctx.userId || null }));
   try { await put(); } catch (e) {
-    if (!isUnique(e)) throw e;
+    if (!isUniqueViolation(e)) throw e;
     const cur = await getOne(ctx.db.select().from(records).where(and(eq(records.tenantId, ctx.tenantId), eq(records.entityType, 'slotClaim'), eq(records.uniqueKey, cell))));
     const holdId = (cur?.data as { holdId?: string } | undefined)?.holdId; const hold = holdId ? await ctx.get(holdId) : undefined;
     // a lock left behind by a hold that has expired (or was released) is stale: reclaim it, otherwise the moment is really taken

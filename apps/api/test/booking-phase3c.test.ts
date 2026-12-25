@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { localDay, setup, tenantClient, type TC } from './_helpers';
+import { testRun } from './_db';
 
 // Phase 3, batch 3 (plan 7.6): session packages, coupons, loyalty points, customer history.
 let ctx: ReturnType<typeof setup>;
@@ -66,7 +67,7 @@ describe('session packages', () => {
     const pkg = (await s.create('servicePackage', { name: 'p', serviceId: x.facial.id, sessions: 2, price: 100, validDays: 5 })).body.data;
     const sold = (await s.create('customerPackage', { customerId: x.cust.id, packageId: pkg.id })).body.data;
     expect((await s.create('appointment', bk(x, { customerPackageId: sold.id }))).status).toBe(201); // valid today
-    ctx.db.$client.prepare("update records set data = json_set(data, '$.expiresOn', ?) where id = ?").run(dayOffset(-1), sold.id); // time passes
+    (await testRun(ctx.db, "update records set data = json_set(data, '$.expiresOn', ?) where id = ?", dayOffset(-1), sold.id)); // time passes
     expect((await s.create('appointment', bk(x, { startTime: '12:00', customerPackageId: sold.id }))).body.error.code).toBe('PACKAGE_EXPIRED');
   });
 });

@@ -13,6 +13,7 @@ import { retryDue, type Providers } from '../src/outbox';
 import { DISABLE_AFTER, WEBHOOK_MAX_ATTEMPTS, httpSender, signWebhook, verifyWebhookSignature, type WebhookSender } from '../src/connect/webhook-delivery';
 import { checkWebhookUrl, isBlockedAddress, resolvePublic } from '../src/connect/ssrf';
 import { tenantClient, type TC } from './_helpers';
+import { getOne, runQuery } from '@codela/db';
 
 /* Codela Connect: outbound webhooks on the existing outbox (signed, retried with back-off, logged, switched off after repeated failures, SSRF-safe). */
 type Sent = { url: string; headers: Record<string, string>; body: string };
@@ -27,7 +28,7 @@ beforeEach(() => { process.env.SECRETS_KEY = 'test-secrets-key-0123456789'; sent
 afterEach(() => { delete process.env.SECRETS_KEY; });
 const WH = '/api/v1/tenant/developers/webhooks';
 const register = (o: TC, b: object) => o.post(WH, b);
-const due = (db: ReturnType<typeof mkApp>['db']) => db.select().from(notificationOutbox).where(eq(notificationOutbox.channel, 'webhook')).all();
+const due = async (db: ReturnType<typeof mkApp>['db']) => (await db.select().from(notificationOutbox).where(eq(notificationOutbox.channel, 'webhook')));
 const later = (min: number) => new Date(Date.now() + min * 60_000 + 1000);
 
 describe('webhook endpoints', () => {
@@ -35,11 +36,11 @@ describe('webhook endpoints', () => {
     const { app, db } = mkApp(); const o = await tenantClient(app, 'wh-a', 'business');
     const r = await register(o, { url: 'https://hooks.example.com/codela', events: ['customer.created'], description: 'ERP' }); expect(r.status, JSON.stringify(r.body)).toBe(201);
     const secret = r.body.data.secret as string; expect(secret).toMatch(/^whsec_/);
-    const row = db.select().from(webhookEndpoints).get()!; expect(JSON.stringify(row)).not.toContain(secret.slice(6));
+    const row = (await getOne(db.select().from(webhookEndpoints)))!; expect(JSON.stringify(row)).not.toContain(secret.slice(6));
     const list = await o.agent.get(WH); expect(list.body.data).toHaveLength(1); expect(JSON.stringify(list.body)).not.toContain(secret.slice(6)); expect(list.body.data[0].secret).toBeUndefined();
     const rot = await o.post(`${WH}/${row.id}/rotate-secret`); expect(rot.status).toBe(200); expect(rot.body.data.secret).not.toBe(secret);
-    expect(JSON.stringify(db.select().from(auditLogs).all())).not.toContain(secret.slice(6)); expect(JSON.stringify(db.select().from(auditLogs).all())).not.toContain(rot.body.data.secret.slice(6));
-    expect(db.select().from(auditLogs).all().map((a) => a.action)).toEqual(expect.arrayContaining(['webhook.created', 'webhook.secret_rotated']));
+    expect(JSON.stringify((await db.select().from(auditLogs)))).not.toContain(secret.slice(6)); expect(JSON.stringify((await db.select().from(auditLogs)))).not.toContain(rot.body.data.secret.slice(6));
+    expect((await db.select().from(auditLogs)).map((a) => a.action)).toEqual(expect.arrayContaining(['webhook.created', 'webhook.secret_rotated']));
   });
   it('refuses unsafe URLs and events outside the catalogue; without SECRETS_KEY the feature says so (501)', async () => {
     const { app } = mkApp(); const o = await tenantClient(app, 'wh-b', 'business');
@@ -60,7 +61,7 @@ describe('webhook endpoints', () => {
     const cat = (await dev.get('/api/v1/tenant/developers/catalog')).body.data; expect(cat.events.map((e: { entity: string }) => e.entity)).toEqual(['customer']);
     expect((await dev.post(WH).set('x-csrf-token', csrf).send({ url: 'https://example.com/h', events: ['*'] })).status).toBe(201);
     await o.create('task', { title: 'Hidden task' }); await o.create('customer', { name: 'Visible Co' });
-    expect(due(db).map((d) => d.template)).toEqual(['customer.created']);
+    expect((await due(db)).map((d) => d.template)).toEqual(['customer.created']);
   });
 });
 
@@ -70,7 +71,7 @@ describe('webhook deliveries', () => {
     const secret = (await register(o, { url: 'https://hooks.example.com/in', events: ['customer.created', 'task.status_changed'] })).body.data.secret as string;
     const c = (await o.create('customer', { name: 'Acme', phone: '01000000009' })).body.data;
     const t = (await o.create('task', { title: 'Ship it' })).body.data; await o.patch('task', t.id, { status: 'doing' });
-    expect(due(db).map((d) => [d.template, d.status])).toEqual(expect.arrayContaining([['customer.created', 'queued'], ['task.status_changed', 'queued']])); expect(due(db)).toHaveLength(2);
+    expect((await due(db)).map((d) => [d.template, d.status])).toEqual(expect.arrayContaining([['customer.created', 'queued'], ['task.status_changed', 'queued']])); expect((await due(db))).toHaveLength(2);
     expect(await retryDue(db, providers)).toBe(2); expect(sent).toHaveLength(2);
     const first = sent.find((s) => s.headers['codela-event'] === 'customer.created')!;
     expect(first.url).toBe('https://hooks.example.com/in'); expect(verifyWebhookSignature(secret, first.headers['codela-signature'], first.body)).toBe(true);
@@ -81,7 +82,7 @@ describe('webhook deliveries', () => {
     const st = JSON.parse(sent.find((s) => s.headers['codela-event'] === 'task.status_changed')!.body); expect(st.data).toMatchObject({ status: 'doing', previousStatus: 'todo' });
     const log = (await o.agent.get('/api/v1/tenant/developers/deliveries')).body.data as { status: string; responseStatus: number; event: string }[];
     expect(log.every((d) => d.status === 'sent' && d.responseStatus === 200)).toBe(true);
-    expect(JSON.stringify(db.select().from(notificationOutbox).all())).not.toContain(secret.slice(6));
+    expect(JSON.stringify((await db.select().from(notificationOutbox)))).not.toContain(secret.slice(6));
     // the existing outbox page still lists messages only
     expect(((await o.agent.get('/api/v1/tenant/outbox')).body.data as { channel: string }[]).some((m) => m.channel === 'webhook')).toBe(false);
   });
@@ -96,25 +97,25 @@ describe('webhook deliveries', () => {
     const { app, db } = mkApp(); const o = await tenantClient(app, 'wh-f', 'business');
     await register(o, { url: 'https://hooks.example.com/in', events: ['customer.created'] }); answer = () => ({ status: 503, error: 'HTTP 503: busy' });
     await o.create('customer', { name: 'Retry Co' });
-    await retryDue(db, providers); expect(due(db)[0]).toMatchObject({ status: 'failed', attempts: 1, responseStatus: 503, lastError: 'HTTP 503: busy' });
+    await retryDue(db, providers); expect((await due(db))[0]).toMatchObject({ status: 'failed', attempts: 1, responseStatus: 503, lastError: 'HTTP 503: busy' });
     expect(await retryDue(db, providers, new Date(Date.now() + 30_000))).toBe(0); // 2^1 minutes have not passed
     for (let a = 1; a < WEBHOOK_MAX_ATTEMPTS; a++) expect(await retryDue(db, providers, later(2 ** a))).toBe(1);
-    expect(due(db)[0]).toMatchObject({ status: 'failed', attempts: WEBHOOK_MAX_ATTEMPTS }); expect(sent).toHaveLength(WEBHOOK_MAX_ATTEMPTS);
+    expect((await due(db))[0]).toMatchObject({ status: 'failed', attempts: WEBHOOK_MAX_ATTEMPTS }); expect(sent).toHaveLength(WEBHOOK_MAX_ATTEMPTS);
     expect(await retryDue(db, providers, later(10_000))).toBe(0); // exhausted: never read again
-    expect(db.select().from(webhookEndpoints).get()!).toMatchObject({ failureCount: 1, status: 'active' });
+    expect((await getOne(db.select().from(webhookEndpoints)))!).toMatchObject({ failureCount: 1, status: 'active' });
   });
   it('a success resets the failure count; after repeated exhausted deliveries the endpoint is switched off and the business told', async () => {
     const { app, db } = mkApp(); const o = await tenantClient(app, 'wh-g', 'business');
     const ep = (await register(o, { url: 'https://hooks.example.com/in', events: ['customer.created'] })).body.data;
-    db.update(webhookEndpoints).set({ failureCount: DISABLE_AFTER - 1 }).where(eq(webhookEndpoints.id, ep.id)).run();
+    (await runQuery(db.update(webhookEndpoints).set({ failureCount: DISABLE_AFTER - 1 }).where(eq(webhookEndpoints.id, ep.id))));
     await o.create('customer', { name: 'One' }); await retryDue(db, providers);
-    expect(db.select().from(webhookEndpoints).get()!.failureCount).toBe(0);
-    db.update(webhookEndpoints).set({ failureCount: DISABLE_AFTER - 1 }).where(eq(webhookEndpoints.id, ep.id)).run(); answer = () => ({ error: 'Connection failed: ECONNREFUSED' });
+    expect((await getOne(db.select().from(webhookEndpoints)))!.failureCount).toBe(0);
+    (await runQuery(db.update(webhookEndpoints).set({ failureCount: DISABLE_AFTER - 1 }).where(eq(webhookEndpoints.id, ep.id)))); answer = () => ({ error: 'Connection failed: ECONNREFUSED' });
     await o.create('customer', { name: 'Two' }); for (let a = 0; a < WEBHOOK_MAX_ATTEMPTS; a++) await retryDue(db, providers, later(a ? 2 ** a : 0));
-    expect(db.select().from(webhookEndpoints).get()!).toMatchObject({ status: 'disabled', failureCount: DISABLE_AFTER });
-    expect(db.select().from(notifications).where(and(eq(notifications.tenantId, o.tenantId), eq(notifications.type, 'webhook_disabled'))).all()).toHaveLength(1);
+    expect((await getOne(db.select().from(webhookEndpoints)))!).toMatchObject({ status: 'disabled', failureCount: DISABLE_AFTER });
+    expect((await db.select().from(notifications).where(and(eq(notifications.tenantId, o.tenantId), eq(notifications.type, 'webhook_disabled'))))).toHaveLength(1);
     // while off, nothing new is queued; switching it back on resets the count
-    await o.create('customer', { name: 'Three' }); expect(due(db).filter((d) => d.status === 'queued')).toHaveLength(0);
+    await o.create('customer', { name: 'Three' }); expect((await due(db)).filter((d) => d.status === 'queued')).toHaveLength(0);
     const on = await o.agent.patch(`${WH}/${ep.id}`).set('x-csrf-token', o.csrf).send({ status: 'active' }); expect(on.body.data).toMatchObject({ status: 'active', failureCount: 0 });
   });
   it('test events and redelivery send now and answer with the result; removing an endpoint closes its waiting deliveries', async () => {
@@ -127,13 +128,13 @@ describe('webhook deliveries', () => {
     expect(JSON.parse(sent[0]!.body).id).toBe(JSON.parse(sent[1]!.body).id); // same event id: the receiver can tell a repeat
     await o.create('customer', { name: 'Waiting' });
     expect((await o.agent.delete(`${WH}/${ep.id}`).set('x-csrf-token', o.csrf)).status).toBe(200);
-    expect(due(db).find((d) => d.template === 'customer.created')).toMatchObject({ status: 'failed', lastError: 'The endpoint was removed' });
+    expect((await due(db)).find((d) => d.template === 'customer.created')).toMatchObject({ status: 'failed', lastError: 'The endpoint was removed' });
     expect(await retryDue(db, providers)).toBe(0);
   });
   it('a change that is rolled back sends nothing', async () => {
     const { app, db } = mkApp(); const o = await tenantClient(app, 'wh-i', 'business');
     await register(o, { url: 'https://hooks.example.com/in', events: ['*'] });
-    expect((await o.create('customer', {})).status).toBe(400); expect(due(db)).toHaveLength(0);
+    expect((await o.create('customer', {})).status).toBe(400); expect((await due(db))).toHaveLength(0);
   });
   it('another business never sees these endpoints or deliveries', async () => {
     const { app } = mkApp(); const a = await tenantClient(app, 'wh-j', 'business'); const b = await tenantClient(app, 'wh-k', 'business');

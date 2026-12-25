@@ -1,5 +1,6 @@
+import { countActiveKeys } from './connect/api-keys';
 import { and, count, eq, inArray } from 'drizzle-orm';
-import { addOns, customers, records, memberships, plans, subscriptionEvents, subscriptions, tenantAddOns, tenants, type Db, getOne } from '@codela/db';
+import { automationRules, webhookEndpoints, addOns, customers, records, memberships, plans, subscriptionEvents, subscriptions, tenantAddOns, tenants, type Db, getOne } from '@codela/db';
 import { accessLevel, tick, type Sub, type SubStatus } from '@codela/shared';
 import { HttpError } from './errors';
 
@@ -39,9 +40,9 @@ export async function effectiveLimits(db: Db, tenantId: string, planLimits: Limi
   return out;
 }
 
-type LimitKey = 'maxEmployees' | 'maxRecords' | 'maxBranches';
+type LimitKey = 'maxEmployees' | 'maxRecords' | 'maxBranches' | 'maxAutomationRules' | 'maxApiKeys' | 'maxWebhooks';
 /** How a limit is named in the message a person reads (messages-ar.ts translates these words). */
-const LIMIT_NAMES: Record<LimitKey, string> = { maxEmployees: 'employees', maxRecords: 'records', maxBranches: 'branches' };
+const LIMIT_NAMES: Record<LimitKey, string> = { maxEmployees: 'employees', maxRecords: 'records', maxBranches: 'branches', maxAutomationRules: 'automation rules', maxApiKeys: 'API keys', maxWebhooks: 'webhook endpoints' };
 /** Usage numbers. With `only`, just that one is counted (the others are 0): the write path used to count every record of the business up to four times per request (plan 4.4). */
 export async function usage(db: Db, tenantId: string, only?: LimitKey | 'none') {
   const employees = !only || only === 'maxEmployees' ? (await getOne(db.select({ c: count() }).from(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.status, 'active')))))!.c : 0;
@@ -52,7 +53,10 @@ export async function usage(db: Db, tenantId: string, only?: LimitKey | 'none') 
   }
   // every product that has branches keeps them as `branch` records (a fleet hub is a branch too)
   const branches = !only || only === 'maxBranches' ? (await getOne(db.select({ c: count() }).from(records).where(and(eq(records.tenantId, tenantId), eq(records.entityType, 'branch')))))!.c : 0;
-  return { maxEmployees: employees, maxRecords: recordsUsed, maxBranches: branches } as Record<string, number>;
+  const rules = !only || only === 'maxAutomationRules' ? (await getOne(db.select({ c: count() }).from(automationRules).where(eq(automationRules.tenantId, tenantId))))!.c : 0;
+  const keys = !only || only === 'maxApiKeys' ? await countActiveKeys(db, tenantId) : 0;
+  const hooks = !only || only === 'maxWebhooks' ? (await getOne(db.select({ c: count() }).from(webhookEndpoints).where(eq(webhookEndpoints.tenantId, tenantId))))!.c : 0;
+  return { maxEmployees: employees, maxRecords: recordsUsed, maxBranches: branches, maxAutomationRules: rules, maxApiKeys: keys, maxWebhooks: hooks } as Record<string, number>;
 }
 
 export async function getEntitlements(db: Db, tenantId: string, now = new Date(), only?: LimitKey | 'none') {
@@ -69,7 +73,7 @@ export async function assertWritable(db: Db, tenantId: string) {
  *  Counting every record of a big business on each write was the largest cost of a write (plan 4.4); near the limit, or after 30s, it is counted exactly again. */
 const recordEstimate = new Map<string, { n: number; at: number }>();
 const ESTIMATE_MS = 30_000; const NEAR = 0.95;
-export async function assertWithinLimit(db: Db, tenantId: string, key: 'maxEmployees' | 'maxRecords' | 'maxBranches', adding = 1) {
+export async function assertWithinLimit(db: Db, tenantId: string, key: LimitKey, adding = 1) {
   const e = await getEntitlements(db, tenantId, new Date(), 'none'); // limits only; the count below is the one that matters
   const limit = e.limits[key];
   if (typeof limit !== 'number') return;

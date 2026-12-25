@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createDb, seedPlatform, subscriptions } from '@codela/db';
 import { createApp } from '../src/app';
 import { tenantClient } from './_helpers';
+import { runQuery } from '@codela/db';
 
 // A real (non-sandbox) gateway is active, as in production: nothing may be granted for free.
 let db: ReturnType<typeof createDb>; let app: ReturnType<typeof createApp>;
@@ -25,7 +26,7 @@ describe('no free add-ons or upgrades when a real gateway is active', () => {
     const t = await tenantClient(app, 'nfu', 'medical');
     expect((await t.post('/api/v1/tenant/subscription/change-plan', { tier: 'professional' })).status).toBe(200); // trialing: billed at checkout for that plan
     const future = new Date(Date.now() + 20 * 86400000).toISOString();
-    db.update(subscriptions).set({ status: 'active', currentPeriodStart: new Date().toISOString(), currentPeriodEnd: future }).where(eq(subscriptions.tenantId, t.tenantId)).run();
+    (await runQuery(db.update(subscriptions).set({ status: 'active', currentPeriodStart: new Date().toISOString(), currentPeriodEnd: future }).where(eq(subscriptions.tenantId, t.tenantId))));
     const up = await t.post('/api/v1/tenant/subscription/change-plan', { tier: 'business' });
     expect(up.status).toBe(402); expect(up.body.error.code).toBe('UPGRADE_REQUIRES_PAYMENT');
     expect((await t.post('/api/v1/tenant/subscription/change-plan', { tier: 'starter' })).status).toBe(200);

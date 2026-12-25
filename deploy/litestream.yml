@@ -1,0 +1,13 @@
+# Continuous copy of the SQLite database to S3-compatible storage (H-5 stage 1). Loses seconds, not a day.
+# NOT encrypted by Litestream: use a PRIVATE bucket of its own with server-side encryption. The encrypted daily backup (M-2) stays.
+dbs:
+  - path: /app/data/codela.db
+    replicas:
+      - type: s3
+        endpoint: ${LITESTREAM_ENDPOINT}
+        bucket: ${LITESTREAM_BUCKET}
+        region: ${LITESTREAM_REGION}
+        path: codela-db
+        force-path-style: true
+        retention: 72h
+        snapshot-interval: 24h

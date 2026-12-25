@@ -8,6 +8,7 @@ import path from 'node:path';
 import { billingInvoices, createDb, manualPayments, seedPlatform, subscriptions } from '@codela/db';
 import { createApp } from '../src/app';
 import { createPlatformStaff } from '../src/platform-admin';
+import { getOne, runQuery } from '@codela/db';
 
 let db: ReturnType<typeof createDb>; let app: ReturnType<typeof createApp>;
 beforeEach(() => {
@@ -37,7 +38,7 @@ async function staff(role: 'super_admin' | 'support' | 'finance') {
   return { agent, post: (u: string, b: object = {}) => agent.post(u).set('x-csrf-token', csrf).send(b), put: (u: string, b: object = {}) => agent.put(u).set('x-csrf-token', csrf).send(b) };
 }
 const configure = (s: Awaited<ReturnType<typeof staff>>) => s.put('/api/v1/platform/settings/payment', { value: { instapay: { enabled: true, handle: 'test-handle@instapay', accountName: 'Test Co' }, vodafone_cash: { enabled: false, number: '0100000000' } } });
-const subStatus = (tenantId: string) => db.select().from(subscriptions).where(eq(subscriptions.tenantId, tenantId)).get()!.status;
+const subStatus = async (tenantId: string) => (await getOne(db.select().from(subscriptions).where(eq(subscriptions.tenantId, tenantId))))!.status;
 
 describe('manual payments (InstaPay / Vodafone Cash)', () => {
   it('offers only methods the Super Admin has configured and enabled', async () => {
@@ -52,16 +53,16 @@ describe('manual payments (InstaPay / Vodafone Cash)', () => {
 
   it('a receipt alone never activates the subscription; approval does (and only once)', async () => {
     const t = await tenant('mp2'); const a = await staff('super_admin'); await configure(a);
-    const before = subStatus(t.id);
+    const before = (await subStatus(t.id));
     const s = await t.submit({}); expect(s.status).toBe(201); expect(s.body.data.status).toBe('pending');
-    expect(subStatus(t.id)).toBe(before); expect(subStatus(t.id)).not.toBe('active');
+    expect((await subStatus(t.id))).toBe(before); expect((await subStatus(t.id))).not.toBe('active');
     const amount = s.body.data.amount as number;
     const ap = await a.post(`/api/v1/platform/manual-payments/${s.body.data.id}/approve`, { confirmedAmount: amount });
     expect(ap.status).toBe(200);
-    expect(subStatus(t.id)).toBe('active');
-    const row = db.select().from(manualPayments).where(eq(manualPayments.id, s.body.data.id)).get()!;
+    expect((await subStatus(t.id))).toBe('active');
+    const row = (await getOne(db.select().from(manualPayments).where(eq(manualPayments.id, s.body.data.id))))!;
     expect(row.status).toBe('approved'); expect(row.reviewedBy).toBeTruthy(); expect(row.reviewedAt).toBeTruthy();
-    expect(db.select().from(billingInvoices).where(eq(billingInvoices.id, row.invoiceId)).get()!.status).toBe('paid');
+    expect((await getOne(db.select().from(billingInvoices).where(eq(billingInvoices.id, row.invoiceId))))!.status).toBe('paid');
     expect((await a.post(`/api/v1/platform/manual-payments/${s.body.data.id}/approve`, { confirmedAmount: amount })).body.error.code).toBe('ALREADY_REVIEWED');
     expect((await t.agent.get('/api/v1/tenant/subscription/manual-payments')).body.data[0].status).toBe('approved');
   });
@@ -71,20 +72,20 @@ describe('manual payments (InstaPay / Vodafone Cash)', () => {
     const s = await t.submit({});
     const bad = await a.post(`/api/v1/platform/manual-payments/${s.body.data.id}/approve`, { confirmedAmount: (s.body.data.amount as number) + 1 });
     expect(bad.status).toBe(409); expect(bad.body.error.code).toBe('AMOUNT_MISMATCH');
-    expect(subStatus(t.id)).not.toBe('active');
-    expect(db.select().from(manualPayments).get()!.status).toBe('pending');
+    expect((await subStatus(t.id))).not.toBe('active');
+    expect((await getOne(db.select().from(manualPayments)))!.status).toBe('pending');
   });
 
   it('rejection records the reason, voids the invoice and leaves the subscription untouched; resubmission is then allowed', async () => {
     const t = await tenant('mp4'); const a = await staff('super_admin'); await configure(a);
-    const before = subStatus(t.id);
+    const before = (await subStatus(t.id));
     const s = await t.submit({});
     expect((await a.post(`/api/v1/platform/manual-payments/${s.body.data.id}/reject`, { reason: 'x' })).status).toBe(400); // reason too short
     expect((await a.post(`/api/v1/platform/manual-payments/${s.body.data.id}/reject`, { reason: 'Receipt is unreadable' })).status).toBe(200);
-    expect(subStatus(t.id)).toBe(before);
-    const row = db.select().from(manualPayments).get()!;
+    expect((await subStatus(t.id))).toBe(before);
+    const row = (await getOne(db.select().from(manualPayments)))!;
     expect(row.status).toBe('rejected'); expect(row.reviewNote).toBe('Receipt is unreadable');
-    expect(db.select().from(billingInvoices).where(eq(billingInvoices.id, row.invoiceId)).get()!.status).toBe('void');
+    expect((await getOne(db.select().from(billingInvoices).where(eq(billingInvoices.id, row.invoiceId))))!.status).toBe('void');
     expect((await t.submit({})).status).toBe(201); // same reference and receipt may be re-submitted after a rejection
   });
 
@@ -109,7 +110,7 @@ describe('manual payments (InstaPay / Vodafone Cash)', () => {
     expect((await t.submit({ body: Buffer.alloc(0) })).status).toBe(400);
     expect((await t.submit({ reference: 'ab' })).status).toBe(400); // reference too short
     expect((await t.submit({ reference: 'bad<script>' })).status).toBe(400);
-    expect(db.select().from(manualPayments).all()).toHaveLength(0); // nothing stored on failure
+    expect((await db.select().from(manualPayments))).toHaveLength(0); // nothing stored on failure
   });
 
   it('enforces staff permissions: finance may review, support may only read, tenants cannot reach the platform API', async () => {
@@ -130,7 +131,7 @@ describe('manual payments (InstaPay / Vodafone Cash)', () => {
     expect((await other.agent.get('/api/v1/tenant/subscription/manual-payments')).body.data).toEqual([]);
     const list = (await t.agent.get('/api/v1/tenant/files')).body.data as { purpose: string }[];
     expect(list.some((f) => f.purpose === 'receipt')).toBe(false);
-    const fileId = db.select().from(manualPayments).get()!.receiptFileId;
+    const fileId = (await getOne(db.select().from(manualPayments)))!.receiptFileId;
     expect((await t.agent.get(`/api/v1/tenant/files/${fileId}`)).status).toBe(404);
     expect((await t.agent.delete(`/api/v1/tenant/files/${fileId}`).set('x-csrf-token', t.csrf)).status).toBe(404);
     const rc = await a.agent.get(`/api/v1/platform/manual-payments/${id}/receipt`);
@@ -141,7 +142,7 @@ describe('manual payments (InstaPay / Vodafone Cash)', () => {
 
   it('lets an expired tenant still submit a payment (renewal must stay reachable)', async () => {
     const t = await tenant('mp10'); const a = await staff('super_admin'); await configure(a);
-    db.update(subscriptions).set({ status: 'expired' }).where(eq(subscriptions.tenantId, t.id)).run();
+    (await runQuery(db.update(subscriptions).set({ status: 'expired' }).where(eq(subscriptions.tenantId, t.id))));
     expect((await t.submit({})).status).toBe(201);
   });
 });
@@ -149,7 +150,7 @@ describe('manual payments (InstaPay / Vodafone Cash)', () => {
 describe('plans and add-ons are paid through the same manual flow', () => {
   const sub = (id: string, q: string, ref: string, n: number, t: Awaited<ReturnType<typeof tenant>>) =>
     t.agent.post(`/api/v1/tenant/subscription/manual-payment?method=instapay&reference=${ref}&${q}`).set('x-csrf-token', t.csrf).set('content-type', 'application/octet-stream').set('x-file-name', 'r.png').send(png(n));
-  const planTier = (id: string) => (db.select().from(subscriptions).where(eq(subscriptions.tenantId, id)).get()!.planId);
+  const planTier = async (id: string) => ((await getOne(db.select().from(subscriptions).where(eq(subscriptions.tenantId, id))))!.planId);
 
   it('lists the product plans and add-ons with prices, so the customer can choose before paying', async () => {
     const t = await tenant('pl1'); const a = await staff('super_admin'); await configure(a);
@@ -159,33 +160,33 @@ describe('plans and add-ons are paid through the same manual flow', () => {
   });
 
   it('an upgrade is invoiced at the chosen plan price and only applied when a reviewer approves', async () => {
-    const t = await tenant('pl2'); const a = await staff('super_admin'); await configure(a); const before = planTier(t.id);
+    const t = await tenant('pl2'); const a = await staff('super_admin'); await configure(a); const before = (await planTier(t.id));
     const s = await sub(t.id, 'kind=plan&planTier=professional&billingPeriod=annual', 'UP-0001', 11, t); expect(s.status).toBe(201);
     const pro = (await t.agent.get('/api/v1/tenant/subscription/manual-payment/instructions')).body.data.plans.find((p: { tier: string }) => p.tier === 'professional');
     expect(s.body.data.amount).toBe(pro.priceAnnual); expect(s.body.data.kind).toBe('plan');
-    expect(planTier(t.id)).toBe(before); expect(subStatus(t.id)).not.toBe('active'); // submitting changes nothing
-    expect((await a.post(`/api/v1/platform/manual-payments/${s.body.data.id}/approve`, { confirmedAmount: pro.priceAnnual + 1 })).body.error.code).toBe('AMOUNT_MISMATCH'); expect(planTier(t.id)).toBe(before);
+    expect((await planTier(t.id))).toBe(before); expect((await subStatus(t.id))).not.toBe('active'); // submitting changes nothing
+    expect((await a.post(`/api/v1/platform/manual-payments/${s.body.data.id}/approve`, { confirmedAmount: pro.priceAnnual + 1 })).body.error.code).toBe('AMOUNT_MISMATCH'); expect((await planTier(t.id))).toBe(before);
     expect((await a.post(`/api/v1/platform/manual-payments/${s.body.data.id}/approve`, { confirmedAmount: pro.priceAnnual })).status).toBe(200);
-    expect(planTier(t.id)).not.toBe(before); expect(subStatus(t.id)).toBe('active');
+    expect((await planTier(t.id))).not.toBe(before); expect((await subStatus(t.id))).toBe('active');
     expect((await t.agent.get('/api/v1/tenant/subscription/manual-payment/instructions')).body.data.currentTier).toBe('professional');
   });
 
   it('a rejected upgrade leaves the plan and subscription untouched', async () => {
-    const t = await tenant('pl3'); const a = await staff('super_admin'); await configure(a); const before = planTier(t.id); const st = subStatus(t.id);
+    const t = await tenant('pl3'); const a = await staff('super_admin'); await configure(a); const before = (await planTier(t.id)); const st = (await subStatus(t.id));
     const s = await sub(t.id, 'kind=plan&planTier=business', 'UP-0002', 12, t);
     expect((await a.post(`/api/v1/platform/manual-payments/${s.body.data.id}/reject`, { reason: 'receipt unreadable' })).status).toBe(200);
-    expect(planTier(t.id)).toBe(before); expect(subStatus(t.id)).toBe(st);
+    expect((await planTier(t.id))).toBe(before); expect((await subStatus(t.id))).toBe(st);
   });
 
   it('an add-on is granted only on approval, does not renew the subscription, and cannot be bought twice or in parallel', async () => {
-    const t = await tenant('ad1'); const a = await staff('super_admin'); await configure(a); const st = subStatus(t.id);
+    const t = await tenant('ad1'); const a = await staff('super_admin'); await configure(a); const st = (await subStatus(t.id));
     const list = (await t.agent.get('/api/v1/tenant/subscription/manual-payment/instructions')).body.data.addOns as { key: string; priceMinor: number; status: string }[]; const add = list[0];
     const s = await sub(t.id, `kind=addon&addOnKey=${add.key}`, 'AD-0001', 13, t); expect(s.status).toBe(201); expect(s.body.data.amount).toBe(add.priceMinor); expect(s.body.data.addOnKey).toBe(add.key);
     const mine = async () => ((await t.agent.get('/api/v1/tenant/addons')).body.data as { key: string; status: string }[]).find((x) => x.key === add.key)!.status;
     expect(await mine()).toBe('available');
     expect((await sub(t.id, `kind=addon&addOnKey=${add.key}`, 'AD-0002', 14, t)).body.error.code).toBe('ALREADY_PENDING');
     expect((await a.post(`/api/v1/platform/manual-payments/${s.body.data.id}/approve`, { confirmedAmount: add.priceMinor })).status).toBe(200);
-    expect(await mine()).toBe('active'); expect(subStatus(t.id)).toBe(st); // the subscription state is not touched by an add-on payment
+    expect(await mine()).toBe('active'); expect((await subStatus(t.id))).toBe(st); // the subscription state is not touched by an add-on payment
     expect((await sub(t.id, `kind=addon&addOnKey=${add.key}`, 'AD-0003', 15, t)).body.error.code).toBe('ALREADY_ACTIVE');
     expect((await sub(t.id, 'kind=addon&addOnKey=nope', 'AD-0004', 16, t)).status).toBe(404);
   });

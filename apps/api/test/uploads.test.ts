@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createDb, seedPlatform, plans } from '@codela/db';
 import { createApp } from '../src/app';
 import { employeeAgent, setup, tenantClient } from './_helpers';
+import { runQuery } from '@codela/db';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
 const PDF = Buffer.from('%PDF-1.7\n%test\n');
@@ -54,7 +55,7 @@ describe('file uploads', () => {
   it('enforces the plan storage quota', async () => {
     const { app, db } = setup(); const t = await tenantClient(app, 'upq', 'medical');
     const big = Buffer.concat([PDF, Buffer.alloc(4 * 1024 * 1024)]);
-    for (const p of db.select().from(plans).all()) db.update(plans).set({ limits: { ...p.limits, storageMb: 5 } }).where(eq(plans.id, p.id)).run();
+    for (const p of (await db.select().from(plans))) (await runQuery(db.update(plans).set({ limits: { ...p.limits, storageMb: 5 } }).where(eq(plans.id, p.id))));
     expect((await up(t, 'document', big, 'a.pdf')).status).toBe(201);
     const second = await up(t, 'document', big, 'b.pdf'); expect(second.status).toBe(403); expect(second.body.error.code).toBe('PLAN_LIMIT_EXCEEDED');
   });

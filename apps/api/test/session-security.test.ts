@@ -6,6 +6,7 @@ import { createApp } from '../src/app';
 import { createPlatformStaff } from '../src/platform-admin';
 import { totpAt } from '../src/totp';
 import { tenantClient } from './_helpers';
+import { runQuery, getOne } from '@codela/db';
 
 /**
  * P1-3: platform staff must use two-step sign-in, and a business owner can require it from the whole team.
@@ -15,7 +16,7 @@ let db: ReturnType<typeof createDb>; let app: ReturnType<typeof createApp>;
 beforeEach(() => { db = createDb(':memory:'); seedPlatform(db); app = createApp({ db, secureCookies: false, authRateLimitMax: 1000 }); });
 const otpNow = (secret: string, shift = 0) => totpAt(secret, Math.floor(Date.now() / 30_000) + shift);
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
-const ageAllSessions = (ms: number) => db.update(sessions).set({ lastSeenAt: ago(ms) }).run();
+const ageAllSessions = async (ms: number) => (await runQuery(db.update(sessions).set({ lastSeenAt: ago(ms) })));
 
 describe('P1-3 two-step sign-in for platform staff', () => {
   async function staffWithout2fa() {
@@ -86,11 +87,11 @@ describe('P1-3 the owner can require two-step sign-in from the team', () => {
 describe('P1-4 idle timeout', () => {
   it('a dashboard session idle for more than 12 hours ends; activity keeps it alive', async () => {
     const o = await tenantClient(app, 'idle12', 'business');
-    ageAllSessions(11 * 3_600_000); expect((await o.agent.get('/api/v1/auth/me')).status).toBe(200);
-    const seen = db.select({ s: sessions.lastSeenAt }).from(sessions).get()!.s!; expect(Date.now() - Date.parse(seen)).toBeLessThan(60_000); // renewed on activity
-    ageAllSessions(13 * 3_600_000);
+    (await ageAllSessions(11 * 3_600_000)); expect((await o.agent.get('/api/v1/auth/me')).status).toBe(200);
+    const seen = (await getOne(db.select({ s: sessions.lastSeenAt }).from(sessions)))!.s!; expect(Date.now() - Date.parse(seen)).toBeLessThan(60_000); // renewed on activity
+    (await ageAllSessions(13 * 3_600_000));
     const r = await o.agent.get('/api/v1/auth/me'); expect(r.status).toBe(401); expect(r.body.error.code).toBe('SESSION_IDLE');
-    expect(db.select().from(sessions).all()).toHaveLength(0); // the idle session is removed, not only refused
+    expect((await db.select().from(sessions))).toHaveLength(0); // the idle session is removed, not only refused
   });
 
   it('the owner can shorten it (15 minutes to 24 hours)', async () => {
@@ -98,22 +99,22 @@ describe('P1-4 idle timeout', () => {
     for (const bad of [5, 2000]) expect((await o.agent.patch('/api/v1/tenant/settings').set('x-csrf-token', o.csrf).send({ idleMinutes: bad })).status).toBe(400);
     expect((await o.agent.patch('/api/v1/tenant/settings').set('x-csrf-token', o.csrf).send({ idleMinutes: 30 })).status).toBe(200);
     expect((await o.agent.get('/api/v1/tenant/settings')).body.data.idleMinutes).toBe(30);
-    ageAllSessions(29 * 60_000); expect((await o.agent.get('/api/v1/auth/me')).status).toBe(200);
-    ageAllSessions(31 * 60_000); expect((await o.agent.get('/api/v1/auth/me')).status).toBe(401);
+    (await ageAllSessions(29 * 60_000)); expect((await o.agent.get('/api/v1/auth/me')).status).toBe(200);
+    (await ageAllSessions(31 * 60_000)); expect((await o.agent.get('/api/v1/auth/me')).status).toBe(401);
   });
 
   it('platform staff sessions end after 2 idle hours', async () => {
     const secret = 'JBSWY3DPEHPK3PXP';
     await createPlatformStaff(db, { email: 'idle@codela.test', password: 'Admin-Pass-12345', name: 'SA', role: 'super_admin', department: 'management' }, { totpSecret: secret });
     const a = request.agent(app); expect((await a.post('/api/v1/platform/auth/login').send({ email: 'idle@codela.test', password: 'Admin-Pass-12345', otp: otpNow(secret) })).status).toBe(200);
-    ageAllSessions(119 * 60_000); expect((await a.get('/api/v1/platform/me')).status).toBe(200);
-    ageAllSessions(121 * 60_000); const r = await a.get('/api/v1/platform/me'); expect(r.status).toBe(401); expect(r.body.error.code).toBe('SESSION_IDLE');
+    (await ageAllSessions(119 * 60_000)); expect((await a.get('/api/v1/platform/me')).status).toBe(200);
+    (await ageAllSessions(121 * 60_000)); const r = await a.get('/api/v1/platform/me'); expect(r.status).toBe(401); expect(r.body.error.code).toBe('SESSION_IDLE');
   });
 
   it('a session from before this change (no activity time yet) counts from its creation', async () => {
     const o = await tenantClient(app, 'idleold', 'business');
-    db.update(sessions).set({ lastSeenAt: null, createdAt: ago(13 * 3_600_000) }).run();
+    (await runQuery(db.update(sessions).set({ lastSeenAt: null, createdAt: ago(13 * 3_600_000) })));
     expect((await o.agent.get('/api/v1/auth/me')).status).toBe(401);
-    expect(db.select().from(users).where(eq(users.email, 'o@idleold.test')).get()).toBeTruthy(); // the account itself is untouched
+    expect((await getOne(db.select().from(users).where(eq(users.email, 'o@idleold.test'))))).toBeTruthy(); // the account itself is untouched
   });
 });

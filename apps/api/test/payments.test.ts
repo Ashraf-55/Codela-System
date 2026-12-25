@@ -5,6 +5,7 @@ import { createDb, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
 import { tenantClient, STAFF_TOTP, staffOtp } from './_helpers';
 import { createPlatformStaff } from '../src/platform-admin';
+import { testGet } from './_db';
 
 const SECRET = 'whsec_test_secret';
 let db: ReturnType<typeof createDb>; let app: ReturnType<typeof createApp>;
@@ -61,7 +62,7 @@ describe('webhooks (signed, idempotent)', () => {
     const { t, tx } = await pending(); const ev = { eventId: 'evt_1', type: 'payment.succeeded', providerRef: tx.providerRef };
     expect((await hook(ev)).status).toBe(200); const s1 = await sub(t); expect(s1.status).toBe('active');
     const replay = await hook(ev); expect(replay.status).toBe(200); expect(replay.body.data.duplicate).toBe(true); expect((await sub(t)).currentPeriodEnd).toBe(s1.currentPeriodEnd);
-    expect((db.$client.prepare('select count(*) c from webhook_events').get() as { c: number }).c).toBe(1);
+    expect(((await testGet(db, 'select count(*) c from webhook_events')) as { c: number }).c).toBe(1);
     expect((await hook({ eventId: 'evt_2', type: 'payment.succeeded', providerRef: tx.providerRef })).status).toBe(200); expect((await sub(t)).currentPeriodEnd).toBe(s1.currentPeriodEnd); // new event id, same transaction: still one activation
     expect((await hook({ eventId: 'evt_3', type: 'payment.succeeded', providerRef: 'unknown' })).status).toBe(404);
   });

@@ -1,3 +1,4 @@
+import { inWriterScope } from '@codela/db';
 import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { sessions, tenants, users, type Db, getOne } from '@codela/db';
@@ -37,7 +38,7 @@ export function authenticate(db: Db, csrfSecret: string) {
       if (!token) {
         // Codela Connect: a tenant API key instead of a session (no cookie, so no CSRF to check); see connect/api-keys.ts
         const key = bearerKey(req.get('authorization'));
-        if (key) return void authenticateApiKey(db, key, req.originalUrl).then((a) => { req.auth = a; next(); }, next);
+        if (key) return void authenticateApiKey(db, key, req.originalUrl).then((a) => { req.auth = a; inWriterScope(a.tenantId, next); }, next);
         throw unauthorized();
       }
       const row = await getOne(db.select({
@@ -64,7 +65,7 @@ export function authenticate(db: Db, csrfSecret: string) {
       }
       const permissions = m.permissions;
       req.auth = { userId: row.userId, tenantId: row.tenantId, sessionToken: token, roleName: m.roleName, permissions, mfaSetupRequired };
-      next();
+      inWriterScope(row.tenantId, next);
     } catch (e) { next(e); }
   };
 }

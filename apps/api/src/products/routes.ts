@@ -23,6 +23,7 @@ import { withCustomFields } from './custom-fields';
 import { customReportByKey, customReportDefs } from './report-builder';
 import { exportSheet } from './export';
 import { XLSX_TYPE, xlsx } from '../xlsx';
+import { outlook, sourcesOf } from './outlook';
 import { computeInsights, insightSheets, periodOf } from './business-insights';
 import { dateIn } from '../reminders';
 import { filterSeq, mapSeq, someSeq } from '../async-seq';
@@ -154,6 +155,17 @@ export function productTenantRouter(db: Db) {
       const built = await customReportDefs(db, req.auth!.tenantId, p); // reports the business built itself: same definition, same checks, same engine
       const reports = (await filterSeq([...p.reports, ...built], async (x) => hasPermission(req.auth!.permissions, `${entityOf(p, x.entity).module}.read`) && !await scoped(x.entity))).map((x) => ({ key: x.key, labelEn: x.labelEn, labelAr: x.labelAr, money: x.agg === 'sum' && entityOf(p, x.entity).fields[x.field ?? '']?.type === 'money', ...((f) => ({ groupRef: f?.type === 'ref' ? f.entity ?? null : null, valueLabels: f?.type === 'enum' ? f.valueLabels : undefined }))(entityOf(p, x.entity).fields[x.groupBy]), ...('customId' in x ? { custom: { id: (x as (typeof built)[number]).customId, pinned: (x as (typeof built)[number]).pinned } } : {}) }));
       res.json({ data: { kpis, labels, reports, scoped: (await filterSeq(p.entities, async (e) => e.ownRows && hasPermission(req.auth!.permissions, `${e.module}.read`) && await scoped(e.key))).map((e) => e.key) } }); // tables this user sees only their own rows of
+    } catch (e) { next(e); }
+  });
+  /** Forecasts and anomalies for any product. Company-wide figures: needs reports.read AND read on every source, and no own-rows limit. */
+  r.get('/outlook', async (req, res, next) => {
+    try {
+      const t = req.auth!.tenantId; const p = await productOf(db, t);
+      if (!hasPermission(req.auth!.permissions, 'reports.read')) throw forbidden();
+      const s = sourcesOf(p);
+      for (const k of [...s.income, ...s.spend].map((x) => x.entity).concat(s.stock.flatMap(([i, m]) => [i, m]))) { const d = entityOf(p, k); need(req, d, 'read'); if (await ownScope(req, p, d)) throw forbidden(); }
+      const firm = await getOne(db.select({ tz: tenants.timezone, cur: tenants.currency }).from(tenants).where(eq(tenants.id, t)));
+      res.json({ data: { ...(await outlook(db, t, p, dateIn(firm?.tz ?? 'UTC'))), currency: firm?.cur ?? '' } });
     } catch (e) { next(e); }
   });
   r.get('/reports/:key', async (req, res, next) => {

@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { createApp } from '../src/app';
 import { totpAt } from '../src/totp';
 import { tenantClient } from './_helpers';
+import { runQuery } from '@codela/db';
 
 const PW = 'Str0ng-Pass!1';
 const mk = () => { const db = createDb(':memory:'); seedPlatform(db); return { db, app: createApp({ db, secureCookies: false, authRateLimitMax: 1000, publicFormRateLimitMax: 1000, rootDomain: 'codela.test' }) }; };
@@ -16,7 +17,7 @@ describe('lock-out', () => {
     for (let i = 0; i < 4; i++) expect((await login(app, 'o@lck.test', 'wrong-pass-1')).body.error.code).toBe('INVALID_CREDENTIALS');
     expect((await login(app, 'o@lck.test', 'wrong-pass-1')).body.error.code).toBe('ACCOUNT_LOCKED');
     const r = await login(app, 'o@lck.test', PW); expect(r.status).toBe(429); expect(r.body.error.code).toBe('ACCOUNT_LOCKED');
-    db.update(users).set({ lockedUntil: new Date(Date.now() - 1000).toISOString() }).where(eq(users.email, 'o@lck.test')).run();
+    (await runQuery(db.update(users).set({ lockedUntil: new Date(Date.now() - 1000).toISOString() }).where(eq(users.email, 'o@lck.test'))));
     expect((await login(app, 'o@lck.test', PW)).status).toBe(200);
   });
   it('a success resets the counter; unknown e-mails never reveal anything', async () => {

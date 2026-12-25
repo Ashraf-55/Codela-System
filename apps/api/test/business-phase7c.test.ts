@@ -5,6 +5,7 @@ import { createApp } from '../src/app';
 import { groupOf } from '../src/products/groups';
 import { TEMPLATES } from '../src/templates';
 import { setup, tenantClient, employeeAgent, type TC } from './_helpers';
+import { testGet } from './_db';
 
 // Phase 7, step 5 (plan 7.7): service packages, client contracts, production & marketing, and the Business client portal.
 const PW = 'Str0ng-Pass!1';
@@ -67,7 +68,7 @@ describe('production & marketing', () => {
     await g.patch('contentItem', it1.id, { status: 'in_progress' }); await g.patch('contentItem', it1.id, { status: 'internal_review' });
     expect((await g.patch('contentItem', it1.id, { status: 'client_review' })).status).toBe(400); // nothing to show yet
     expect((await g.patch('contentItem', it1.id, { status: 'client_review', finalUrl: 'https://cdn.example.com/reel.mp4' })).status).toBe(200);
-    const mails = db.$client.prepare("select count(*) c from notification_outbox where to_addr = 'acme@x.test' and template = 'status_update'").get() as { c: number }; expect(mails.c).toBeGreaterThan(0);
+    const mails = (await testGet(db, "select count(*) c from notification_outbox where to_addr = 'acme@x.test' and template = 'status_update'")) as { c: number }; expect(mails.c).toBeGreaterThan(0);
     await g.patch('contentItem', it1.id, { status: 'approved' }); const pub = await g.patch('contentItem', it1.id, { status: 'published' }); expect(pub.body.data.data.publishedAt).toBeTruthy();
     expect((await g.get('contentPlan', plan.id)).body.data.data).toMatchObject({ itemCount: 1, approvedCount: 1, publishedCount: 1 });
     expect((await g.patch('contentItem', it1.id, { title: 'changed' })).status).toBe(409); expect((await g.del('contentItem', it1.id)).status).not.toBe(200);

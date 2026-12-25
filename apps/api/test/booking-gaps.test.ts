@@ -4,6 +4,8 @@ import { eq } from 'drizzle-orm';
 import { notificationOutbox, records } from '@codela/db';
 import { FIND_MAX_ROWS } from '../src/products/store';
 import { setup, tenantClient, onTier, type TC } from './_helpers';
+import { runQuery } from '@codela/db';
+import { withTransaction } from '@codela/db';
 
 // Salon gaps (plan 7.6): monthly memberships, segments + campaigns, suppliers / purchase orders / stock per branch, staff who see only their own
 // schedule, online deposit that confirms the booking, and the calendar range filter.
@@ -15,7 +17,7 @@ const dayOffset = (n: number) => new Date(Date.now() + n * 86_400_000).toISOStri
 const nextWeekday = (weekday: number, min = 10) => { let n = min; while (new Date(`${dayOffset(n)}T00:00:00Z`).getUTCDay() !== weekday) n++; return dayOffset(n); };
 const MON = nextWeekday(1);
 async function seed(s: TC) {
-  onTier(ctx.db, s, 'professional'); // more than one branch: needs more than Starter's limit
+  await onTier(ctx.db, s, 'professional'); // more than one branch: needs more than Starter's limit
   const branch = (await s.create('branch', { name: 'Maadi' })).body.data; const branch2 = (await s.create('branch', { name: 'Zamalek' })).body.data;
   const facial = (await s.create('service', { name: 'Facial', durationMin: 60, price: 30000 })).body.data;
   const nora = (await s.create('staff', { name: 'Nora', email: 'nora@gap.test', branchId: branch.id, skills: [{ serviceId: facial.id }] })).body.data;
@@ -62,7 +64,7 @@ describe('segments and campaigns', () => {
     expect(cp.data.couponCode).toBe('BACK20');
     expect((await s.patch('campaign', cp.id, { status: 'sent' })).status).toBe(200);
     const sent = (await s.get('campaign', cp.id)).body.data.data; expect(sent).toMatchObject({ sentCount: 1, skippedCount: 1 }); expect(sent.sentAt).toBeTruthy();
-    const out = ctx.db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, s.tenantId)).all().filter((o) => o.template === 'campaign');
+    const out = (await ctx.db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, s.tenantId))).filter((o) => o.template === 'campaign');
     expect(out).toHaveLength(1); expect(out[0].toAddr).toBe('dina@x.test'); expect(JSON.stringify(out[0].payload)).toContain('BACK20');
     expect((await s.patch('campaign', cp.id, { message: 'changed' })).status).toBe(409); // a sent campaign is final
   });
@@ -73,7 +75,7 @@ describe('segments for a salon with a large customer base (P0-5)', () => {
     const s = await salon(); const x = await seed(s);
     const a = (await s.create('appointment', { customerId: x.cust.id, serviceId: x.facial.id, staffId: x.nora.id, date: MON, startTime: '10:00' })).body.data; await finish(s, a.id);
     const n = FIND_MAX_ROWS + 50; // customers who never visited (imported from an old system), some of them with a phone
-    ctx.db.transaction(() => { for (let i = 0; i < n; i++) ctx.db.insert(records).values({ tenantId: s.tenantId, entityType: 'customer', code: `IMP-${i}`, data: { name: `Imported ${i}`, ...(i % 2 ? { phone: `0100${String(i).padStart(7, '0')}` } : {}) } }).run(); });
+    await withTransaction(ctx.db, async () => { for (let i = 0; i < n; i++) (await runQuery(ctx.db.insert(records).values({ tenantId: s.tenantId, entityType: 'customer', code: `IMP-${i}`, data: { name: `Imported ${i}`, ...(i % 2 ? { phone: `0100${String(i).padStart(7, '0')}` } : {}) } }))); });
     const plan = (await s.create('membershipPlan', { name: 'Gold', monthlyPrice: 50000, discountBp: 1000 })).body.data; await s.create('membership', { customerId: x.other.id, planId: plan.id, startDate: dayOffset(0), months: 1, paidAmount: 50000 });
     const preview = async (data: object) => { const c = await s.create('customerSegment', { name: `S${Math.random()}`, ...data }); expect(c.status, JSON.stringify(c.body)).toBe(201); const seg = c.body.data; const t0 = performance.now(); const r = await s.agent.get(`/api/v1/tenant/booking/segments/${seg.id}/customers`); return { seg, r, ms: performance.now() - t0 }; };
     const loyal = await preview({ minVisits: 1 }); expect(loyal.r.status, JSON.stringify(loyal.r.body)).toBe(200); expect(loyal.r.body.data).toMatchObject({ count: 1 }); expect(loyal.r.body.data.rows[0].name).toBe('Dina');

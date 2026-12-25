@@ -1,3 +1,4 @@
+import { pgOf, rawAll, rawGet } from '@codela/db';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import type { SQL } from 'drizzle-orm';
@@ -36,6 +37,7 @@ const poolFor = (db: Db): Pool | null => {
 
 /** Run a read-only drizzle SQL object off the main thread when possible. mode 'get' returns the single row, 'all' every row. */
 export async function heavyQuery<T>(db: Db, q: SQL, mode: 'get' | 'all'): Promise<T> {
+  if (pgOf(db)) return (mode === 'get' ? await rawGet(db, q) : await rawAll(db, q)) as T; // PostgreSQL has no file for a worker to open
   const { sql, params } = dialect.sqlToQuery(q); const pool = poolFor(db);
   if (pool) { try { const rows = await pool.run(sql, params as unknown[], mode); return (mode === 'get' ? rows[0] : rows) as T; } catch { /* fall back below */ } }
   const st = db.$client.prepare(sql); return (mode === 'get' ? st.get(...(params as unknown[])) : st.all(...(params as unknown[]))) as T;

@@ -10,7 +10,7 @@ import { useApp } from './AppShell';
  * dashboard shell only (never the public sites), adds no menu entry, and works at phone and desktop widths, in RTL and LTR.
  * Answers are read with the user's own permissions; a suggested change is shown as a card and runs only when the user confirms it.
  */
-interface Status { configured: boolean; enabled: boolean; canManage: boolean; medical: boolean; medicalConsent: boolean; budget: { limitMicros: number; ownLimitMicros: number | null; platformLimitMicros: number; spentMicros: number } }
+interface Status { agents: { id: string; ar: string; en: string; enabled: boolean }[]; provider: string | null; configured: boolean; enabled: boolean; canManage: boolean; medical: boolean; medicalConsent: boolean; budget: { limitMicros: number; ownLimitMicros: number | null; platformLimitMicros: number; spentMicros: number } }
 interface Proposal { id: string; kind: 'create' | 'update' | 'create_many'; entity: string; recordId: string | null; data: Record<string, unknown>; state?: 'done' | 'dismissed' | 'busy'; resultId?: string; saved?: number; failed?: { index: number; message: string }[]; error?: string }
 interface Turn { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; error?: boolean }
 const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`;
@@ -28,7 +28,7 @@ export function AssistantButton() {
 function AssistantPanel({ onClose }: { onClose: () => void }) {
   const { locale } = useI18n(); const app = useApp(); const ar = locale === 'ar'; const L = (a: string, e: string) => (ar ? a : e);
   const [status, setStatus] = useState<Status | null>(null); const [err, setErr] = useState<string | null>(null);
-  const [turns, setTurns] = useState<Turn[]>([]); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false);
+  const [turns, setTurns] = useState<Turn[]>([]); const [q, setQ] = useState(''); const [agent, setAgent] = useState(''); const [busy, setBusy] = useState(false);
   const panel = useRef<HTMLDivElement>(null); const input = useRef<HTMLTextAreaElement>(null); const log = useRef<HTMLDivElement>(null);
   const load = () => api<Status>('/tenant/ai/status').then((r) => setStatus(r.data)).catch((e: ApiError) => setErr(e.message));
   useEffect(() => { void load(); }, []);
@@ -47,7 +47,7 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
     const history = turns.filter((t) => !t.error).slice(-10).map((t) => ({ role: t.role, text: t.text.slice(0, 4000) }));
     setTurns((t) => [...t, { role: 'user', text }]); setQ(''); setBusy(true);
     try {
-      const r = await api<{ reply: string; proposals: Proposal[]; usage: { spentMicros: number; limitMicros: number } }>('/tenant/ai/chat', { method: 'POST', body: { message: text, history } });
+      const r = await api<{ reply: string; proposals: Proposal[]; usage: { spentMicros: number; limitMicros: number } }>('/tenant/ai/chat', { method: 'POST', body: { ...(agent ? { agent } : {}), message: text, history } });
       setTurns((t) => [...t, { role: 'assistant', text: r.data.reply, proposals: r.data.proposals }]);
       setStatus((s) => (s ? { ...s, budget: { ...s.budget, spentMicros: r.data.usage.spentMicros, limitMicros: r.data.usage.limitMicros } } : s));
     } catch (x) { setTurns((t) => [...t, { role: 'assistant', text: (x as ApiError).message, error: true }]); }
@@ -82,6 +82,7 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
   </dl>;
   const entityName = (k: string) => { const e = app.entity(k); return e ? app.label(e) : k; };
   const b = status?.budget;
+  const vendor = status?.provider === 'openai' ? 'OpenAI-compatible' : 'Anthropic';
 
   return (
     <div className="ai-overlay" onClick={onClose}>
@@ -98,12 +99,18 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
         </div>}
         {status?.configured && !status.enabled && (status.canManage ? <div className="stack" style={{ gap: 10 }}>
           <p style={{ margin: 0 }}>{L('المساعد يجيب عن أسئلة فريقك من بيانات نشاطك، بصلاحيات كل مستخدم فقط، ولا يغيّر أي شيء إلا بعد تأكيد المستخدم.', 'The assistant answers your team\'s questions from your business data, with each user\'s own permissions only, and changes nothing unless the user confirms.')}</p>
-          <p className="small muted" style={{ margin: 0 }}>{L('عند التشغيل تُرسل الأسئلة والبيانات اللازمة للإجابة إلى مزوّد الذكاء الاصطناعي (Anthropic) لمعالجتها. الحقول الحساسة لا تُرسل.', 'When on, questions and the data needed to answer them are sent to the AI provider (Anthropic) for processing. Sensitive fields are never sent.')}</p>
+          <p className="small muted" style={{ margin: 0 }}>{L(`عند التشغيل تُرسل الأسئلة والبيانات اللازمة للإجابة إلى مزوّد الذكاء الاصطناعي (${vendor}) لمعالجتها. الحقول الحساسة لا تُرسل.`, `When on, questions and the data needed to answer them are sent to the AI provider (${vendor}) for processing. Sensitive fields are never sent.`)}</p>
           <button type="button" className="btn primary" onClick={() => void save({ enabled: true })}>{L('تشغيل المساعد', 'Turn on the assistant')}</button>
         </div> : <div className="alert" role="status">{L('المساعد متوقف لهذا النشاط. اطلب من المالك تشغيله.', 'The assistant is off for this business. Ask the owner to turn it on.')}</div>)}
 
         {status?.configured && status.enabled && <>
           {status.medical && !status.medicalConsent && <div className="alert warn small" role="status">{L('بيانات المرضى لا تُرسل للمساعد إلا بموافقة صريحة من المالك. يمكنه الآن الإجابة عن الأرقام العامة فقط.', 'Patient data is not sent to the assistant without the owner\'s explicit consent. It can answer only overall figures for now.')}</div>}
+          {status.agents.some((g) => g.enabled) && <label className="field small">{L('الوكيل', 'Agent')}
+            <select value={agent} disabled={busy} onChange={(e) => { setAgent(e.target.value); setTurns([]); }}>
+              <option value="">{L('المساعد العام', 'General assistant')}</option>
+              {status.agents.filter((g) => g.enabled).map((g) => <option key={g.id} value={g.id}>{ar ? g.ar : g.en}</option>)}
+            </select>
+          </label>}
           <div ref={log} className="ai-log stack" aria-live="polite" aria-busy={busy}>
             {!turns.length && <div className="muted small stack" style={{ gap: 6 }}>
               <span>{L('اسأل عن بياناتك، مثل:', 'Ask about your data, for example:')}</span>
@@ -149,6 +156,14 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
               </label>
               {status.medical && <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={status.medicalConsent} onChange={(e) => void save({ medicalConsent: e.target.checked })} />
                 {L('أوافق على إرسال بيانات المرضى اللازمة للإجابة إلى مزوّد الذكاء الاصطناعي', 'I consent to sending the patient data needed for answers to the AI provider')}</label>}
+              {status.agents.length > 0 && <fieldset className="stack" style={{ gap: 4 }}>
+                <legend>{L('الوكلاء المسموح بهم', 'Allowed agents')}</legend>
+                {status.agents.map((g) => <label key={g.id} className="row" style={{ gap: 8 }}><input type="checkbox" checked={g.enabled} onChange={(e) => {
+                  const off = status.agents.filter((x) => (x.id === g.id ? !e.target.checked : !x.enabled)).map((x) => x.id);
+                  if (g.id === agent && !e.target.checked) { setAgent(''); setTurns([]); }
+                  void save({ disabledAgents: off });
+                }} />{ar ? g.ar : g.en}</label>)}
+              </fieldset>}
               <button type="button" className="btn sm" onClick={() => void save({ enabled: false })}>{L('إيقاف المساعد', 'Turn off the assistant')}</button>
             </div>
           </details>}

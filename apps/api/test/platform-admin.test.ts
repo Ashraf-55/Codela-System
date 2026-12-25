@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { STAFF_TOTP, staffOtp } from './_helpers';
 import request from 'supertest';
-import { createDb, seedPlatform } from '@codela/db';
+import { auditLogs, createDb, jobRuns, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
 import { createPlatformStaff } from '../src/platform-admin';
 
@@ -145,5 +145,36 @@ describe('staff & audit', () => {
     expect((await adm.post('/api/v1/platform/staff', body)).status).toBe(409);
     const logs = await sup.agent.get('/api/v1/platform/audit-logs');
     expect(logs.body.data.map((x: { action: string }) => x.action)).toContain('platform.staff.created');
+  });
+});
+
+describe('feature flags', () => {
+  it('an operator switches a feature off for one business only, and it is audited', async () => {
+    const a = await tenant('ffa', 'business'); const b = await tenant('ffb', 'business'); const s = await staff('super_admin'); const sup = await staff('support');
+    const put = (who: Awaited<ReturnType<typeof staff>>, id: string, flag: string, enabled: boolean) => who.agent.put(`/api/v1/platform/tenants/${id}/features/${flag}`).set('x-csrf-token', who.csrf).send({ enabled });
+    const list = await s.agent.get(`/api/v1/platform/tenants/${a.id}/features`);
+    expect(list.body.data.map((f: { key: string; enabled: boolean }) => [f.key, f.enabled])).toEqual([['ai', true], ['automation', true], ['developers', true]]);
+    expect((await a.agent.get('/api/v1/tenant/automations')).status).toBe(200);
+    expect((await put(sup, a.id, 'automation', false)).status).toBe(403); // support cannot change plans or features
+    expect((await put(s, a.id, 'nope', false)).status).toBe(404);
+    expect((await put(s, a.id, 'automation', false)).status).toBe(200);
+    const off = await a.agent.get('/api/v1/tenant/automations');
+    expect([off.status, off.body.error?.code]).toEqual([403, 'FEATURE_OFF']);
+    expect((await a.agent.get('/api/v1/tenant/developers/keys')).status).toBe(200); // other features stay on
+    expect((await b.agent.get('/api/v1/tenant/automations')).status).toBe(200); // other businesses stay on
+    expect((await put(s, a.id, 'automation', true)).status).toBe(200);
+    expect((await a.agent.get('/api/v1/tenant/automations')).status).toBe(200);
+    expect((await db.select().from(auditLogs)).map((x) => x.action)).toContain('platform.feature.set');
+  });
+});
+
+describe('background jobs overview', () => {
+  it('shows the latest run of each job and recent failures to staff with audit access only', async () => {
+    const s = await staff('super_admin');
+    await db.insert(jobRuns).values([{ name: 'a.job', status: 'ok', startedAt: '2000-01-01T00:00:00.000Z', count: 2 }, { name: 'b.job', status: 'failed', startedAt: new Date().toISOString(), error: 'boom' }]);
+    const r = await s.agent.get('/api/v1/platform/jobs');
+    expect(r.status).toBe(200);
+    expect(r.body.data.map((j: { name: string; failedLast7Days: number; last: { status: string } }) => [j.name, j.last.status, j.failedLast7Days])).toEqual([['a.job', 'ok', 0], ['b.job', 'failed', 1]]);
+    expect((await request(app).get('/api/v1/platform/jobs')).status).toBe(401);
   });
 });

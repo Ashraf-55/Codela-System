@@ -56,13 +56,14 @@ export function databaseCounts(file: string): { tables: Record<string, number>; 
 
 /** Hash of every regular file inside a tar, by its path. */
 async function tarContents(file: string): Promise<Record<string, { size: number; sha256: string }>> {
-  const out: Record<string, { size: number; sha256: string }> = {}; const pending: Promise<void>[] = [];
-  await tar.t({ file, onReadEntry: (e) => {
-    if (e.type !== 'File') { e.resume(); return; }
-    const h = createHash('sha256'); let size = 0; const p = e.path.replace(/^\.\//, '');
-    pending.push(new Promise((ok) => { e.on('data', (c: Buffer) => { h.update(c); size += c.length; }); e.on('end', () => { out[p] = { size, sha256: h.digest('hex') }; ok(); }); }));
-  } });
-  await Promise.all(pending); return out;
+  const out: Record<string, { size: number; sha256: string }> = {};
+  for await (const e of tar.entries(createReadStream(file))) { // each body is read before the next entry, as tar 8 requires
+    if (e.type !== 'File') continue;
+    const h = createHash('sha256'); let size = 0;
+    for await (const c of e.body as unknown as AsyncIterable<Uint8Array>) { h.update(c); size += c.length; }
+    out[e.path.replace(/^\.\//, '')] = { size, sha256: h.digest('hex') };
+  }
+  return out;
 }
 
 /** Legacy single-file database copy (codela-*.db), kept for its callers and for old backups; same snapshot as every other copy. */
@@ -162,7 +163,8 @@ export async function restoreBackup(archive: string, o: RestoreOptions): Promise
       catch (e) { throw new RestoreError(`Cannot decrypt the backup (wrong key or damaged file): ${(e as Error).message}`); }
     }
     const allowed = new Set(['manifest.json', 'db.sqlite', 'uploads.tar']);
-    try { await pipeline(source, tar.x({ cwd: work, strict: true, filter: (p, e) => allowed.has(p.replace(/^\.\//, '')) && (e as { type?: string }).type === 'File' })); }
+    const unpacked = path.join(work, '.archive.tar'); // tar 8 reads from a file, so the (decrypted) stream is written next to the work folder's files first
+    try { await pipeline(source, createWriteStream(unpacked)); await tar.x({ file: unpacked, cwd: work, strict: true, filter: (p, e) => allowed.has(p.replace(/^\.\//, '')) && (e as { type?: string }).type === 'File' }); rmSync(unpacked, { force: true }); }
     catch (e) { throw new RestoreError(`The backup is damaged or was changed: ${(e as Error).message}`); }
     for (const f of allowed) if (!existsSync(path.join(work, f))) throw new RestoreError(`The backup is incomplete: ${f} is missing`);
     // 2. verify BEFORE writing anything: format, hashes, the database itself, every row count, every uploaded file

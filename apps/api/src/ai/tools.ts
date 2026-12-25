@@ -93,6 +93,13 @@ const dashboard = defineTool({
     return { currency: ctx.currency, kpis: Object.entries(b.data.kpis as Record<string, number>).map(([k, v]) => ({ key: k, label: b.data.labels[k]?.en, labelAr: b.data.labels[k]?.ar, value: v, money: !!b.data.labels[k]?.money })) };
   },
 });
+const outlookTool = defineTool({
+  name: 'outlook',
+  description: 'Forecast of income and spending, unusual months and items about to run out, with sources and assumptions. Money values are in minor units.',
+  applies: (ctx) => hasPermission(ctx.permissions, 'reports.read'),
+  schema: () => z.object({}).strict(),
+  async run(ctx) { return ok(await ctx.dispatch(ctx.req, 'GET', '/tenant/outlook')).data; },
+});
 const reportKeys = (ctx: ToolCtx) => ctx.product.reports.filter((r) => { const e = entityOf(ctx, r.entity); return e && can(ctx, e, 'read'); }).map((r) => r.key);
 const report = defineTool({
   name: 'report',
@@ -137,7 +144,7 @@ const proposeUpdate = defineTool({
   },
 });
 
-export const CORE_TOOLS: AiToolDef[] = [listRecords, getRecord, searchTool, dashboard, report, proposeCreate, proposeUpdate];
+export const CORE_TOOLS: AiToolDef[] = [listRecords, getRecord, searchTool, dashboard, outlookTool, report, proposeCreate, proposeUpdate];
 
 /** The tools this user gets, as the provider's tool definitions (deterministic order, so the prompt cache holds). */
 export function toolsFor(ctx: ToolCtx, all: AiToolDef[]): { defs: AiToolDef[]; wire: AiTool[] } {

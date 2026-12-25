@@ -14,6 +14,13 @@ export interface CreateDbOptions { /** where the pre-migration copy goes (defaul
 /** Open a SQLite database (WAL, FK on, busy timeout) and apply migrations. A database that gets a NEW migration is copied first (plan M-3);
  *  if that copy fails this throws PreMigrationBackupError and no migration is applied. */
 export function createDb(file: string, opts: CreateDbOptions = {}): Db {
+  if (factory) return factory(() => openSqlite(file, opts), file);
+  return openSqlite(file, opts);
+}
+/** Test harness only: run the suite against another database (scripts/pg-test-setup.ts). */
+let factory: ((sqlite: () => Db, file: string) => Db) | undefined;
+export const setDbFactory = (f: typeof factory) => { factory = f; };
+function openSqlite(file: string, opts: CreateDbOptions): Db {
   const sqlite = new Database(file);
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma('busy_timeout = 5000');

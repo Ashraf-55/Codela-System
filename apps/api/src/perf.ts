@@ -1,3 +1,5 @@
+import { sql } from 'drizzle-orm';
+import { pgOf, rawGet } from '@codela/db';
 import type { Db } from '@codela/db';
 import { PRODUCTS } from './products/registry';
 
@@ -28,6 +30,7 @@ export function wantedIndexes(): { entity: string; field: string }[] {
 
 /** Idempotent (CREATE INDEX IF NOT EXISTS). Returns how many indexes exist for the product definitions. */
 export function ensurePerfIndexes(db: Db): number {
+  if (pgOf(db)) return 0; // PostgreSQL gets these indexes from the copy (pg-migrate.ts)
   const raw = db.$client; const wanted = wantedIndexes();
   raw.exec('create index if not exists pf_records_created on records (tenant_id, entity_type, created_at, id)');
   for (const { entity, field } of wanted) {
@@ -37,6 +40,10 @@ export function ensurePerfIndexes(db: Db): number {
 }
 
 /** Cheap health numbers for /health/db (no data, safe to expose to monitoring). */
+/** The PostgreSQL side of /health/db: a real round trip, no data. */
+export async function pgHealth(db: Db) {
+  return { engine: 'postgresql' as const, ftsRows: Number((await rawGet<{ c: number }>(db, sql`select count(*) as c from search_index`)).c) };
+}
 export function dbHealth(db: Db) {
   const raw = db.$client; const pragma = (n: string) => raw.pragma(n, { simple: true });
   const page = Number(pragma('page_size')); const pages = Number(pragma('page_count')); const free = Number(pragma('freelist_count'));

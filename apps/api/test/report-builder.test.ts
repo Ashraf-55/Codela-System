@@ -4,6 +4,8 @@ import { auditLogs, records } from '@codela/db';
 import { PRODUCTS } from '../src/products/registry';
 import type { FieldDef } from '../src/products/framework';
 import { employeeAgent, setup, tenantClient, type TC } from './_helpers';
+import { runQuery } from '@codela/db';
+import { withTransaction } from '@codela/db';
 
 // CODELA 2.0 phase 4: reports a business builds itself are report definitions run by the same engine as the built-in ones.
 const R = '/api/v1/tenant/custom-reports';
@@ -23,16 +25,16 @@ function sample(f: FieldDef, i: number, want?: unknown): unknown {
   }
 }
 /** Rows straight into the records table (no hooks), covering every field any built-in report groups, adds or filters on. */
-function fill(db: Db, tenantId: string, slug: string) {
+async function fill(db: Db, tenantId: string, slug: string) {
   const p = PRODUCTS[slug];
   for (const rep of p.reports) {
     const def = p.entities.find((e) => e.key === rep.entity)!;
-    db.transaction(() => { for (let i = 0; i < 24; i++) {
+    await withTransaction(db, async () => { for (let i = 0; i < 24; i++) {
       const data: Record<string, unknown> = {};
       if (i % 7 !== 6) data[rep.groupBy] = sample(def.fields[rep.groupBy], i); // some rows without the group: "unspecified"
       if (rep.field) data[rep.field] = sample(def.fields[rep.field], i);
       for (const [k, v] of Object.entries(rep.where ?? {})) data[k] = sample(def.fields[k], i, v);
-      db.insert(records).values({ tenantId, entityType: rep.entity, data }).run();
+      (await runQuery(db.insert(records).values({ tenantId, entityType: rep.entity, data })));
     } });
   }
 }
@@ -41,7 +43,7 @@ describe('report builder', () => {
   it('equivalence: in all 10 products, every built-in report rebuilt with the builder gives exactly the same figures', async () => {
     const { db, app } = setup(); let compared = 0;
     for (const slug of Object.keys(PRODUCTS)) {
-      const t = await tenantClient(app, `rb${slug.slice(0, 5)}`, slug); fill(db, t.tenantId, slug);
+      const t = await tenantClient(app, `rb${slug.slice(0, 5)}`, slug); await fill(db, t.tenantId, slug);
       for (const rep of PRODUCTS[slug].reports) {
         const mine = await build(t, { name: `copy ${rep.key}`, def: { entity: rep.entity, groupBy: rep.groupBy, agg: rep.agg, ...(rep.field ? { field: rep.field } : {}), ...(rep.where ? { where: rep.where } : {}) } });
         const builtIn = await t.agent.get(`/api/v1/tenant/reports/${rep.key}`); const rebuilt = await t.agent.get(`/api/v1/tenant/reports/${mine.key}`);
@@ -90,6 +92,6 @@ describe('report builder', () => {
     if (builtInSame) expect((await e.agent.get(`/api/v1/tenant/reports/${r.key}`)).status).toBe((await e.agent.get(`/api/v1/tenant/reports/${builtInSame.key}`)).status); // same answer as the built-in report on that table
     expect((await other.agent.get(`/api/v1/tenant/reports/${r.key}`)).status).toBe(404);
     expect((await other.agent.get(R)).body.data).toEqual([]);
-    expect(db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, t.tenantId), eq(auditLogs.entity, 'customReport'))).all().map((x) => x.action)).toEqual(['custom_report.created']);
+    expect((await db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, t.tenantId), eq(auditLogs.entity, 'customReport')))).map((x) => x.action)).toEqual(['custom_report.created']);
   });
 });

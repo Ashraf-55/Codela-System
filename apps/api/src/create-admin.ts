@@ -1,3 +1,4 @@
+import { isUniqueViolation } from '@codela/db';
 import { ZodError } from 'zod';
 import { createDb, seedPlatform } from '@codela/db';
 import { createPlatformStaff } from './platform-admin';
@@ -21,7 +22,7 @@ async function main() {
     console.log(`Created super admin ${s.email}${process.env.ADMIN_TOTP_SECRET ? ' (two-step sign-in enrolled)' : ' (turn on two-step sign-in at first sign-in)'}`);
   } catch (e) {
     if (e instanceof ZodError) fail(`Invalid input: ${e.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}`);
-    if (/UNIQUE constraint failed/.test(String((e as Error)?.message))) fail(`An account with the email ${email.toLowerCase()} already exists; nothing was changed.`);
+    if (isUniqueViolation(e)) fail(`An account with the email ${email.toLowerCase()} already exists; nothing was changed.`);
     fail(String((e as Error)?.message ?? e));
   }
 }

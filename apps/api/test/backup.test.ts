@@ -12,11 +12,12 @@ import { createApp } from '../src/app';
 import { backupDatabase, createBackup, databaseCounts, liveCheck, restoreBackup, restoreDatabase } from '../src/backup';
 import { s3Storage } from '../src/uploads';
 import { startFakeS3 } from './fake-s3';
+import { runQuery } from '@codela/db';
 
 describe('backup', () => {
   it('writes a consistent, integrity-checked copy and keeps only the newest N', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'codela-bk-')); const file = path.join(dir, 'live.db'); const db = createDb(file); seedPlatform(db);
-    db.insert(tenants).values({ slug: 'bk', name: 'Backup Co', productSlug: 'medical', status: 'active' }).run();
+    (await runQuery(db.insert(tenants).values({ slug: 'bk', name: 'Backup Co', productSlug: 'medical', status: 'active' })));
     const out = path.join(dir, 'backups');
     for (let i = 0; i < 4; i++) await backupDatabase(file, out, 2, new Date(Date.UTC(2030, 0, 1, 0, 0, i)));
     expect(readdirSync(out).sort()).toEqual(['codela-20300101-000002.db', 'codela-20300101-000003.db']);

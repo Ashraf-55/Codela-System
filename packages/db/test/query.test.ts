@@ -13,7 +13,7 @@ const count = async (db: ReturnType<typeof createDb>) => (await rawGet<{ c: numb
 describe('async data-layer primitives', () => {
   it('getOne / runQuery / await give what .get() / .run() / .all() gave', async () => {
     const db = fresh(); await add(db, 'a'); await add(db, 'b');
-    expect((await getOne(db.select().from(tenants).where(eq(tenants.id, 'a'))))?.slug).toBe(db.select().from(tenants).where(eq(tenants.id, 'a')).get()?.slug);
+    expect((await getOne(db.select().from(tenants).where(eq(tenants.id, 'a'))))?.slug).toBe('a');
     expect(await getOne(db.select().from(tenants).where(eq(tenants.id, 'zz')))).toBeUndefined();
     expect((await db.select().from(tenants)).map((t) => t.id).sort()).toEqual(['a', 'b']);
     expect((await runQuery(db.update(tenants).set({ name: 'x' }).where(eq(tenants.id, 'a')))).changes).toBe(1);
@@ -25,7 +25,7 @@ describe('async data-layer primitives', () => {
     await withTransaction(db, async (tx) => { await add(tx, 'a'); await add(tx, 'b'); });
     expect(await count(db)).toBe(2);
     await expect(withTransaction(db, async (tx) => { await add(tx, 'c'); throw new Error('boom'); })).rejects.toThrow('boom');
-    expect(await count(db)).toBe(2); expect(db.$client.inTransaction).toBe(false);
+    expect(await count(db)).toBe(2); if (!process.env.TEST_PG_URL) expect(db.$client.inTransaction).toBe(false);
   });
 
   it('a nested transaction is a savepoint: its failure undoes only its own writes', async () => {
@@ -45,7 +45,8 @@ describe('async data-layer primitives', () => {
     expect(order).toEqual(['a:begin', 'a:end', 'b:begin', 'b:end']); expect(await count(db)).toBe(2);
   });
 
-  it('a body that waits for something other than the database is refused (it would let other requests write inside it)', async () => {
+  // SQLite only: on PostgreSQL other requests use other connections, so they cannot write inside this transaction
+  it.skipIf(!!process.env.TEST_PG_URL)('a body that waits for something other than the database is refused (it would let other requests write inside it)', async () => {
     const db = fresh();
     await expect(withTransaction(db, async (tx) => { await add(tx, 'a'); await new Promise((r) => setTimeout(r, 5)); })).rejects.toThrow(/non-database work/);
     expect(await count(db)).toBe(0);

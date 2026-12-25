@@ -22,6 +22,21 @@ for (const [locale, w] of [['ar', 390], ['en', 1440]] as const) {
     await b.mk('customer', { name: 'Mona' });
     await row.getByRole('button', { name: t('سجل التشغيل', 'Run history') }).click();
     await expect(row.locator('.badge')).toHaveText(t('تم', 'Done'));
+    // approval: the edited rule waits, and the manager approves it from the history
+    await row.getByRole('button', { name: t('تعديل', 'Edit'), exact: true }).click();
+    await form.getByLabel(t('محتاج موافقة قبل التنفيذ', 'Needs approval before running')).check();
+    await form.getByRole('button', { name: t('حفظ القاعدة', 'Save rule') }).click();
+    await b.mk('customer', { name: 'Sara' });
+    await page.reload();
+    await row.getByRole('button', { name: t('سجل التشغيل', 'Run history') }).click();
+    await row.getByRole('button', { name: t('موافقة', 'Approve'), exact: true }).click();
+    await expect(row.getByRole('button', { name: t('موافقة', 'Approve'), exact: true })).toHaveCount(0);
+    // undo the last edit: the approval step is gone again
+    await row.getByRole('button', { name: t('تراجع عن آخر تعديل', 'Undo last edit') }).click();
+    await expect(sec).toContainText(t('رجعت القاعدة', 'The rule is back'));
+    // the versions list shows the earlier edit
+    await row.getByRole('button', { name: t('النسخ السابقة', 'Versions'), exact: true }).click();
+    await expect(row.getByRole('button', { name: t('استرجاع', 'Restore'), exact: true }).first()).toBeVisible();
     // switch it off: it says so, and a new customer does not run it
     await row.getByRole('checkbox').click(); await expect(row).toContainText(t('متوقفة', 'Off'));
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1); expect(fits).toBe(true);

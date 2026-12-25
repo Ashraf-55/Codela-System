@@ -142,7 +142,7 @@ export const lineTrip: EntityDef = { key: 'lineTrip', module: 'lineTrips', label
     return out;
   },
   afterSave: async (ctx, { action, record, previous }) => {
-    if (action === 'create') return void fillTrip(ctx, record);
+    if (action === 'create') return void await fillTrip(ctx, record);
     const line = (await ctx.get(String(record.data.lineId)))!; const onboard = await ctx.find('shipment', { tripId: record.id }); const st = String(record.data.status);
     if (st !== previous!.data.status) {
       if (st === 'cancelled') for (const s of onboard) await ctx.patch(s.id, { tripId: null });

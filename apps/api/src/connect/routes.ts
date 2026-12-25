@@ -10,6 +10,8 @@ import { WEBHOOK_CHANNEL, deliverNow, enqueueWebhook, type Providers } from '../
 import { productOf } from '../products/routes';
 import { keyGrantable, permissionCatalog } from '../roles';
 import { seal, secretsKeyReady } from '../secrets';
+import { recipesFor } from './recipes';
+import { assertWithinLimit } from '../entitlements';
 import { MAX_ACTIVE_KEYS, countActiveKeys, insertApiKey, listApiKeys, revokeApiKey } from './api-keys';
 import { PING_EVENT, eventCatalog } from './events';
 import { checkWebhookUrl } from './ssrf';
@@ -35,8 +37,8 @@ export function developersRouter(db: Db, providers: Providers) {
       core: cat.core.filter((c) => ok.has(c) && hasPermission(perms(req), c)) }; };
   const allowedEvents = async (req: Request) => { const cat = eventCatalog(await productOf(db, req.auth!.tenantId), perms(req)); return new Set(['*', ...cat.flatMap((e) => [`${e.entity}.*`, ...e.events])]); };
 
-  r.get('/catalog', wrap(async (req, res) => res.json({ data: { scopes: await scopeChoices(req), events: eventCatalog(await productOf(db, req.auth!.tenantId), perms(req)), webhooksReady: secretsKeyReady(),
-    limits: { keys: MAX_ACTIVE_KEYS, endpoints: MAX_ENDPOINTS, attempts: WEBHOOK_MAX_ATTEMPTS, disableAfter: DISABLE_AFTER }, production: process.env.NODE_ENV === 'production' } })));
+  r.get('/catalog', wrap(async (req, res) => { const events = eventCatalog(await productOf(db, req.auth!.tenantId), perms(req)); res.json({ data: { scopes: await scopeChoices(req), events, recipes: recipesFor(events), webhooksReady: secretsKeyReady(),
+    limits: { keys: MAX_ACTIVE_KEYS, endpoints: MAX_ENDPOINTS, attempts: WEBHOOK_MAX_ATTEMPTS, disableAfter: DISABLE_AFTER }, production: process.env.NODE_ENV === 'production' } }); }));
 
   // ---- API keys ----
   r.get('/keys', wrap(async (req, res) => res.json({ data: await listApiKeys(db, req.auth!.tenantId) })));
@@ -47,6 +49,7 @@ export function developersRouter(db: Db, providers: Providers) {
     const scopes = [...new Set(b.scopes)]; const bad = scopes.filter((s) => !ok.has(s));
     if (bad.length) throw badRequest(`These permissions cannot be given to this key: ${bad.slice(0, 5).join(', ')}`);
     if (await countActiveKeys(db, t) >= MAX_ACTIVE_KEYS) throw conflict(`At most ${MAX_ACTIVE_KEYS} active API keys; revoke one first`);
+    await assertWithinLimit(db, t, 'maxApiKeys'); // the plan's own limit, when it sets one
     const expiresAt = b.expiresInDays ? new Date(Date.now() + b.expiresInDays * 86_400_000).toISOString() : null;
     const { row, key } = await insertApiKey(db, { tenantId: t, createdBy: req.auth!.userId, name: b.name, scopes: scopes.sort(), expiresAt });
     await audit(req, 'api_key.created', 'api_key', row.id, { name: row.name, prefix: row.prefix, scopes: row.scopes, expiresAt }); // never the key itself
@@ -71,6 +74,7 @@ export function developersRouter(db: Db, providers: Providers) {
     needSecrets(); const b = epBody.parse(req.body); const t = req.auth!.tenantId;
     const url = urlOk(b.url); const events = await eventsOk(req, b.events);
     if ((await db.select({ id: webhookEndpoints.id }).from(webhookEndpoints).where(eq(webhookEndpoints.tenantId, t))).length >= MAX_ENDPOINTS) throw conflict(`At most ${MAX_ENDPOINTS} webhook endpoints`);
+    await assertWithinLimit(db, t, 'maxWebhooks');
     const secret = newSecret();
     const row = await getOne(db.insert(webhookEndpoints).values({ tenantId: t, createdBy: req.auth!.userId, url, description: b.description ?? null, events, secret: seal(secret) }).returning());
     await audit(req, 'webhook.created', 'webhook_endpoint', row.id, { host: hostOf(url), events });

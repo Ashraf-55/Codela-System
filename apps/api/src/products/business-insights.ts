@@ -48,6 +48,16 @@ function figures(r: InsightRows, p: Period) {
   };
 }
 
+export interface Anomaly { metric: 'revenue' | 'expenses' | 'collected'; current: number; previous: number; changePct: number }
+/** Sharp moves against the previous period of the same length: 30% or more. A drop is only judged once the period has ended. */
+export function anomaliesOf(current: Record<Anomaly['metric'], number>, previous: Record<Anomaly['metric'], number>, ended: boolean): Anomaly[] {
+  return (['revenue', 'expenses', 'collected'] as const).flatMap((metric) => {
+    const cur = current[metric], prev = previous[metric]; if (prev <= 0) return [];
+    const changePct = Math.round(((cur - prev) * 100) / prev);
+    return (metric === 'expenses' ? changePct >= 30 : ended && changePct <= -30) ? [{ metric, current: cur, previous: prev, changePct }] : [];
+  });
+}
+
 export function computeInsights(r: InsightRows, p: Period, today: string) {
   const prev = previousPeriod(p); const current = figures(r, p); const previous = figures(r, prev);
   const open = r.deals.filter((d) => !['won', 'lost'].includes(String(d.data.stage)));
@@ -97,7 +107,7 @@ export function computeInsights(r: InsightRows, p: Period, today: string) {
     const pl = accountingSummary(r.accounts, r.entries, q.from, q.to).profitAndLoss;
     trend.push({ month: mm, revenue: pl.revenue, expenses: pl.expenses, invoiced: r.invoices.filter((i) => billed(i) && inP(i.createdAt, q)).reduce((a, i) => a + n(i.data.total), 0), collected: r.payments.filter((x) => inP(paidOn(x), q)).reduce((a, x) => a + n(x.data.amount), 0) });
   }
-  return { period: p, previousPeriod: prev, current, previous, now, services, customers, staff: staff ?? null, trend, booksStarted: r.accounts.length > 0 };
+  return { period: p, previousPeriod: prev, anomalies: anomaliesOf(current, previous, p.to < today), current, previous, now, services, customers, staff: staff ?? null, trend, booksStarted: r.accounts.length > 0 };
 }
 export type Insights = Awaited<ReturnType<typeof computeInsights>>;
 

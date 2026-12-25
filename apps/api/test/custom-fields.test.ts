@@ -4,6 +4,7 @@ import { auditLogs, records } from '@codela/db';
 import { PRODUCTS } from '../src/products/registry';
 import { withCustomFields } from '../src/products/custom-fields';
 import { employeeAgent, setup, tenantClient, type TC } from './_helpers';
+import { getOne } from '@codela/db';
 
 // CODELA 2.0 phase 4: a business's own fields, stored in the record JSON, through the existing forms, lists, filters, sorting, exports and rules.
 const F = '/api/v1/tenant/custom-fields';
@@ -20,7 +21,7 @@ describe('custom fields', () => {
     expect(meta.fields.cf_1).toMatchObject({ type: 'enum', values: ['gold', 'silver'], labelAr: 'الفئة', labelEn: 'Tier', custom: true, inList: true, required: false, valueLabels: { gold: ['ذهبي', 'Gold'] } });
     expect(meta.filterable).toContain('cf_1');
     const c = await t.create('customer', { name: 'Ali', cf_1: 'gold', cf_2: 3 }); expect(c.status).toBe(201);
-    expect(db.select().from(records).where(eq(records.id, c.body.data.id)).get()!.data).toMatchObject({ name: 'Ali', cf_1: 'gold', cf_2: 3 });
+    expect((await getOne(db.select().from(records).where(eq(records.id, c.body.data.id))))!.data).toMatchObject({ name: 'Ali', cf_1: 'gold', cf_2: 3 });
     expect((await t.create('customer', { name: 'Bad', cf_1: 'platinum' })).status).toBe(400);
     expect((await t.create('customer', { name: 'Bad', cf_2: 'three' })).status).toBe(400);
     expect((await t.create('customer', { name: 'None' })).status).toBe(201); // optional
@@ -51,9 +52,9 @@ describe('custom fields', () => {
     expect((await p({ hidden: true })).status).toBe(200);
     const meta = (await t.agent.get('/api/v1/tenant/p-meta')).body.data.entities.find((e: { key: string }) => e.key === 'customer');
     expect(meta.fields.cf_1.hidden).toBe(true); expect(meta.filterable).not.toContain('cf_1');
-    expect(db.select().from(records).where(eq(records.id, c.id)).get()!.data).toMatchObject({ cf_1: 'gold' });
+    expect((await getOne(db.select().from(records).where(eq(records.id, c.id))))!.data).toMatchObject({ cf_1: 'gold' });
     expect((await t.agent.get('/api/v1/tenant/p/customer/export.csv')).text).toContain('"gold"');
-    expect(db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, t.tenantId), eq(auditLogs.entityId, f.id))).all().map((x) => x.action)).toEqual(['custom_field.created', 'custom_field.updated', 'custom_field.hidden']);
+    expect((await db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, t.tenantId), eq(auditLogs.entityId, f.id)))).map((x) => x.action)).toEqual(['custom_field.created', 'custom_field.updated', 'custom_field.hidden']);
   });
   it('validation and permissions: tenant.settings only; known entity; list fields need distinct values', async () => {
     const { app, t } = await biz('cf5'); const e = await employeeAgent(app, t, 'cf5');

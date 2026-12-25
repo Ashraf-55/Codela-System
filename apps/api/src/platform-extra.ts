@@ -1,13 +1,14 @@
 import type { NextFunction, Request, Response, Router } from 'express';
 import { and, desc, eq, gte, isNull, lte, or } from 'drizzle-orm';
 import { z } from 'zod';
-import { addonEvents, announcements, auditLogs, billingInvoices, manualPayments, notificationTemplates, products, subscriptionEvents, subscriptions, tenantAddOns, tenants, type Db, getOne, runQuery, withTransaction } from '@codela/db';
+import { jobRuns, addonEvents, announcements, auditLogs, billingInvoices, manualPayments, notificationTemplates, products, subscriptionEvents, subscriptions, tenantAddOns, tenants, type Db, getOne, runQuery, withTransaction } from '@codela/db';
 import { applyEvent, type BillingPeriod } from '@codela/shared';
 import { HttpError, badRequest, conflict, notFound } from './errors';
 import { saveSub, toSub } from './entitlements';
 import { TEMPLATES, TEMPLATE_SAMPLE, TEMPLATE_VARS, fillTemplate, varsIn } from './templates';
 import { csvCell } from './products/routes';
 import { notifyTenant } from './notify';
+import { FEATURES, featureStates, isFeature, setFeature } from './feature-flags';
 
 type Need = (perm: string) => (req: Request, res: Response, next: NextFunction) => void;
 const iso = z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).transform((v) => (v.length === 10 ? `${v}T00:00:00.000Z` : new Date(v).toISOString()));
@@ -86,6 +87,26 @@ export function mountPlatformExtras(r: Router, db: Db, need: Need, audit: (req: 
   });
   r.get('/tenants/:id/addons', need('revenue.read'), async (req, res, next) => {
     try { const t = await tenantOr404(String(req.params.id)); res.json({ data: { addOns: await db.select().from(tenantAddOns).where(eq(tenantAddOns.tenantId, t.id)), history: await db.select().from(addonEvents).where(eq(addonEvents.tenantId, t.id)).orderBy(desc(addonEvents.createdAt)).limit(200) } }); } catch (e) { next(e); }
+  });
+  // Background jobs (scheduler): the latest run of each job and how many failed in the last 7 days, for an operator to see at a glance.
+  r.get('/jobs', need('audit.read'), async (_req, res, next) => {
+    try {
+      const rows = await db.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(1000);
+      const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString(); const byName = new Map<string, typeof rows>();
+      for (const x of rows) byName.set(x.name, [...(byName.get(x.name) ?? []), x]);
+      res.json({ data: [...byName.entries()].map(([name, list]) => ({ name, last: list[0], failedLast7Days: list.filter((x) => ['failed', 'abandoned'].includes(x.status) && x.startedAt >= weekAgo).length })).sort((a, b) => a.name.localeCompare(b.name)) });
+    } catch (e) { next(e); }
+  });
+  r.get('/tenants/:id/features', need('tenants.read'), async (req, res, next) => {
+    try { const t = await tenantOr404(String(req.params.id)); res.json({ data: (await featureStates(db, t.id)).map((f) => ({ ...f, label: FEATURES[f.key] })) }); } catch (e) { next(e); }
+  });
+  r.put('/tenants/:id/features/:flag', need('plans.manage'), async (req, res, next) => {
+    try {
+      const t = await tenantOr404(String(req.params.id)); const flag = String(req.params.flag); if (!isFeature(flag)) throw notFound('Feature not found');
+      const b = z.object({ enabled: z.boolean() }).parse(req.body); await setFeature(db, t.id, flag, b.enabled);
+      await audit(req, 'platform.feature.set', 'tenant', t.id, { flag, enabled: b.enabled });
+      res.json({ data: await featureStates(db, t.id) });
+    } catch (e) { next(e); }
   });
   r.get('/tenants/:id/activity', need('audit.read'), async (req, res, next) => {
     try { const t = await tenantOr404(String(req.params.id)); res.json({ data: await db.select({ id: auditLogs.id, action: auditLogs.action, entity: auditLogs.entity, entityId: auditLogs.entityId, actorId: auditLogs.actorId, createdAt: auditLogs.createdAt }).from(auditLogs).where(eq(auditLogs.tenantId, t.id)).orderBy(desc(auditLogs.createdAt)).limit(100) }); } catch (e) { next(e); }

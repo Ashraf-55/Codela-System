@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createDb, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
 import { onTier } from './_helpers';
+import { testRun } from './_db';
 
 let db: ReturnType<typeof createDb>; let app: ReturnType<typeof createApp>;
 beforeEach(() => { db = createDb(':memory:'); seedPlatform(db); app = createApp({ db, secureCookies: false, authRateLimitMax: 1000, publicFormRateLimitMax: 1000, rootDomain: 'codela.test' }); });
@@ -207,12 +208,12 @@ describe('dashboard & reports', () => {
 describe('subscription rules apply to product data', () => {
   it('read-only after expiry: reads ok, writes 402', async () => {
     const c = await clinic(); await c.create('patient', { name: 'Keep Me' });
-    db.$client.prepare("update subscriptions set trial_ends_at='2000-01-01T00:00:00.000Z'").run();
+    (await testRun(db, "update subscriptions set trial_ends_at='2000-01-01T00:00:00.000Z'"));
     expect((await c.list('patient')).body.data).toHaveLength(1);
     expect((await c.create('patient', { name: 'New One' })).status).toBe(402);
   });
   it('record limit counts product records', async () => {
-    const c = await clinic(); db.$client.prepare(`update plans set limits=json_set(limits,'$.maxRecords',2)`).run();
+    const c = await clinic(); (await testRun(db, `update plans set limits=json_set(limits,'$.maxRecords',2)`));
     expect((await c.create('patient', { name: 'One One' })).status).toBe(201); expect((await c.create('patient', { name: 'Two Two' })).status).toBe(201);
     expect((await c.create('patient', { name: 'Three Three' })).body.error.code).toBe('PLAN_LIMIT_EXCEEDED');
   });
@@ -368,7 +369,7 @@ describe('pharmacy, radiology, branches/map, clinic timezone', () => {
   });
   it('branches with a map are public; online slots carry the branch of the schedule window; the booking stores it', async () => {
     const c = await clinic(); const s = await seed(c); const H = 'alpha.codela.test'; const DAY = (() => { for (let n = 10; ; n++) { const d = new Date(Date.now() + n * 86_400_000); if (d.getUTCDay() === 0) return d.toISOString().slice(0, 10); } })();
-    onTier(db, c, 'professional'); // two branches: more than Starter's one
+    await onTier(db, c, 'professional'); // two branches: more than Starter's one
     const b1 = (await c.create('branch', { name: 'Maadi', address: '1 Road 9', mapEmbedUrl: 'https://www.google.com/maps/embed?pb=abc' })).body.data; await c.create('branch', { name: 'Closed', active: false });
     await c.create('doctorSchedule', { doctorId: s.doc.id, branchId: b1.id, weekday: 0, from: '10:00', to: '11:00' });
     const pub = (await request(app).get('/api/v1/public/catalog/branch').set('Host', H)).body.data; expect(pub.map((x: { name: string }) => x.name)).toEqual(['Maadi']); expect(pub[0].mapEmbedUrl).toContain('google.com/maps/embed');

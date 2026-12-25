@@ -7,6 +7,8 @@ import { PermanentSendError, providersFromEnv, resendEmail, twilioSms, whatsappC
 import { liveCheck } from '../src/connect/live-check';
 import request from 'supertest';
 import { metaSignature, twilioSignature } from '../src/delivery-signatures';
+import { getOne } from '@codela/db';
+import { testRun } from './_db';
 
 /*
  * The messaging adapters (WhatsApp Cloud API, Twilio SMS, Resend e-mail) behind the existing outbox providers interface, tested with a
@@ -67,16 +69,16 @@ describe('through the outbox', () => {
   const env = { WHATSAPP_TOKEN: 'WA-TOKEN', WHATSAPP_PHONE_NUMBER_ID: '1098', TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 'TW-SECRET', TWILIO_FROM: '+15550001111' };
   it('sends, stores the provider message id; a permanent failure is not retried, a temporary one is', async () => {
     const { app, db } = setup(); const t = await tenantClient(app, 'msg-a', 'medical'); const providers = providersFromEnv(env, fake);
-    db.$client.prepare("update plans set limits = json_set(limits, '$.sms', json('true'), '$.whatsapp', json('true'))").run();
+    (await testRun(db, "update plans set limits = json_set(limits, '$.sms', json('true'), '$.whatsapp', json('true'))"));
     const payload = { code: 'X-1', name: 'Ali', status: 'ready' };
     await enqueue(db, t.tenantId, 'whatsapp', '+201012345678', 'status_update', payload);
     await enqueue(db, t.tenantId, 'sms', '01-bad', 'status_update', payload);
     await retryDue(db, providers);
-    const rows = db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.tenantId)).all().filter((r) => r.channel !== 'email');
+    const rows = (await db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, t.tenantId))).filter((r) => r.channel !== 'email');
     expect(rows.find((r) => r.channel === 'whatsapp')).toMatchObject({ status: 'sent', providerId: 'wamid.ABC', attempts: 1 });
     expect(rows.find((r) => r.channel === 'sms')).toMatchObject({ status: 'failed', attempts: MAX_ATTEMPTS, lastError: 'Recipient must be in E.164 format (+20...)' });
     reply = () => json(503, {}); await enqueue(db, t.tenantId, 'sms', '+201012345678', 'status_update', payload); await retryDue(db, providers);
-    const tmp = db.select().from(notificationOutbox).where(eq(notificationOutbox.toAddr, '+201012345678')).all().find((r) => r.channel === 'sms')!;
+    const tmp = (await db.select().from(notificationOutbox).where(eq(notificationOutbox.toAddr, '+201012345678'))).find((r) => r.channel === 'sms')!;
     expect(tmp).toMatchObject({ status: 'failed', attempts: 1 }); expect(tmp.lastError).not.toContain('TW-SECRET');
   });
 });
@@ -85,33 +87,33 @@ describe('send, then the provider\'s signed delivery receipt (fake provider, rea
   const env = { WHATSAPP_TOKEN: 'WA-TOKEN', WHATSAPP_PHONE_NUMBER_ID: '1098', WHATSAPP_TEMPLATE_NAME: 'codela_update', WHATSAPP_TEMPLATE_LANG: 'ar', WHATSAPP_APP_SECRET: 'meta-app-secret',
     TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 'TW-SECRET', TWILIO_FROM: '+15550001111', PUBLIC_API_URL: 'https://api.example.com' };
   beforeEach(() => { for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v); }); afterEach(() => { vi.unstubAllEnvs(); });
-  const row = (db: ReturnType<typeof setup>['db'], providerId: string) => db.select().from(notificationOutbox).where(eq(notificationOutbox.providerId, providerId)).get()!;
+  const row = async (db: ReturnType<typeof setup>['db'], providerId: string) => (await getOne(db.select().from(notificationOutbox).where(eq(notificationOutbox.providerId, providerId))))!;
   it('WhatsApp template send → wamid stored → only X-Hub-Signature-256-signed statuses move it; failed carries Meta\'s reason and never undoes delivered', async () => {
     const { app, db } = setup(); const t = await tenantClient(app, 'msg-wa', 'medical'); const providers = providersFromEnv(process.env, fake);
-    db.$client.prepare("update plans set limits = json_set(limits, '$.whatsapp', json('true'))").run();
+    (await testRun(db, "update plans set limits = json_set(limits, '$.whatsapp', json('true'))"));
     let n = 0; reply = () => json(200, { messages: [{ id: `wamid.E2E${++n}` }] });
     await enqueue(db, t.tenantId, 'whatsapp', '+201012345678', 'status_update', { code: 'X-1', name: 'Ali', status: 'ready' });
     await enqueue(db, t.tenantId, 'whatsapp', '+201098765432', 'status_update', { code: 'X-2', name: 'Mona', status: 'ready' });
     await retryDue(db, providers);
     expect(calls.filter((c) => c.url.includes('graph.facebook.com'))).toHaveLength(2);
     expect(JSON.parse(calls[0]!.body)).toMatchObject({ type: 'template', template: { name: 'codela_update', language: { code: 'ar' } } });
-    expect(row(db, 'wamid.E2E1').status).toBe('sent');
+    expect((await row(db, 'wamid.E2E1')).status).toBe('sent');
     const hook = (statuses: object[], sig?: string) => { const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { statuses } }] }] });
       return request(app).post('/api/v1/webhooks/whatsapp').set('content-type', 'application/json').set('x-hub-signature-256', sig ?? metaSignature('meta-app-secret', Buffer.from(body))).send(body); };
     // forged: wrong secret, missing header, and a valid signature over a different body
     expect((await hook([{ id: 'wamid.E2E1', status: 'delivered' }], metaSignature('not-the-secret', Buffer.from('{}')))).status).toBe(401);
     expect((await request(app).post('/api/v1/webhooks/whatsapp').set('content-type', 'application/json').send('{"entry":[]}')).status).toBe(401);
     expect((await hook([{ id: 'wamid.E2E1', status: 'read' }], metaSignature('meta-app-secret', Buffer.from('{"entry":[]}')))).status).toBe(401);
-    expect(row(db, 'wamid.E2E1').status).toBe('sent');
+    expect((await row(db, 'wamid.E2E1')).status).toBe('sent');
     expect((await hook([{ id: 'wamid.E2E1', status: 'delivered' }, { id: 'wamid.E2E2', status: 'failed', errors: [{ code: 131026, title: 'Message undeliverable' }] }])).status).toBe(200);
-    expect(row(db, 'wamid.E2E1').status).toBe('delivered'); expect(row(db, 'wamid.E2E2')).toMatchObject({ status: 'failed', lastError: 'Message undeliverable' });
+    expect((await row(db, 'wamid.E2E1')).status).toBe('delivered'); expect((await row(db, 'wamid.E2E2'))).toMatchObject({ status: 'failed', lastError: 'Message undeliverable' });
     expect((await hook([{ id: 'wamid.E2E1', status: 'failed', errors: [{ title: 'late' }] }, { id: 'wamid.unknown', status: 'read' }])).status).toBe(200);
-    expect(row(db, 'wamid.E2E1').status).toBe('delivered');
-    expect(JSON.stringify(db.select().from(notificationOutbox).all())).not.toContain('WA-TOKEN');
+    expect((await row(db, 'wamid.E2E1')).status).toBe('delivered');
+    expect(JSON.stringify((await db.select().from(notificationOutbox)))).not.toContain('WA-TOKEN');
   });
   it('Twilio SMS send registers our status callback → the callback signed for that exact URL moves the row; ErrorCode is kept on failure', async () => {
     const { app, db } = setup(); const t = await tenantClient(app, 'msg-sms', 'medical'); const providers = providersFromEnv(process.env, fake);
-    db.$client.prepare("update plans set limits = json_set(limits, '$.sms', json('true'))").run();
+    (await testRun(db, "update plans set limits = json_set(limits, '$.sms', json('true'))"));
     let n = 0; reply = () => json(201, { sid: `SME2E${++n}` });
     await enqueue(db, t.tenantId, 'sms', '+201012345678', 'status_update', { code: 'X-1', name: 'Ali', status: 'ready' });
     await enqueue(db, t.tenantId, 'sms', '+201098765432', 'status_update', { code: 'X-2', name: 'Mona', status: 'ready' });
@@ -119,10 +121,10 @@ describe('send, then the provider\'s signed delivery receipt (fake provider, rea
     const callback = new URLSearchParams(calls[0]!.body).get('StatusCallback')!; expect(callback).toBe('https://api.example.com/api/v1/webhooks/twilio-status');
     const cb = (p: Record<string, string>, token = 'TW-SECRET') => request(app).post('/api/v1/webhooks/twilio-status').set('x-twilio-signature', twilioSignature(token, callback, p)).type('form').send(p);
     expect((await cb({ MessageSid: 'SME2E1', MessageStatus: 'delivered' }, 'wrong-token')).status).toBe(401);
-    expect(row(db, 'SME2E1').status).toBe('sent');
-    expect((await cb({ MessageSid: 'SME2E1', MessageStatus: 'delivered' })).status).toBe(200); expect(row(db, 'SME2E1').status).toBe('delivered');
+    expect((await row(db, 'SME2E1')).status).toBe('sent');
+    expect((await cb({ MessageSid: 'SME2E1', MessageStatus: 'delivered' })).status).toBe(200); expect((await row(db, 'SME2E1')).status).toBe('delivered');
     expect((await cb({ MessageSid: 'SME2E2', MessageStatus: 'undelivered', ErrorCode: '30003' })).status).toBe(200);
-    expect(row(db, 'SME2E2')).toMatchObject({ status: 'failed', lastError: 'Twilio error 30003' });
+    expect((await row(db, 'SME2E2'))).toMatchObject({ status: 'failed', lastError: 'Twilio error 30003' });
   });
 });
 

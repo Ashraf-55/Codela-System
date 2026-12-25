@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { setup, tenantClient, employeeAgent, type TC } from './_helpers';
 import { records } from '@codela/db';
 import { FIND_MAX_ROWS } from '../src/products/store';
+import { runQuery } from '@codela/db';
+import { withTransaction } from '@codela/db';
+import { testRun } from './_db';
 
 // Phase 7, step 2 (plan 7.7): projects, stages, team, costs, deliverables, tasks tied to a project, progress, and an employee seeing only their own tasks.
 const P = '/api/v1/tenant/p';
@@ -141,7 +144,7 @@ describe('double-entry books for Business (step 4)', () => {
     await g.patch('invoice', inv.id, { status: 'issued' }); await g.create('payment', { invoiceId: inv.id, amount: 5000, method: 'cash' }); await g.create('expense', { category: 'rent', amount: 1000, date: '2026-01-02' });
     expect((await g.post('/api/v1/tenant/business/books/open', {})).body.error.code).toBe('BOOKS_STARTED'); // a shop that began with the books cannot "open" them again
     // a shop upgraded from before the books: same history but no journal and no chart
-    const sqlite = (db as unknown as { $client: { prepare: (s: string) => { run: () => void } } }).$client; sqlite.prepare("delete from records where entity_type in ('journalEntry','ledgerAccount')").run();
+    await testRun(db, "delete from records where entity_type in ('journalEntry','ledgerAccount')");
     let a = await acct(g); expect(a.started).toBe(false);
     await g.create('expense', { category: 'rent', amount: 500, date: '2026-01-03' }); expect((await acct(g)).started).toBe(false); // history exists, books not open: nothing is posted yet
     const o = (await g.post('/api/v1/tenant/business/books/open', {})).body.data; expect(o).toMatchObject({ cash: 3500, receivables: 15000, stock: 48000, equity: 66500 });
@@ -151,15 +154,15 @@ describe('double-entry books for Business (step 4)', () => {
   });
   it('a shop with years of simple-ledger history keeps working before and after opening its books (P0-5)', async () => {
     const { app, db } = setup(); const g = await tenantClient(app, 'alpha', 'business'); await base(g);
-    const sqlite = (db as unknown as { $client: { prepare: (s: string) => { run: () => void } } }).$client; sqlite.prepare("delete from records where entity_type in ('journalEntry','ledgerAccount','ledgerEntry')").run();
+    await testRun(db, "delete from records where entity_type in ('journalEntry','ledgerAccount','ledgerEntry')");
     // more history than a hook may load at once: income of 10 each, never posted to the books
     const n = FIND_MAX_ROWS + 50; const old = '2024-01-01T00:00:00.000Z';
-    db.transaction(() => { for (let i = 0; i < n; i++) db.insert(records).values({ tenantId: g.tenantId, entityType: 'ledgerEntry', data: { type: 'income', amount: 10, date: '2024-01-01', source: 'old' }, createdAt: old }).run(); });
+    await withTransaction(db, async () => { for (let i = 0; i < n; i++) (await runQuery(db.insert(records).values({ tenantId: g.tenantId, entityType: 'ledgerEntry', data: { type: 'income', amount: 10, date: '2024-01-01', source: 'old' }, createdAt: old }))); });
     const e = await g.create('expense', { category: 'rent', amount: 500, date: '2026-01-03' }); expect(e.status, JSON.stringify(e.body)).toBe(201); expect((await acct(g)).started).toBe(false); // still held back until the books are opened
     const t0 = performance.now(); const o = await g.post('/api/v1/tenant/business/books/open', {}); const ms = performance.now() - t0;
     expect(o.status, JSON.stringify(o.body)).toBe(201); expect(o.body.data).toMatchObject({ cash: n * 10 - 500, receivables: 0 }); expect(ms).toBeLessThan(1000);
     // a long-running set of books: opening again is refused as "already open", not a server error
-    db.transaction(() => { for (let i = 0; i < n; i++) db.insert(records).values({ tenantId: g.tenantId, entityType: 'journalEntry', data: { memo: 'old', source: 'x', refId: `x${i}`, lines: [] }, createdAt: old }).run(); });
+    await withTransaction(db, async () => { for (let i = 0; i < n; i++) (await runQuery(db.insert(records).values({ tenantId: g.tenantId, entityType: 'journalEntry', data: { memo: 'old', source: 'x', refId: `x${i}`, lines: [] }, createdAt: old }))); });
     expect((await g.post('/api/v1/tenant/business/books/open', {})).body.error?.code).toBe('BOOKS_STARTED');
   });
 });

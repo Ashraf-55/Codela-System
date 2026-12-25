@@ -10,6 +10,7 @@ import { createApp } from '../src/app';
 import { sha256 } from '../src/security';
 import { bearerKey, effectiveScopes, keyMayCall } from '../src/connect/api-keys';
 import { setup, tenantClient, type TC } from './_helpers';
+import { getOne, runQuery } from '@codela/db';
 
 /* Codela Connect: tenant API keys (hash only, scopes, never more than the creator, revoke/expiry, never the platform). */
 const KEYS = '/api/v1/tenant/developers/keys';
@@ -33,12 +34,12 @@ describe('API keys: creation and storage', () => {
     const { app, db } = setup(); const o = await tenantClient(app, 'key-a', 'business');
     const r = await mkKey(o, { name: 'Accounting sync', scopes: ['businessCustomers.read', 'reports.read'], expiresInDays: 30 }); expect(r.status, JSON.stringify(r.body)).toBe(201);
     const key = r.body.data.key as string; expect(key).toMatch(/^cdl_[A-Za-z0-9_-]{43}$/); expect(r.body.data.prefix).toBe(key.slice(0, 12));
-    const row = db.select().from(apiKeys).where(eq(apiKeys.id, r.body.data.id)).get()!;
+    const row = (await getOne(db.select().from(apiKeys).where(eq(apiKeys.id, r.body.data.id))))!;
     expect(row.keyHash).toBe(sha256(key)); expect(JSON.stringify(row)).not.toContain(key.slice(12));
     const list = await o.agent.get(KEYS); expect(list.status).toBe(200);
     expect(JSON.stringify(list.body)).not.toContain(key.slice(12)); expect(JSON.stringify(list.body)).not.toContain(row.keyHash);
     expect(list.body.data[0]).toMatchObject({ name: 'Accounting sync', prefix: key.slice(0, 12), status: 'active', scopes: ['businessCustomers.read', 'reports.read'] });
-    const audits = db.select().from(auditLogs).where(eq(auditLogs.action, 'api_key.created')).all(); expect(audits).toHaveLength(1);
+    const audits = (await db.select().from(auditLogs).where(eq(auditLogs.action, 'api_key.created'))); expect(audits).toHaveLength(1);
     expect(JSON.stringify(audits)).not.toContain(key.slice(12));
   });
   it('refuses scopes outside the catalogue (wildcards, owner-only powers, key management itself) and needs developers.manage', async () => {
@@ -90,7 +91,7 @@ describe('API keys: using a key', () => {
     expect((await withKey(app, a.key).get('/api/v1/tenant/p/customer')).status).toBe(200);
     expect((await o.post(`${KEYS}/${a.id}/revoke`)).status).toBe(200); expect((await o.post(`${KEYS}/${a.id}/revoke`)).status).toBe(404);
     const rev = await withKey(app, a.key).get('/api/v1/tenant/p/customer'); expect(rev.status).toBe(401); expect(rev.body.error.code).toBe('API_KEY_INACTIVE');
-    db.update(apiKeys).set({ expiresAt: new Date(Date.now() - 1000).toISOString() }).where(eq(apiKeys.id, b.id)).run();
+    (await runQuery(db.update(apiKeys).set({ expiresAt: new Date(Date.now() - 1000).toISOString() }).where(eq(apiKeys.id, b.id))));
     expect((await withKey(app, b.key).get('/api/v1/tenant/p/customer')).body.error.code).toBe('API_KEY_INACTIVE');
     expect((await withKey(app, `cdl_${'A'.repeat(43)}`).get('/api/v1/tenant/p/customer')).status).toBe(401);
     expect((await withKey(app, 'cdl_short').get('/api/v1/tenant/p/customer')).status).toBe(401);
@@ -100,9 +101,9 @@ describe('API keys: using a key', () => {
   it('records when a key was last used', async () => {
     const { app, db } = setup(); const o = await tenantClient(app, 'key-g', 'business');
     const a = (await mkKey(o, { name: 'used', scopes: ['businessCustomers.read'] })).body.data;
-    expect(db.select().from(apiKeys).where(eq(apiKeys.id, a.id)).get()!.lastUsedAt).toBeNull();
+    expect((await getOne(db.select().from(apiKeys).where(eq(apiKeys.id, a.id))))!.lastUsedAt).toBeNull();
     await withKey(app, a.key).get('/api/v1/tenant/p/customer');
-    expect(db.select().from(apiKeys).where(eq(apiKeys.id, a.id)).get()!.lastUsedAt).toBeTruthy();
+    expect((await getOne(db.select().from(apiKeys).where(eq(apiKeys.id, a.id))))!.lastUsedAt).toBeTruthy();
   });
   it('can never reach the platform admin, sign-in, notifications, or key and webhook management', async () => {
     const { app } = setup(); const o = await tenantClient(app, 'key-h', 'business');

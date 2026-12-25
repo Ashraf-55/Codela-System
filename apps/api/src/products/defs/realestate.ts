@@ -146,7 +146,7 @@ const saleDeal: EntityDef = { key: 'saleDeal', module: 'sales', labelEn: 'Sale d
   },
   afterSave: async (ctx, { action, record, previous }) => {
     const t = await target(ctx, record.data);
-    if (action === 'create') { const h = t.entityType === 'property' ? await holdFor(ctx, t.id, record.data.clientId) : undefined; if (h) await ctx.patch(h.id, { status: 'converted' }); return void ctx.patch(t.id, { status: 'reserved' }); }
+    if (action === 'create') { const h = t.entityType === 'property' ? await holdFor(ctx, t.id, record.data.clientId) : undefined; if (h) await ctx.patch(h.id, { status: 'converted' }); return void await ctx.patch(t.id, { status: 'reserved' }); }
     if (record.data.status === previous!.data.status) return;
     if (record.data.status === 'cancelled') await ctx.patch(t.id, { status: 'available' });
     if (record.data.status === 'completed') {

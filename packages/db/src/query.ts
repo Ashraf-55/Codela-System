@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import type { Db } from './client';
+import { pgOf, pgTransaction } from './pg-db';
 
 /*
  * The data layer's async primitives (CODELA 2.0 stage 2, docs/CODELA_2_0/plans/H5_DATABASE_PLAN.md "Stage 2 design").
@@ -16,17 +17,20 @@ export async function getOne<T>(q: { get(): T }): Promise<T> {
 
 /** Run a write and report how many rows it changed (drizzle's `.run().changes`). */
 export async function runQuery(q: { run(): { changes: number } }): Promise<{ changes: number }> {
-  return { changes: q.run().changes };
+  return { changes: (await q.run()).changes };
 }
 
 /** Raw SQL: first row, every row, or a write. The SQL text itself is the caller's (SQLite dialect today; kept inside store-like modules). */
 export async function rawGet<T = unknown>(db: Db, q: SQL): Promise<T> {
+  const h = pgOf(db); if (h) return (await h.raw(q)).rows[0] as T;
   return db.get<T>(q);
 }
 export async function rawAll<T = unknown>(db: Db, q: SQL): Promise<T[]> {
+  const h = pgOf(db); if (h) return (await h.raw(q)).rows as T[];
   return db.all<T>(q);
 }
 export async function rawRun(db: Db, q: SQL): Promise<{ changes: number }> {
+  const h = pgOf(db); if (h) return { changes: (await h.raw(q)).rowCount ?? 0 };
   return { changes: db.run(q).changes };
 }
 
@@ -52,6 +56,7 @@ const scope = new AsyncLocalStorage<TxScope>();
 const queues = new WeakMap<object, Promise<void>>();
 
 export async function withTransaction<T>(db: Db, fn: (tx: Db) => T | Promise<T>): Promise<T> {
+  const h = pgOf(db); if (h) return pgTransaction(db, h.pool, fn);
   const client = db.$client;
   const cur = scope.getStore();
   if (cur && cur.client === client) {
@@ -89,4 +94,10 @@ export async function withTransaction<T>(db: Db, fn: (tx: Db) => T | Promise<T>)
   } finally {
     clearImmediate(probe); done();
   }
+}
+
+/** A unique-key violation, on either database (the PostgreSQL error arrives wrapped, as the cause). */
+export function isUniqueViolation(e: unknown): boolean {
+  const x = e as { message?: string; cause?: { code?: string } } | undefined;
+  return x?.cause?.code === '23505' || /UNIQUE/.test(String(x?.message));
 }

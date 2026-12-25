@@ -1,3 +1,4 @@
+import { isUniqueViolation } from '@codela/db';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { and, count, desc, eq, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -33,7 +34,6 @@ export async function createPlatformStaff(db: Db, input: StaffInput, opts: { tot
   });
 }
 
-const isUnique = (e: unknown) => /UNIQUE constraint failed/.test(String((e as Error)?.message));
 const page = z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(25) });
 const esc = (t: string) => t.replace(/[\\%_]/g, (c) => `\\${c}`);
 
@@ -149,7 +149,7 @@ export function platformRouter(db: Db, o: { secure: boolean; csrfSecret: string;
     try {
       const b = addOnBody.extend({ key: z.string().regex(/^[a-z][a-z0-9_]{2,40}$/) }).parse(req.body);
       await db.insert(addOns).values(b); await audit(req, 'platform.addon.created', 'addon', b.key); res.status(201).json({ data: { key: b.key } });
-    } catch (e) { next(isUnique(e) ? conflict('Add-on key already exists') : e); }
+    } catch (e) { next(isUniqueViolation(e) ? conflict('Add-on key already exists') : e); }
   });
   r.patch('/addons/:key', need('plans.manage'), async (req, res, next) => {
     try {
@@ -286,7 +286,7 @@ export function platformRouter(db: Db, o: { secure: boolean; csrfSecret: string;
   // ---- staff & audit ----
   r.post('/staff', need('staff.manage'), async (req, res, next) => {
     try { const s = await createPlatformStaff(db, req.body); await audit(req, 'platform.staff.created', 'user', s.id, { role: s.role, department: s.department }); res.status(201).json({ data: s }); }
-    catch (e) { next(isUnique(e) ? conflict('Email already registered') : e); }
+    catch (e) { next(isUniqueViolation(e) ? conflict('Email already registered') : e); }
   });
   r.get('/audit-logs', need('audit.read'), async (req, res, next) => {
     try {

@@ -111,7 +111,7 @@ const shipment: EntityDef = { key: 'shipment', module: 'shipments', labelEn: 'Sh
     return out;
   },
   afterSave: async (ctx, { action, record, previous }) => {
-    if (action === 'create') { if (record.data.requestId) await ctx.patch(String(record.data.requestId), { status: 'converted', shipmentId: record.id, customerId: record.data.senderId }); return void event(ctx, record.id, 'created'); } // the web request becomes this shipment
+    if (action === 'create') { if (record.data.requestId) await ctx.patch(String(record.data.requestId), { status: 'converted', shipmentId: record.id, customerId: record.data.senderId }); return void await event(ctx, record.id, 'created'); } // the web request becomes this shipment
     const d = record.data; if (d.status === previous!.data.status) return;
     await event(ctx, record.id, String(d.status), d.status === 'failed_attempt' && d.failureReason ? String(d.failureReason) : undefined);
     if (d.status === 'at_hub') await boardNextTrip(ctx, record); // sorted: it waits for the next trip of its line
@@ -155,7 +155,7 @@ const assignment: EntityDef = { key: 'assignment', module: 'dispatch', labelEn: 
     return { ...existing!.data, status: next };
   },
   afterSave: async (ctx, { action, record, previous }) => {
-    if (action === 'create') { await ctx.patch(String(record.data.shipmentId), { driverId: record.data.driverId, vehicleId: record.data.vehicleId ?? null }); return void event(ctx, String(record.data.shipmentId), 'assigned'); }
+    if (action === 'create') { await ctx.patch(String(record.data.shipmentId), { driverId: record.data.driverId, vehicleId: record.data.vehicleId ?? null }); return void await event(ctx, String(record.data.shipmentId), 'assigned'); }
     if (record.data.status === 'cancelled' && previous!.data.status !== 'cancelled') { await ctx.patch(String(record.data.shipmentId), { driverId: null, vehicleId: null }); await event(ctx, String(record.data.shipmentId), 'unassigned'); }
   } };
 

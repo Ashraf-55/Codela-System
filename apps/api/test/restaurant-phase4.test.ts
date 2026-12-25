@@ -143,11 +143,11 @@ describe('stock counts', () => {
 
 describe('low-stock alert', () => {
   it('notifies once when stock falls to the reorder level, not on every later movement', async () => {
-    const r = await rest(); const x = await seed(r); const n = () => ctx.db.select().from(notifications).where(eq(notifications.tenantId, r.tenantId)).all().filter((a) => a.type === 'stock').length;
-    expect(n()).toBe(0);
-    await r.create('ingredientMovement', { ingredientId: x.beef.id, type: 'waste', qty: 4700 }); expect(n()).toBe(0); // 300 left, level is 200
-    await r.create('ingredientMovement', { ingredientId: x.beef.id, type: 'waste', qty: 150 }); expect(n()).toBe(1); // 150 <= 200
-    await r.create('ingredientMovement', { ingredientId: x.beef.id, type: 'waste', qty: 10 }); expect(n()).toBe(1);
+    const r = await rest(); const x = await seed(r); const n = async () => (await ctx.db.select().from(notifications).where(eq(notifications.tenantId, r.tenantId))).filter((a) => a.type === 'stock').length;
+    expect((await n())).toBe(0);
+    await r.create('ingredientMovement', { ingredientId: x.beef.id, type: 'waste', qty: 4700 }); expect((await n())).toBe(0); // 300 left, level is 200
+    await r.create('ingredientMovement', { ingredientId: x.beef.id, type: 'waste', qty: 150 }); expect((await n())).toBe(1); // 150 <= 200
+    await r.create('ingredientMovement', { ingredientId: x.beef.id, type: 'waste', qty: 10 }); expect((await n())).toBe(1);
   });
 });
 

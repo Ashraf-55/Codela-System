@@ -1,3 +1,4 @@
+import { isUniqueViolation } from '@codela/db';
 import { Router } from 'express';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import dns from 'node:dns/promises';
@@ -146,7 +147,7 @@ export function siteRouters(db: Db, o: { rootDomain: string; resolveTxt: Resolve
       const row = await getOne(db.insert(domains).values({ tenantId, hostname, verifyToken: `codela-${randomBytes(16).toString('hex')}` }).returning());
       await db.insert(auditLogs).values({ action: 'domain.added', tenantId, actorId: req.auth!.userId, entity: 'domain', entityId: row.id });
       res.status(201).json({ data: view(row) });
-    } catch (e) { next(/UNIQUE/.test(String((e as Error)?.message)) ? conflict('This domain is already registered') : e); }
+    } catch (e) { next(isUniqueViolation(e) ? conflict('This domain is already registered') : e); }
   });
   const own = async (req: { auth?: { tenantId: string }; params: Record<string, string | string[]> }) =>
     await getOne(db.select().from(domains).where(and(eq(domains.id, String(req.params.id)), eq(domains.tenantId, req.auth!.tenantId))));

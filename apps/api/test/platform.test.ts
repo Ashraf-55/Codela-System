@@ -3,6 +3,8 @@ import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { addOns, createDb, seedPlatform } from '@codela/db';
 import { createApp } from '../src/app';
+import { runQuery } from '@codela/db';
+import { testGet, testRun } from './_db';
 
 const reg = (slug: string, productSlug = 'medical') => ({ businessName: `Biz ${slug}`, slug, productSlug, name: 'Owner', email: `o@${slug}.test`, password: 'Str0ng-Pass!1' });
 
@@ -21,11 +23,11 @@ async function signup(slug: string, productSlug = 'medical') {
 const emp = (i: number) => ({ name: `Emp ${i}`, email: `e${i}@x.test`, password: 'Emp-Pass-1234!', role: 'employee' });
 
 describe('seed', () => {
-  it('seeds 10 products x 3 plans and add-ons, idempotently', () => {
+  it('seeds 10 products x 3 plans and add-ons, idempotently', async () => {
     seedPlatform(db);
-    expect((db.$client.prepare('select count(*) c from products').get() as { c: number }).c).toBe(10);
-    expect((db.$client.prepare('select count(*) c from plans').get() as { c: number }).c).toBe(30);
-    expect((db.$client.prepare('select count(*) c from add_ons').get() as { c: number }).c).toBeGreaterThan(5);
+    expect(((await testGet(db, 'select count(*) c from products')) as { c: number }).c).toBe(10);
+    expect(((await testGet(db, 'select count(*) c from plans')) as { c: number }).c).toBe(30);
+    expect(((await testGet(db, 'select count(*) c from add_ons')) as { c: number }).c).toBeGreaterThan(5);
   });
 });
 
@@ -42,7 +44,7 @@ describe('subscription on registration', () => {
   it('expired trial -> read-only: reads work, writes 402, data kept', async () => {
     const t = await signup('alpha');
     await t.post('/api/v1/tenant/customers', { name: 'Keep Me', ref: 'C1' });
-    db.$client.prepare("update subscriptions set trial_ends_at='2000-01-01T00:00:00.000Z'").run();
+    (await testRun(db, "update subscriptions set trial_ends_at='2000-01-01T00:00:00.000Z'"));
     const list = await t.agent.get('/api/v1/tenant/customers');
     expect(list.status).toBe(200); expect(list.body.data).toHaveLength(1);
     const w = await t.post('/api/v1/tenant/customers', { name: 'New', ref: 'C2' });
@@ -51,7 +53,7 @@ describe('subscription on registration', () => {
   });
   it('sandbox activation makes it active and writable again', async () => {
     const t = await signup('alpha');
-    db.$client.prepare("update subscriptions set trial_ends_at='2000-01-01T00:00:00.000Z'").run();
+    (await testRun(db, "update subscriptions set trial_ends_at='2000-01-01T00:00:00.000Z'"));
     await t.agent.get('/api/v1/tenant/subscription');
     const a = await t.post('/api/v1/tenant/subscription/activate', { billingPeriod: 'annual' });
     expect(a.status).toBe(200); expect(a.body.data.status).toBe('active'); expect(a.body.data.simulated).toBe(true);
@@ -75,7 +77,7 @@ describe('entitlements enforced on the backend', () => {
   });
   it('record limit', async () => {
     const t = await signup('alpha');
-    db.$client.prepare(`update plans set limits=json_set(limits,'$.maxRecords',1)`).run();
+    (await testRun(db, `update plans set limits=json_set(limits,'$.maxRecords',1)`));
     expect((await t.post('/api/v1/tenant/customers', { name: 'A', ref: 'C1' })).status).toBe(201);
     const o = await t.post('/api/v1/tenant/customers', { name: 'B', ref: 'C2' });
     expect(o.status).toBe(403); expect(o.body.error.code).toBe('PLAN_LIMIT_EXCEEDED');
@@ -101,7 +103,7 @@ describe('add-ons marketplace', () => {
   it('lists only compatible add-ons', async () => {
     const med = await signup('med', 'medical');
     const rest = await signup('rest', 'restaurant');
-    db.update(addOns).set({ active: true }).where(eq(addOns.key, 'kitchen_display_pro')).run(); // product-specific add-on, as an admin re-enables it once built (off by default: audit H-1)
+    (await runQuery(db.update(addOns).set({ active: true }).where(eq(addOns.key, 'kitchen_display_pro')))); // product-specific add-on, as an admin re-enables it once built (off by default: audit H-1)
     const m = (await med.agent.get('/api/v1/tenant/addons')).body.data.map((a: { key: string }) => a.key);
     const r = (await rest.agent.get('/api/v1/tenant/addons')).body.data.map((a: { key: string }) => a.key);
     expect(m).toContain('extra_employees'); expect(m).not.toContain('kitchen_display_pro');

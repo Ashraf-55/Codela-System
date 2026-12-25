@@ -69,7 +69,7 @@ describe('e-invoice (ETA)', () => {
     expect((await g.agent.put(`${E}/credentials`).set('x-csrf-token', g.csrf).send({ clientSecret: 'very-secret-value' })).status).toBe(501);
     process.env.SECRETS_KEY = 'test-secrets-key-0123456789';
     const ok = await g.agent.put(`${E}/credentials`).set('x-csrf-token', g.csrf).send({ clientSecret: 'very-secret-value' }); expect(ok.status).toBe(200); expect(JSON.stringify(ok.body)).not.toContain('very-secret');
-    const rows = ctx.db.select().from(platformSettings).all(); expect(JSON.stringify(rows)).not.toContain('very-secret-value');
+    const rows = (await ctx.db.select().from(platformSettings)); expect(JSON.stringify(rows)).not.toContain('very-secret-value');
     const st = (await g.agent.get(`${E}/status`)).body.data; expect(st).toMatchObject({ profile: true, clientId: true, secret: true, ready: true, environment: 'preprod' }); expect(JSON.stringify(st)).not.toContain('very-secret');
   });
   it('sends a sale, refuses to send it twice, follows its validation, and sends the return as a credit note that points at it', async () => {

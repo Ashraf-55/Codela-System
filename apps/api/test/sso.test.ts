@@ -5,6 +5,7 @@ import { auditLogs, platformSettings, tenants } from '@codela/db';
 import { totpAt } from '../src/totp';
 import { employeeAgent, setup, tenantClient, type TC } from './_helpers';
 import { startFakeOidc, type FakeOidc } from './fake-oidc';
+import { getOne, runQuery } from '@codela/db';
 
 /* Company sign-in (OIDC) next to the password login and on top of the same two-step sign-in. Against an in-process provider that checks
    the client secret, the redirect URI and PKCE; the real-provider run is sso-keycloak.test.ts (env-gated). */
@@ -27,9 +28,9 @@ describe('company sign-in settings (owner)', () => {
     const r = await configure(o, { emailDomains: ['ssoa.test'] }); expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.data).toEqual({ enabled: true, issuer: idp.issuer, clientId: idp.clientId, emailDomains: ['ssoa.test'], hasSecret: true, secretsKey: true });
     expect(JSON.stringify((await o.agent.get('/api/v1/tenant/sso')).body)).not.toContain(idp.clientSecret);
-    expect(JSON.stringify(db.select().from(platformSettings).where(eq(platformSettings.key, `sso:${o.tenantId}`)).get()!.value)).not.toContain(idp.clientSecret);
+    expect(JSON.stringify((await getOne(db.select().from(platformSettings).where(eq(platformSettings.key, `sso:${o.tenantId}`))))!.value)).not.toContain(idp.clientSecret);
     expect((await configure(o, { clientSecret: undefined, emailDomains: [] })).body.data.hasSecret).toBe(true); // omitted secret = keep the stored one
-    expect(db.select().from(auditLogs).where(eq(auditLogs.action, 'tenant.sso_saved')).all().length).toBe(2);
+    expect((await db.select().from(auditLogs).where(eq(auditLogs.action, 'tenant.sso_saved'))).length).toBe(2);
     expect((await o.agent.post('/api/v1/tenant/sso/check').set('x-csrf-token', o.csrf)).body.data).toMatchObject({ ok: true, keys: 1 });
     expect((await configure(o, { issuer: 'http://idp.example.com' })).status).toBe(400);                 // https only (localhost only outside production)
     expect((await configure(o, { issuer: 'https://127.0.0.2.invalid' })).status).toBe(502);             // never switched on for a provider that does not answer
@@ -51,7 +52,7 @@ describe('company sign-in (staff)', () => {
     const { agent, cb } = await ssoSignIn(app, 'ssoc'); expect(cb.status, JSON.stringify(cb.body)).toBe(200); expect(cb.body.data.status).toBe('ok');
     const me = await agent.get('/api/v1/auth/me'); expect(me.status).toBe(200); expect(me.body.data.user.email).toBe('o@ssoc.test');
     expect((await agent.post('/api/v1/tenant/p/customer').set('x-csrf-token', cb.body.data.csrfToken).send({ name: 'Via SSO', phone: '01000000001' })).status).toBe(201);
-    expect(db.select().from(auditLogs).where(eq(auditLogs.action, 'auth.login')).all().some((a) => (a.meta as { method?: string })?.method === 'sso')).toBe(true);
+    expect((await db.select().from(auditLogs).where(eq(auditLogs.action, 'auth.login'))).some((a) => (a.meta as { method?: string })?.method === 'sso')).toBe(true);
     expect((await request(app).post('/api/v1/auth/login').send({ email: 'o@ssoc.test', password: 'Str0ng-Pass!1' })).status).toBe(200);
   });
 
@@ -76,7 +77,7 @@ describe('company sign-in (staff)', () => {
   it('a business that requires two-step sign-in still asks a member without it to set it up first', async () => {
     const { app, db } = setup(); const o = await tenantClient(app, 'ssoe', 'business'); await configure(o);
     const emp = await employeeAgent(app, o, 'ssoe'); expect(emp.csrf).toBeTruthy();
-    db.update(tenants).set({ requireMfa: true }).where(eq(tenants.id, o.tenantId)).run(); idp.login({ email: 'emp@ssoe.test' });
+    (await runQuery(db.update(tenants).set({ requireMfa: true }).where(eq(tenants.id, o.tenantId)))); idp.login({ email: 'emp@ssoe.test' });
     const { agent, cb } = await ssoSignIn(app, 'ssoe'); expect(cb.body.data.status).toBe('ok');
     expect((await agent.get('/api/v1/auth/me')).body.data.mfaSetupRequired).toBe(true);
     expect((await agent.get('/api/v1/tenant/p/customer')).body.error.code).toBe('MFA_SETUP_REQUIRED');

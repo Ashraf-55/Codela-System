@@ -41,6 +41,7 @@ const ADD_ONS = [
 
 /** Idempotent: inserts missing products/plans/add-ons, never overwrites admin edits. `active: false` = listed in the catalogue but not offered until its feature exists (audit H-1). */
 export function seedPlatform(db: Db): void {
+  const template = (db as { $template?: Db }).$template; if (template) return seedPlatform(template); // PostgreSQL test harness
   db.transaction((tx) => {
     for (const [slug, [ar, en]] of Object.entries(PRODUCT_NAMES)) {
       tx.insert(products).values({ slug, nameAr: ar, nameEn: en }).onConflictDoNothing().run();

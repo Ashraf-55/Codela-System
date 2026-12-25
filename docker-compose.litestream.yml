@@ -1,0 +1,16 @@
+# Optional: docker compose -f docker-compose.yml -f docker-compose.litestream.yml up -d
+# Restore (with `api` STOPPED, onto a path that does not exist yet):
+#   docker compose -f docker-compose.yml -f docker-compose.litestream.yml run --rm litestream restore -config /etc/litestream.yml -o /app/data/restored.db /app/data/codela.db
+services:
+  litestream:
+    image: litestream/litestream:0.3.13
+    restart: unless-stopped
+    command: ["replicate"]
+    depends_on: { api: { condition: service_healthy } }
+    volumes: ["codela-data:/app/data", "./deploy/litestream.yml:/etc/litestream.yml:ro"]
+    environment:
+      LITESTREAM_ENDPOINT: ${LITESTREAM_ENDPOINT}
+      LITESTREAM_BUCKET: ${LITESTREAM_BUCKET}
+      LITESTREAM_REGION: ${LITESTREAM_REGION:-auto}
+      LITESTREAM_ACCESS_KEY_ID: ${LITESTREAM_ACCESS_KEY_ID}
+      LITESTREAM_SECRET_ACCESS_KEY: ${LITESTREAM_SECRET_ACCESS_KEY}

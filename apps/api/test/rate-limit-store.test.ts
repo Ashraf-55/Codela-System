@@ -28,7 +28,7 @@ describe('database rate-limit store', () => {
     const fresh = await a.increment('1.2.3.4'); expect(fresh.totalHits).toBe(1); expect(fresh.resetTime!.getTime()).toBe(1_120_000);
     await a.resetKey('1.2.3.4'); expect(await a.get('1.2.3.4')).toBeUndefined();
     expect(await pruneRateLimitHits(db, now)).toBe(2); // 5.6.7.8 and form:1.2.3.4 have expired
-    expect(db.select().from(rateLimitHits).all()).toEqual([]);
+    expect((await db.select().from(rateLimitHits))).toEqual([]);
   });
 
   it('two connections to one database (two instances) share one counter', async () => {
@@ -87,10 +87,10 @@ describe('two API instances on one database', () => {
 });
 
 describe('only one instance migrates', () => {
-  it('MIGRATE_ON_START=0 refuses to start while a migration is pending, and starts once it is applied', () => {
+  it('MIGRATE_ON_START=0 refuses to start while a migration is pending, and starts once it is applied', async () => {
     const file = tmpFile();
     expect(() => createDb(file, { migrate: false })).toThrow(MigrationsPendingError);
     createDb(file).$client.close(); // the migrating instance
-    const db = createDb(file, { migrate: false }); expect(db.select().from(rateLimitHits).all()).toEqual([]); db.$client.close();
+    const db = createDb(file, { migrate: false }); expect((await db.select().from(rateLimitHits))).toEqual([]); db.$client.close();
   });
 });
