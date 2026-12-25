@@ -1,6 +1,7 @@
 import './platform.css'; // platform pages only: public sites do not load it (H-4 stage 3)
 import Link from 'next/link';
-import { PRODUCT_THEMES, type ProductSlug } from '@codela/design';
+import { SceneBox } from '@/components/site2/Scene';
+import { Icon } from '@/components/site2/Icon';
 import { Page, SiteFooter, SiteHeader } from '@/components/Site';
 import { CONTENT, PRODUCT_NAMES } from '@/lib/content';
 import { getLocale } from '@/lib/locale';
@@ -12,19 +13,17 @@ export default async function Home() {
     <>
       <SiteHeader locale={locale} />
       <Page>
-        <section className="hero"><div className="container stack">
-          <span className="badge" style={{ width: 'fit-content', color: '#f5b83d', background: 'transparent', borderColor: 'rgba(255,255,255,.25)' }}>CODELA TECHNOLOGY</span>
+        <section className="hero home-hero"><div className="container"><div className="stack">
           <h1>{t('heroTitle', locale)}</h1><p>{t('heroSub', locale)}</p>
-          <div className="row"><Link className="btn signal" href="/register">{t('register', locale)}</Link><Link className="btn" href="/contact" style={{ background: 'transparent', color: '#fff' }}>{t('requestDemo', locale)}</Link></div>
+          <div className="row"><Link className="btn signal" href="/register">{t('register', locale)}</Link><Link className="btn" href="/contact" style={{ background: 'transparent', color: '#fff' }}>{t('requestDemo', locale)}</Link></div></div>
+          <div className="home-reel" aria-hidden="true">{['medical', 'automotive', 'learning', 'booking'].map((s) => <SceneBox key={s} product={s}>{null}</SceneBox>)}</div>
         </div></section>
         <section id="products" className="section"><div className="container stack"><h2>{t('products', locale)}</h2>
-          <div className="grid g2">{slugs.map((s) => (
-            <Link key={s} href={`/products/${s}`} className="card pcard" style={{ ['--pc' as string]: PRODUCT_THEMES[s as ProductSlug].primary, textDecoration: 'none' }}>
-              <h3>{PRODUCT_NAMES[s][locale]}</h3><span className="muted">{CONTENT[s].tagline[locale]}</span><span className="small muted">{CONTENT[s].audience[locale]}</span>
-            </Link>))}</div></div></section>
+          <div className="home-products">{slugs.map((s) => (
+            <Link key={s} href={`/products/${s}`}><SceneBox product={s}><h3>{PRODUCT_NAMES[s][locale]}</h3><p>{CONTENT[s].tagline[locale]}</p><p className="small">{CONTENT[s].audience[locale]}</p></SceneBox></Link>))}</div></div></section>
         <section className="section alt"><div className="container stack"><h2>{t('howTitle', locale)}</h2>
           <div className="grid g3">{(locale === 'ar' ? ['اختر المنتج المناسب لنشاطك', 'فعّل تجربتك المجانية في دقائق', 'أدر نشاطك وانشر موقعك باسمك ودومينك'] : ['Pick the product for your business', 'Start your free trial in minutes', 'Run your business and publish your branded website']).map((x, i) => (
-            <div key={i} className="card"><b style={{ fontSize: '1.6rem', color: 'var(--color-accent)' }}>{i + 1}</b><p>{x}</p></div>))}</div></div></section>
+            <div key={i} className="card"><Icon name={['grid', 'sparkles', 'globe'][i]} size={34} /><p><b>{x}</b></p></div>))}</div></div></section>
       </Page>
       <SiteFooter locale={locale} />
     </>

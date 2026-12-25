@@ -1,3 +1,4 @@
+import { Icon } from '@/components/site2/Icon';
 import { asLocale, localeDir } from '@codela/shared/src/locales';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -26,7 +27,7 @@ export default async function TableMenu(props: { params: Promise<{ slug: string 
     <div className="tsite" data-product="restaurant" dir={localeDir(locale)} lang={locale} style={{ ['--color-primary' as string]: primary, ['--color-on-primary' as string]: onColor(primary), ['--color-accent' as string]: accent, ['--color-on-accent' as string]: onColor(accent) }}>
       <FontLinks slug={'restaurant'} />
       <header className="top"><div className="container row between"><a className="row" href={home} style={{ textDecoration: 'none', color: 'inherit' }}>{s.brand.logoUrl ? <img className="logo-img" src={s.brand.logoUrl} alt={s.brand.name} /> : <span className="brand-mark" aria-hidden="true">{String(s.brand.name ?? '').slice(0, 1)}</span>}<b>{s.brand.name}</b></a>
-        {table && <span className="badge" data-testid="table-badge">🍽️ {t('طاولة', 'Table')} {table.number}</span>}</div></header>
+        {table && <span className="badge" data-testid="table-badge"><Icon name="utensils" size={16} /> {t('طاولة', 'Table')} {table.number}</span>}</div></header>
       <main id="main">
         {!table ? <div className="container block"><div className="alert warn" role="alert">{t('رمز الطاولة غير صالح. اطلب من النادل رمزًا جديدًا.', 'This table code is not valid. Ask a waiter for a new one.')}</div></div>
           : <RestaurantMenu cats={cats} items={items} groups={groups} locale={locale} currency={s.currency} site={slug === '_host' ? undefined : slug} table={{ token: token!, number: table.number }} />}

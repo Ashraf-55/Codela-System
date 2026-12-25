@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { PRODUCT_THEMES, themeToCssVars, type ProductSlug } from '@codela/design';
+import { SceneBox } from '@/components/site2/Scene';
 import { Page, SiteFooter, SiteHeader } from '@/components/Site';
 import { PlanCards, type Plan } from '@/components/Plans';
 import { CONTENT, PRODUCT_NAMES } from '@/lib/content';
@@ -21,8 +22,8 @@ export default async function ProductPage(props: { params: Promise<{ slug: strin
       <style>{themeToCssVars(slug as ProductSlug)}</style>
       <SiteHeader locale={locale} />
       <Page>
-        <section className="hero" style={{ background: `color-mix(in srgb, ${PRODUCT_THEMES[slug as ProductSlug].primary} 70%, #0b1b2b)` }}><div className="container stack">
-          <h1>{PRODUCT_NAMES[slug][locale]}</h1><p>{c.tagline[locale]}</p><div className="row"><Link className="btn signal" href={`/register?product=${slug}`}>{t('register', locale)}</Link></div></div></section>
+        <section><SceneBox product={slug} className="product-hero"><div className="container stack">
+          <h1>{PRODUCT_NAMES[slug][locale]}</h1><p>{c.tagline[locale]}</p><div className="row"><Link className="btn signal" href={`/register?product=${slug}`}>{t('register', locale)}</Link></div></div></SceneBox></section>
         <section className="section"><div className="container grid g2"><div className="card"><h3>{locale === 'ar' ? 'لمن هذا المنتج؟' : 'Who is it for?'}</h3><p>{c.audience[locale]}</p></div><div className="card"><h3>{locale === 'ar' ? 'المشكلة التي نحلها' : 'The problem we solve'}</h3><p>{c.problems[locale]}</p></div></div></section>
         <section className="section alt"><div className="container stack"><h2>{t('features', locale)}</h2><div className="grid g3">{c.features.map((f, i) => <div key={i} className="card"><p style={{ margin: 0 }}>{f[locale]}</p></div>)}</div></div></section>
         <section className="section"><div className="container stack"><h2>{t('pricing', locale)}</h2><PlanCards plans={plans.data ?? []} locale={locale} slug={slug} />{!plans.ok && <div className="alert warn">{t('error', locale)}</div>}</div></section>

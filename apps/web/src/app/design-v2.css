@@ -15,7 +15,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--c
 .main-pane > h1, .main-pane > .row > h1 { font-size: 1.75rem; }
 .main-pane .card { border-radius: calc(var(--radius) + 6px); }
 .card.kpi { position: relative; overflow: hidden; padding: 20px; } .card.kpi::before { content: ""; position: absolute; inset-inline: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--color-primary), var(--color-accent)); }
-.card.kpi { container-type: inline-size; } .card.kpi b { font-size: clamp(1.05rem, 10.5cqi, 2rem); font-weight: 800; white-space: nowrap; line-height: 1.2; } .card.kpi span { font-weight: 600; }
+.card.kpi { container-type: inline-size; } .card.kpi b { font-size: clamp(.8rem, 9.5cqi, 2rem); font-weight: 800; white-space: nowrap; line-height: 1.2; } .card.kpi span { font-weight: 600; }
 .table-wrap { border-radius: calc(var(--radius) + 6px); box-shadow: var(--shadow); border-color: var(--border); }
 th { font-weight: 700; padding-block: 12px; background: color-mix(in srgb, var(--color-primary) 6%, var(--surface-2)); color: var(--color-foreground); }
 tbody tr { transition: background .1s; } tbody tr:hover { background: color-mix(in srgb, var(--color-primary) 6%, transparent); }
@@ -162,3 +162,30 @@ tbody tr { transition: background .1s; } tbody tr:hover { background: color-mix(
 .lift { transition: transform .18s ease, box-shadow .18s ease; } .lift:hover { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(0,0,0,.08); }
 @media (prefers-reduced-motion: reduce) { .lift, .lift:hover { transition: none; transform: none; } }
 /* P1-1: the switch between the essential menu and all sections, drawn like a menu entry */
+
+/* one baseline for every icon that sits in text */
+svg.ic { flex: none; vertical-align: -.18em; }
+/* ---- dashboard greeting: the product's drawing and colours (components/site2/Scene.tsx) ---- */
+.dash-hero { border-radius: calc(var(--radius) + 14px); padding: 28px; min-height: 212px; display: grid; align-content: center; gap: 10px; } .dash-hero > * { max-width: 54%; } .dash-hero > .scene-art { max-width: 380px; } .dash-hero p { margin: 0; } .dash-hero h1 { margin: 0; font-size: clamp(1.5rem, 2.6vw, 2.2rem); line-height: 1.3; }
+.dash-hero .row { margin-top: 8px; } .dash-hero .btn { background: color-mix(in srgb, var(--hero-fg) 10%, transparent); color: var(--hero-fg); border-color: color-mix(in srgb, var(--hero-fg) 30%, transparent); } .dash-hero .btn.primary { background: var(--hero-fg); color: var(--hero-on, #fff); }
+.scene-box:is([data-product="realestate"], [data-product="restaurant"], [data-product="automotive"], [data-product="learning"], [data-product="construction"], [data-product="fleet"]) { --hero-on: #14202c; }
+@media (max-width: 640px) { .dash-hero { padding: 168px 18px 20px; } .dash-hero > * { max-width: 100%; } .dash-hero > .scene-art { width: 100%; max-width: none; height: 156px; inset-block-end: auto; -webkit-mask-image: none; mask-image: none; } }
+/* numbers: a picture for each, in the product's own shape */
+.shell { --kpi-r: calc(var(--radius) + 8px); --ico-r: calc(var(--radius) + 4px); }
+.shell .card.kpi { grid-template-columns: 1fr auto; align-items: center; border-radius: var(--kpi-r); border-color: color-mix(in srgb, var(--color-primary) 14%, var(--border)); box-shadow: none; } .shell .card.kpi::before { display: none; } .shell .card.kpi b { grid-column: 1 / -1; }
+.kpi-ico { order: 1; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--ico-r); background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: color-mix(in srgb, var(--color-primary) 82%, var(--color-foreground)); } .shell .card.kpi b { order: 2; }
+.shell .card.kpi:nth-child(3n+2) .kpi-ico { background: color-mix(in srgb, var(--color-accent) 13%, transparent); color: color-mix(in srgb, var(--color-accent) 82%, var(--color-foreground)); }
+.shell .card.kpi:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
+.shell[data-product="medical"], .shell[data-product="booking"] { --kpi-r: 26px; --ico-r: 50%; }
+.shell[data-product="booking"] .card.kpi { border-start-start-radius: 60px; padding-inline-start: 30px; }
+.shell[data-product="realestate"] { --kpi-r: 3px; } .shell[data-product="realestate"] .card.kpi { border-width: 0 0 2px; border-color: #d9a441; } .shell[data-product="realestate"] .kpi-ico { background: none; }
+.shell[data-product="ecommerce"] .kpi-ico { background: var(--color-primary); color: var(--color-on-primary); } .shell[data-product="ecommerce"] .card.kpi:nth-child(3n+2) .kpi-ico { background: var(--color-accent); color: var(--color-on-accent); }
+.shell[data-product="restaurant"] .card.kpi { border: 2px dotted color-mix(in srgb, var(--color-primary) 45%, transparent); }
+.shell[data-product="automotive"] { --kpi-r: 0px; } .shell[data-product="automotive"] .card.kpi { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%); } .shell[data-product="automotive"] .kpi-ico { background: var(--color-accent); color: var(--color-on-accent); clip-path: polygon(18% 0, 100% 0, 82% 100%, 0 100%); width: 48px; }
+.shell[data-product="learning"] .card.kpi { box-shadow: 0 3px 0 color-mix(in srgb, var(--color-primary) 22%, transparent); } .shell[data-product="learning"] .kpi-ico { border-radius: 50%; }
+.shell[data-product="construction"] .card.kpi { border-inline-start: 5px solid var(--color-accent); }
+.shell[data-product="fleet"] .card.kpi { border-bottom: 2px dashed color-mix(in srgb, var(--color-primary) 45%, transparent); }
+.shell[data-product="business"] .grid.g4 > .kpi:first-child { background: color-mix(in srgb, var(--color-primary) 85%, #0c0b2c); color: #fff; } .shell[data-product="business"] .grid.g4 > .kpi:first-child :is(span, .kpi-ico) { color: #fff; } .shell[data-product="business"] .grid.g4 > .kpi:first-child .kpi-ico { background: rgba(255, 255, 255, .16); }
+@media (prefers-reduced-motion: reduce) { .shell .card.kpi:hover { transform: none; } }
+/* no photo yet: the drawing of what it is, on the business's own colours */
+.img-ph { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; border-radius: 12px; color: var(--color-primary); background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--color-accent) 22%, transparent), transparent 60%), color-mix(in srgb, var(--color-primary) 12%, var(--surface)); } .img-ph svg { stroke-width: 1.1; }

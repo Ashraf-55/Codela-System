@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import Link from 'next/link';
 import { useState } from 'react';
 import { api } from '@/lib/api';
@@ -47,7 +48,7 @@ export default function Setup() {
         <section className="card stack" aria-live="polite"><b style={{ fontSize: '1.15rem' }}>{current.title}</b><p className="muted" style={{ margin: 0 }}>{current.hint}</p>
           <div className="row"><Link className="btn primary" href={current.href}>{L('ابدأ هذه الخطوة', 'Start this step')}</Link>{'manual' in current && <button className="btn" onClick={() => markDone(current.id)}>{L('تمت المراجعة', 'Reviewed')}</button>}<button className="btn" onClick={() => skip(current.id)}>{L('تخطَّ الآن', 'Skip for now')}</button></div></section>
       ) : <section className="card alert ok" role="status">{L('كل الخطوات اكتملت. حسابك جاهز للاستخدام.', 'All steps are done. Your account is ready.')} <Link className="btn sm" href="/app">{L('لوحة التحكم', 'Dashboard')}</Link></section>}
-      <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{steps.map((s) => <li key={s.id} className="row"><span aria-hidden="true">{s.ok ? '✅' : skipped.includes(s.id) ? '⏭️' : '⬜'}</span><span className={s.ok ? 'muted' : undefined}>{s.title}</span></li>)}</ul>
+      <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{steps.map((s) => <li key={s.id} className="row"><span aria-hidden="true"><Icon name={s.ok ? 'check' : skipped.includes(s.id) ? 'refresh' : 'circle'} size={18} /></span><span className={s.ok ? 'muted' : undefined}>{s.title}</span></li>)}</ul>
     </div>
   );
 }

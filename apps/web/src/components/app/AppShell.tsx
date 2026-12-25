@@ -1,4 +1,6 @@
 'use client';
+import { iconFor } from '@/lib/menu-icons';
+import { Icon } from '@/components/site2/Icon';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
@@ -85,31 +87,31 @@ export function AppShell({ children }: { children: ReactNode }) {
   // one menu entry per destination and per name: workflow pages and their board shortcuts used to list the same thing twice (plan 3.4)
   const P = me.tenant.productSlug; const L = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   const work: [unknown, string, string][] = [
-    [P === 'medical' && ctx.can('appointments.read'), '/app/today', L('📅 اليوم', '📅 Today')],
-    [P === 'medical' && (ctx.can('inquiries.read') || ctx.can('appointmentRequests.read')), '/app/inbox', L('📥 الطلبات الواردة', '📥 Inbox')],
-    [P === 'medical' && (ctx.can('dentalChart.read') || ctx.can('dentalPlans.read')), '/app/dental', L('🦷 وحدة الأسنان', '🦷 Dental unit')],
-    [P === 'construction' && ctx.can('workLogs.create'), '/app/crew', L('👷 حضور العمال', '👷 Crew attendance')],
-    [P === 'booking' && ctx.can('appointments.create'), '/app/book', L('➕ حجز جديد', '➕ New booking')],
-    [P === 'booking' && ctx.can('inventory.read'), '/app/salon-stock', L('📦 المخزون حسب الفرع', '📦 Stock by branch')],
-    [P === 'learning' && ctx.can('timetable.read'), '/app/timetable', L('🗓️ جدول الحصص', '🗓️ Timetable')],
-    [P === 'automotive' && ctx.can('sales.create'), '/app/counter', L('🧾 كاشير المحل', '🧾 Parts counter')],
-    [P === 'automotive' && ctx.can('eInvoice.read'), '/app/e-invoice', L('🏛️ الفاتورة الإلكترونية', '🏛️ E-invoicing')],
-    [P === 'restaurant' && ctx.can('recipes.read'), '/app/food-cost', L('📊 تكلفة الأصناف', '📊 Food cost')],
-    [P === 'restaurant' && ctx.can('kitchen.read'), '/app/kitchen', L('👨‍🍳 شاشة المطبخ', '👨‍🍳 Kitchen')],
-    [P === 'realestate' && ctx.can('properties.create'), '/app/property-new', L('🏠 عقار جديد', '🏠 New property')],
+    [P === 'medical' && ctx.can('appointments.read'), '/app/today', L('اليوم', 'Today')],
+    [P === 'medical' && (ctx.can('inquiries.read') || ctx.can('appointmentRequests.read')), '/app/inbox', L('الطلبات الواردة', 'Inbox')],
+    [P === 'medical' && (ctx.can('dentalChart.read') || ctx.can('dentalPlans.read')), '/app/dental', L('وحدة الأسنان', 'Dental unit')],
+    [P === 'construction' && ctx.can('workLogs.create'), '/app/crew', L('حضور العمال', 'Crew attendance')],
+    [P === 'booking' && ctx.can('appointments.create'), '/app/book', L('حجز جديد', 'New booking')],
+    [P === 'booking' && ctx.can('inventory.read'), '/app/salon-stock', L('المخزون حسب الفرع', 'Stock by branch')],
+    [P === 'learning' && ctx.can('timetable.read'), '/app/timetable', L('جدول الحصص', 'Timetable')],
+    [P === 'automotive' && ctx.can('sales.create'), '/app/counter', L('كاشير المحل', 'Parts counter')],
+    [P === 'automotive' && ctx.can('eInvoice.read'), '/app/e-invoice', L('الفاتورة الإلكترونية', 'E-invoicing')],
+    [P === 'restaurant' && ctx.can('recipes.read'), '/app/food-cost', L('تكلفة الأصناف', 'Food cost')],
+    [P === 'restaurant' && ctx.can('kitchen.read'), '/app/kitchen', L('شاشة المطبخ', 'Kitchen')],
+    [P === 'realestate' && ctx.can('properties.create'), '/app/property-new', L('عقار جديد', 'New property')],
     [P === 'realestate' && ctx.can('installments.read'), '/app/collections', L(...MONEY_PAGES['/app/collections'])],
     [P === 'realestate' && (ctx.can('installments.read') || ctx.can('expenses.read') || (ctx.can('brokers.read') && ctx.can('sales.read'))), '/app/estate-money', L(...MONEY_PAGES['/app/estate-money'])],
-    [P === 'medical' && ctx.can('appointments.read'), '/app/clinic-reports', L('📊 تقارير العيادة', '📊 Clinic reports')],
+    [P === 'medical' && ctx.can('appointments.read'), '/app/clinic-reports', L('تقارير العيادة', 'Clinic reports')],
     [BOARDS[P] && entities.some((e) => e.key === BOARDS[P].entity), '/app/board', BOARDS[P]?.title[locale] ?? ''],
     [P === 'realestate' && ctx.can('leads.read'), '/app/lead-performance', L('أداء العملاء المحتملين', 'Lead performance')],
     [P === 'business' && ctx.can('quotations.read'), '/app/quotations', L('عروض الأسعار', 'Quotations')],
     [P === 'business' && ctx.can('journal.read'), '/app/finance', L(...MONEY_PAGES['/app/finance'])],
-    [P === 'business' && (ctx.can('tasks.read') || ctx.can('projects.read')), '/app/work', L('🗂️ المشاريع والمهام', '🗂️ Projects & tasks')],
-    [P === 'business' && (ctx.can('content.read') || ctx.can('campaigns.read') || ctx.can('shoots.read')), '/app/studio', L('🎬 استوديو المحتوى والحملات', '🎬 Content & campaigns studio')],
-    [P === 'business', '/app/reports', L('📊 التقارير والتحليلات', '📊 Reports & analytics')],
+    [P === 'business' && (ctx.can('tasks.read') || ctx.can('projects.read')), '/app/work', L('المشاريع والمهام', 'Projects & tasks')],
+    [P === 'business' && (ctx.can('content.read') || ctx.can('campaigns.read') || ctx.can('shoots.read')), '/app/studio', L('استوديو المحتوى والحملات', 'Content & campaigns studio')],
+    [P === 'business', '/app/reports', L('التقارير والتحليلات', 'Reports & analytics')],
     [P === 'business' && ctx.can('stock.read'), '/app/stock', L('المخزون حسب المخزن', 'Stock by warehouse')],
     [P === 'fleet' && ctx.can('collections.read'), '/app/cash', L(...MONEY_PAGES['/app/cash'])],
-    [P === 'fleet' && ctx.can('dispatch.create'), '/app/routes', L('🗺️ تخطيط المسارات', '🗺️ Route planning')],
+    [P === 'fleet' && ctx.can('dispatch.create'), '/app/routes', L('تخطيط المسارات', 'Route planning')],
     [P === 'automotive' && ctx.can('workOrders.read'), '/app/workorders', L('أوامر الشغل', 'Work orders')],
     [P === 'automotive' && ctx.can('warranties.read'), '/app/warranties', L('الضمان', 'Warranties')],
     [P === 'construction' && ctx.can('estimates.read'), '/app/estimates', L('المقايسات والمستخلصات', 'Estimates & claims')],
@@ -133,10 +135,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     [P === 'realestate', '/app/board?b=leads', L('العملاء المحتملون', 'Leads pipeline')],
     [P === 'realestate', '/app/board?b=viewings', L('المعاينات', 'Viewings')],
     [P === 'restaurant' && entities.find((e) => e.key === 'order')?.canCreate, '/app/pos', L('نقطة البيع', 'POS')],
-    [P === 'restaurant' && ctx.can('tables.read'), '/app/floor', L('🍽️ الصالة', '🍽️ Dining room')],
+    [P === 'restaurant' && ctx.can('tables.read'), '/app/floor', L('الصالة', 'Dining room')],
     [P === 'restaurant' && ctx.can('journal.read'), '/app/treasury', L(...MONEY_PAGES['/app/treasury'])],
-    [P === 'restaurant' && ctx.can('stock.read'), '/app/usage', L('⚖️ الاستهلاك النظري والفعلي', '⚖️ Theoretical vs actual')],
-    [P === 'restaurant' && ctx.can('tables.update'), '/app/table-qr', L('📱 رموز QR للطاولات', '📱 Table QR codes')],
+    [P === 'restaurant' && ctx.can('stock.read'), '/app/usage', L('الاستهلاك النظري والفعلي', 'Theoretical vs actual')],
+    [P === 'restaurant' && ctx.can('tables.update'), '/app/table-qr', L('رموز QR للطاولات', 'Table QR codes')],
   ];
   const settingsLinks: [unknown, string, string][] = [
     [ctx.can('subscription.manage'), '/app/billing', t('billing')], [ctx.can('roles.manage'), '/app/roles', L('الأدوار والصلاحيات', 'Roles & permissions')], [ctx.can('tenant.settings'), '/app/settings', t('settings')],
@@ -149,12 +151,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const keep = <T extends { href: string; text: string }>(i: T) => !!keeper(i);
   const topItems: MenuItem[] = [{ href: '/app', text: t('dashboard'), exact: true }, ...work.filter(([ok]) => ok).map(([, href, text]) => ({ href, text }))].filter((i) => keep(i));
   const groupItems = Object.entries(groups).sort((x, y) => x[1].order - y[1].order).map(([gk, g]) => ({ gk, g, items: entities.filter((e) => (e.group ?? 'setup') === gk).map((e) => ({ href: `/app/e/${e.key}`, text: label(e) })).filter((i) => keep(i)) })).filter((x) => x.items.length);
-  const contactItems: MenuItem[] = (entities.some((e) => e.partyRole) ? [{ href: '/app/contacts', text: L('👤 جهات الاتصال', '👤 Contacts') }] : []).filter((i) => keep(i));
+  const contactItems: MenuItem[] = (entities.some((e) => e.partyRole) ? [{ href: '/app/contacts', text: L('جهات الاتصال', 'Contacts') }] : []).filter((i) => keep(i));
   const settingItems: MenuItem[] = settingsLinks.filter(([ok]) => ok).map(([, href, text]) => ({ href, text, settings: true })).filter((i) => keep(i));
   const allItems = [...topItems, ...groupItems.flatMap((x) => x.items), ...contactItems, ...settingItems];
   const full = menuSections(P, [...topItems, ...contactItems], groupItems, settingItems); // the full menu in its fixed sections; allItems keeps the old order the essential menu is filled from
   const essential = essentialOf(P, allItems); const showEssential = !!essential && !fullMenu;
-  const navLink = (i: MenuItem) => <Link key={i.href} className="item" href={i.href} aria-current={(i.exact ? path === i.href : path === i.href || path.startsWith(i.href + '/')) ? 'page' : undefined} onClick={() => setOpen(false)}>{i.text}</Link>;
+  const navLink = (i: MenuItem) => <Link key={i.href} className="item" href={i.href} aria-current={(i.exact ? path === i.href : path === i.href || path.startsWith(i.href + '/')) ? 'page' : undefined} onClick={() => setOpen(false)}><Icon name={iconFor(i.href)} size={19} />{i.text}</Link>;
   const setMenu = (full: boolean) => { setFullMenu(full); try { localStorage.setItem(MENU_KEY, full ? 'full' : 'essential'); } catch { /* private mode: the choice lasts for this visit */ } };
   async function logout() { await api('/auth/logout', { method: 'POST' }).catch(() => {}); if ('caches' in window) await caches.delete('codela-counter-v1').catch(() => false); router.replace('/login'); } // the offline counter copy goes with the session
   return (
@@ -166,13 +168,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="brand"><span className="dot" />{me.tenant.name}</div>
           {showEssential ? <>
             {allItems.filter((i) => essential.has(i.href)).map(navLink)}
-            <button type="button" className="item nav-toggle" onClick={() => setMenu(true)}>☰ {L('كل الأقسام', 'All sections')} <span className="small">({allItems.length})</span></button>
+            <button type="button" className="item nav-toggle" onClick={() => setMenu(true)}><Icon name="grid" size={18} />{L('كل الأقسام', 'All sections')} <span className="small">({allItems.length})</span></button>
           </> : <>
-            {essential && <button type="button" className="item nav-toggle" onClick={() => setMenu(false)}>★ {L('القائمة الأساسية', 'Essential menu')}</button>}
+            {essential && <button type="button" className="item nav-toggle" onClick={() => setMenu(false)}><Icon name="star" size={18} />{L('القائمة الأساسية', 'Essential menu')}</button>}
             {full.top.map(navLink)}
             {full.sections.map((sec) => { // U-1: the same fixed sections in every product; settings stay open as before
               const active = sec.items.some((i) => path === i.href || path.startsWith(i.href + '/'));
-              return <details key={sec.key} className="nav-group" open={active || sec.key === 'settings' || undefined}><summary><span aria-hidden="true">{sec.icon}</span> {locale === 'ar' ? sec.ar : sec.en}<span className="small"> ({sec.items.length})</span></summary>{sec.items.map(navLink)}</details>;
+              return <details key={sec.key} className="nav-group" open={active || sec.key === 'settings' || undefined}><summary><Icon name={sec.icon} size={18} /> {locale === 'ar' ? sec.ar : sec.en}<span className="small"> ({sec.items.length})</span></summary>{sec.items.map(navLink)}</details>;
             })}
           </>}
         </aside>
@@ -180,7 +182,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="topbar">
             <button className="btn sm menu-btn" onClick={() => setOpen((o) => !o)} aria-label="Menu">☰</button>
             <GlobalSearch /><QuickAdd /><AssistantButton /><span className="grow" />
-            <Link className="btn sm" href="/app/notifications" aria-label={unread > 0 ? `${t('notifications')} ${unread}` : t('notifications')}>🔔{unread > 0 && <span className="badge info">{unread}</span>}</Link>
+            <Link className="btn sm" href="/app/notifications" aria-label={unread > 0 ? `${t('notifications')} ${unread}` : t('notifications')}><Icon name="bell" size={16} />{unread > 0 && <span className="badge info">{unread}</span>}</Link>
             <span data-tour="lang" style={{ display: 'contents' }}><LocaleSwitch /></span><ThemeToggle /><button className="btn sm" onClick={logout}>{t('logout')}</button>
           </div>
           {anns.map((a) => <div key={a.id} className={`alert ${a.level === 'critical' ? 'error' : a.level === 'warning' ? 'warn' : 'info'}`} style={{ margin: '12px 24px 0' }} role="status"><b>{locale === 'ar' ? a.titleAr : a.titleEn}</b>{(locale === 'ar' ? a.bodyAr : a.bodyEn) && <span> — {locale === 'ar' ? a.bodyAr : a.bodyEn}</span>}</div>)}{access && access.access !== 'full' && <div className="alert warn" style={{ margin: '12px 24px 0' }} role="status">{t('readOnlyNote')} <Link href="/app/billing">{t('billing')}</Link></div>}

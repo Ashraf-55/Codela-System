@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -9,7 +10,7 @@ import { MsgBox, todayLocal, toneOf, useMed, useMsg } from '@/components/app/med
 interface Item { id: string; code: string; status: string; startTime: string; durationMin: number; patientId: string; patientName: string | null; patientPhone: string | null; doctorId: string; doctorName: string | null; typeName: string | null; typeColor: string | null; waitingMin: number | null }
 interface Today { date: string; columns: Record<'booked' | 'waiting' | 'inProgress' | 'done' | 'closed', Item[]>; counts: Record<string, number>; capped: boolean }
 const COLS: ['booked' | 'waiting' | 'inProgress' | 'done' | 'closed', string, string, string][] = [
-  ['booked', 'محجوز / مؤكد', 'Booked', '📅'], ['waiting', 'في الانتظار', 'Waiting', '🪑'], ['inProgress', 'داخل الكشف', 'With the doctor', '🩺'], ['done', 'تم الكشف', 'Done', '✅'], ['closed', 'ملغي / لم يحضر', 'Cancelled / no-show', '🚫'],
+  ['booked', 'محجوز / مؤكد', 'Booked', 'calendar'], ['waiting', 'في الانتظار', 'Waiting', 'sofa'], ['inProgress', 'داخل الكشف', 'With the doctor', 'stethoscope'], ['done', 'تم الكشف', 'Done', 'check'], ['closed', 'ملغي / لم يحضر', 'Cancelled / no-show', 'ban'],
 ];
 
 /** Reception "today": one board — booked, waiting (with minutes), with the doctor, done. One press moves a patient to the next stage. */
@@ -53,7 +54,7 @@ export default function TodayPage() {
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', alignItems: 'start' }}>
         {COLS.map(([key, ar, en, icon]) => (
           <section key={key} className="card stack" aria-label={t(ar, en)}>
-            <h3 style={{ margin: 0 }}><span aria-hidden="true">{icon}</span> {t(ar, en)} <span className="badge">{data.data!.counts[key]}</span></h3>
+            <h3 style={{ margin: 0 }}><Icon name={icon} size={18} /> {t(ar, en)} <span className="badge">{data.data!.counts[key]}</span></h3>
             {!data.data!.columns[key].length ? <p className="muted small">{t('لا أحد هنا.', 'Nobody here.')}</p> : data.data!.columns[key].map((i) => (
               <article key={i.id} className="card flat stack" style={{ borderInlineStart: `4px solid ${i.typeColor ?? 'var(--border)'}` }}>
                 <div className="row between"><Link href={`/app/patient/${i.patientId}`}><b>{i.patientName ?? '—'}</b></Link><span className="mono small">{i.startTime}</span></div>

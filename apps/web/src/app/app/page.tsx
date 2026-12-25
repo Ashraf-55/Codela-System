@@ -1,5 +1,8 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { Outlook } from '@/components/app/Outlook';
+import { SceneBox } from '@/components/site2/Scene';
+import { iconFor } from '@/lib/menu-icons';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
@@ -36,7 +39,7 @@ function GettingStarted() {
   return (
     <section className="card stack" aria-label={t('ابدأ من هنا', 'Getting started')}><div className="row between"><h3 style={{ margin: 0 }}>{t('ابدأ من هنا', 'Getting started')} <span className="badge info">{steps.length - left}/{steps.length}</span></h3><button className="btn sm" onClick={() => setHide(true)} aria-label={t('إخفاء', 'Dismiss')}>✕</button></div>
       <div className="bar"><i style={{ width: `${((steps.length - left) / steps.length) * 100}%` }} /></div><Link className="btn sm" href="/app/setup">{t('افتح معالج الإعداد خطوة بخطوة', 'Open the step-by-step wizard')}</Link>
-      <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{steps.map((x, i) => <li key={i} className="row"><span aria-hidden="true">{x.ok ? '✅' : '⬜'}</span>{x.ok ? <span className="muted" style={{ textDecoration: 'line-through' }}>{x.text}</span> : <Link href={x.href} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 32 }}><b>{x.text}</b></Link>}</li>)}</ul></section>
+      <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{steps.map((x, i) => <li key={i} className="row"><span aria-hidden="true">{x.ok ? <Icon name="check" size={18} /> : <Icon name="circle" size={18} />}</span>{x.ok ? <span className="muted" style={{ textDecoration: 'line-through' }}>{x.text}</span> : <Link href={x.href} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 32 }}><b>{x.text}</b></Link>}</li>)}</ul></section>
   );
 }
 export default function Dashboard() {
@@ -45,12 +48,13 @@ export default function Dashboard() {
   const d = res.data.data;
   return (
     <>
-      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('dashboard')} · {app.me.tenant.name}</h1>
+      <SceneBox product={app.me.tenant.productSlug} className="dash-hero">
+        <p>{new Date().toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p><h1>{t('dashboard')} · {app.me.tenant.name}</h1>
         <div className="row">{(QUICK[app.me.tenant.productSlug] ?? []).filter((q) => !q.href.includes('/e/') || app.entity(q.href.split('/')[3])?.canCreate).map((q, i) => <Link key={q.href} className={`btn sm${i === 0 ? ' primary' : ''}`} href={q.href}>{locale === 'ar' ? q.ar : q.en}</Link>)}
-          {!QUICK[app.me.tenant.productSlug] && app.entities.filter((e) => e.canCreate).slice(0, 3).map((e) => <Link key={e.key} className="btn sm primary" href={newRecordHref(e.key)}>+ {app.label(e)}</Link>)}</div></div>
+          {!QUICK[app.me.tenant.productSlug] && app.entities.filter((e) => e.canCreate).slice(0, 3).map((e) => <Link key={e.key} className="btn sm primary" href={newRecordHref(e.key)}>+ {app.label(e)}</Link>)}</div></SceneBox>
       {app.can('tenant.settings') && <GettingStarted />}
       {d.scoped?.includes('task') && <MyTasks />}
-      <div className="grid g4">{Object.entries(d.kpis).map(([k, v]) => <div key={k} className="card kpi"><span>{d.labels[k][locale]}</span><b className="mono">{d.labels[k].money ? app.money(v) : num(v, locale)}{d.labels[k].percent && (locale === 'ar' ? '٪' : '%')}</b></div>)}</div>
+      <div className="grid g4">{Object.entries(d.kpis).map(([k, v]) => <div key={k} className="card kpi"><i className="kpi-ico"><Icon name={iconFor(k)} size={20} /></i><span>{d.labels[k][locale]}</span><b className="mono">{d.labels[k].money ? app.money(v) : num(v, locale)}{d.labels[k].percent && (locale === 'ar' ? '٪' : '%')}</b></div>)}</div>
       <Outlook />
       {d.reports.length > 0 && <><div className="row between"><h2 style={{ fontSize: '1.2rem', margin: 0 }}>{t('reports')}</h2>{app.can('tenant.settings') && <Link className="btn sm" href="/app/reports#report-builder">{locale === 'ar' ? 'كل التقارير وبناء تقرير' : 'All reports & build one'}</Link>}</div>
       <div className="grid g2" style={{ alignItems: 'start' }}>{d.reports.filter((r) => !r.custom || r.custom.pinned).map((r) => <ReportCard key={r.key} r={r} />)}</div></>}

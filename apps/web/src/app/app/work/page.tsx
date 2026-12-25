@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { amountStep, parseAmount } from '@codela/shared/src/money';
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
@@ -35,7 +36,7 @@ export default function Work() {
   const card = (r: Rec) => (
     <div key={r.id} className="card" draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', r.id)} style={{ padding: 10, display: 'grid', gap: 4, borderInlineStart: `4px solid ${late(r) ? 'var(--danger, #c0392b)' : 'transparent'}` }}>
       <b>{String(r.data.title)}</b>
-      <span className="muted small">{app.refTitle('employee', r.data.assigneeId)}{r.data.dueDate ? ` · ${String(r.data.dueDate)}` : ''}{r.data.priority === 'high' ? ' · 🔥' : ''}</span>
+      <span className="muted small">{app.refTitle('employee', r.data.assigneeId)}{r.data.dueDate ? ` · ${String(r.data.dueDate)}` : ''}{r.data.priority === 'high' ? <> · <Icon name="flame" size={14} /></> : null}</span>
       <div className="row" style={{ gap: 4 }}>{COLS.filter((c) => c !== r.data.status).map((c) => <button key={c} className="btn small" onClick={() => move(r, c)}>{enumLabel(c, locale)}</button>)}</div>
     </div>);
   const spent = Number(proj?.data.spent ?? 0), budget = Number(proj?.data.budget ?? 0), invoiced = Number(proj?.data.invoiced ?? 0), collected = Number(proj?.data.collected ?? 0);
@@ -59,14 +60,14 @@ export default function Work() {
             <span>{t('المفوتر', 'Invoiced')}: <b className="mono">{app.money(invoiced)}</b></span><span>{t('المحصّل', 'Collected')}: <b className="mono">{app.money(collected)}</b></span><span>{t('المستحق على العميل', 'Owed by client')}: <b className="mono">{app.money(invoiced - collected)}</b></span>
             <span>{t('الربح (المفوتر − المصروف)', 'Profit (invoiced − spent)')}: <b className="mono" style={{ color: invoiced - spent < 0 ? 'var(--danger, #c0392b)' : undefined }}>{app.money(invoiced - spent)}</b></span></div>
           {d && d.invoices.data.length > 0 && <div className="small" style={{ display: 'grid', gap: 2 }}>{d.invoices.data.map((i) => <div key={i.id} className="row" style={{ gap: 10, flexWrap: 'wrap' }}><a href={printUrl('invoice', i.id)} target="_blank" rel="noreferrer">{i.code}</a><span>{enumLabel(String(i.data.status), locale)}</span><span className="mono">{app.money(Number(i.data.total))}</span><span className="muted">{t('مدفوع', 'paid')} {app.money(Number(i.data.paidAmount ?? 0))}</span>
-            {d.payments.data.filter((x) => x.data.invoiceId === i.id).map((x) => <a key={x.id} href={printUrl('receipt', x.id)} target="_blank" rel="noreferrer">🧾 {x.code}</a>)}</div>)}</div>}
+            {d.payments.data.filter((x) => x.data.invoiceId === i.id).map((x) => <a key={x.id} href={printUrl('receipt', x.id)} target="_blank" rel="noreferrer"><Icon name="receipt" size={16} /> {x.code}</a>)}</div>)}</div>}
           {proj.data.customerId ? <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><input value={invDesc} onChange={(e) => setInvDesc(e.target.value)} placeholder={t('فاتورة سريعة: الوصف (مثلاً دفعة مقدمة)', 'Quick invoice: description')} style={{ flex: '1 1 220px' }} /><input type="number" min="0" step={amountStep(app.currency)} value={invAmt} onChange={(e) => setInvAmt(e.target.value)} placeholder={t('المبلغ', 'Amount')} style={{ width: 120 }} /><button className="btn" onClick={quickInvoice} disabled={!invDesc.trim() || !(Number(invAmt) > 0)}>{t('إصدار فاتورة', 'Issue invoice')}</button></div> : <span className="muted small">{t('حدد عميلًا للمشروع لإصدار فواتير له', 'Set a customer on the project to bill it')}</span>}
           {d && <div className="row muted small" style={{ gap: 16, flexWrap: 'wrap' }}>
             <span>{t('المراحل', 'Stages')}: {d.stages.data.map((s) => `${String(s.data.name)} (${enumLabel(String(s.data.status), locale)})`).join('، ') || '—'}</span>
             <span>{t('الفريق', 'Team')}: {d.team.data.map((m) => app.refTitle('employee', m.data.employeeId)).join('، ') || '—'}</span>
             <span>{t('التسليمات', 'Deliverables')}: {d.deliverables.data.filter((x) => x.data.status === 'approved').length}/{d.deliverables.data.length} {t('معتمد', 'approved')}</span></div>}
         </section>)}
-      <div className="tabs" role="tablist">{(['kanban', 'list', 'calendar'] as const).map((v) => <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}>{v === 'kanban' ? t('📋 لوحة', '📋 Board') : v === 'list' ? t('☰ قائمة', '☰ List') : t('📅 تقويم', '📅 Calendar')}</button>)}</div>
+      <div className="tabs" role="tablist">{(['kanban', 'list', 'calendar'] as const).map((v) => <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}>{v === 'kanban' ? t('لوحة', 'Board') : v === 'list' ? t('☰ قائمة', '☰ List') : t('تقويم', 'Calendar')}</button>)}</div>
       <section className="card row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder={t('مهمة جديدة…', 'New task…')} style={{ flex: '1 1 200px' }} />
         <select value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label={t('المسؤول', 'Assignee')}><option value="">{t('بدون مسؤول', 'Unassigned')}</option>{app.refOptions('employee').map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>

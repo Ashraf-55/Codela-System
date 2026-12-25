@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
@@ -32,7 +33,7 @@ function Recurring({ patientId, onDone }: { patientId?: string; onDone: () => vo
       setMsg({ ok: true, text: t(`تم حجز المواعيد (${r.data.length}).`, `${r.data.length} appointments booked.`) }); onDone(); }
     catch (e) { setMsg({ ok: false, text: (e as Error).message }); } finally { setBusy(false); }
   }
-  return <section className="card stack" aria-labelledby="rec-h"><h3 id="rec-h" style={{ margin: 0 }}>🔁 {t('مواعيد متكررة', 'Repeating appointments')}</h3>
+  return <section className="card stack" aria-labelledby="rec-h"><h3 id="rec-h" style={{ margin: 0 }}><Icon name="refresh" size={16} /> {t('مواعيد متكررة', 'Repeating appointments')}</h3>
     <p className="small muted" style={{ margin: 0 }}>{t('يُحجز الكل أو لا شيء: لو أي موعد يتعارض مع موعد آخر أو إجازة أو خارج جدول الطبيب، يظهر تاريخه ولا يُحجز أي موعد.', 'All or nothing: if any date clashes with another booking, a leave or the doctor\'s hours, that date is named and nothing is booked.')}</p>
     {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
     <div className="grid g3">
@@ -87,8 +88,8 @@ export default function CalendarPage() {
         {isSalon && <select value={room} onChange={(e) => setRoom(e.target.value)} aria-label={t('الغرفة', 'Room')} style={{ width: 'auto' }}><option value="">{t('كل الغرف', 'All rooms')}</option>{app.refOptions('room').map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>}
         <label className="row small"><input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} /> {t('إخفاء المنتهي والملغي', 'Hide finished / cancelled')}</label>
         {app.entity('appointment')?.canCreate && <Link className="btn sm primary" href="/app/e/appointment/new">{t('حجز جديد', 'New booking')}</Link>}
-        {isClinic && app.can('appointments.create') && <button className={`btn sm${showRec ? ' primary' : ''}`} aria-expanded={showRec} onClick={() => setShowRec(!showRec)}>🔁 {t('مواعيد متكررة', 'Repeating')}</button>}
-        {isClinic && app.entity('doctorLeave')?.canCreate && <Link className="btn sm" href="/app/e/doctorLeave/new">🌴 {t('إجازة طبيب', 'Doctor leave')}</Link>}
+        {isClinic && app.can('appointments.create') && <button className={`btn sm${showRec ? ' primary' : ''}`} aria-expanded={showRec} onClick={() => setShowRec(!showRec)}><Icon name="refresh" size={16} /> {t('مواعيد متكررة', 'Repeating')}</button>}
+        {isClinic && app.entity('doctorLeave')?.canCreate && <Link className="btn sm" href="/app/e/doctorLeave/new"><Icon name="calendar" size={16} /> {t('إجازة طبيب', 'Doctor leave')}</Link>}
         <span className="row small">{Object.keys(COLOR).map((s) => <span key={s} className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, background: COLOR[s], display: 'inline-block', borderRadius: 2 }} />{enumLabel(s, locale, app.entity('appointment')?.fields.status)}</span>)}</span></div>
       {msg && <div className="alert error" role="alert">{msg}</div>}
       {showRec && <Recurring patientId={sp.get('patientId') ?? undefined} onDone={res.reload} />}
@@ -101,7 +102,7 @@ export default function CalendarPage() {
           {lanes.map((l) => { const mine = list.filter((r) => (l.id ? r.data[field] === l.id : !opts.some((o) => o.id === r.data[field]))); const key = `${k}|${l.id}`;
             return <div key={key} className="card stack" onDragOver={(e) => { if (!l.id) return; e.preventDefault(); setOver(key); }} onDragLeave={() => setOver((o) => (o === key ? '' : o))} onDrop={(e) => { e.preventDefault(); if (l.id) void drop(e.dataTransfer.getData('text/plain'), { [field]: l.id }); }} style={{ padding: 8, gap: 4, minHeight: 220, background: over === key ? 'var(--color-surface-2, rgba(100,116,139,.18))' : undefined }}>
               <b className="small" style={{ borderBottom: '1px solid var(--color-border, #e2e8f0)', paddingBottom: 4 }}>{l.title} <span className="muted">({mine.length})</span></b>
-              {offOn(k).filter((x) => cols === 'staff' && x.data.doctorId === l.id).map((x) => <span key={x.id} className="small badge warn">🌴 {t('إجازة', 'On leave')}</span>)}
+              {offOn(k).filter((x) => cols === 'staff' && x.data.doctorId === l.id).map((x) => <span key={x.id} className="small badge warn"><Icon name="calendar" size={16} /> {t('إجازة', 'On leave')}</span>)}
               {mine.map(chip)}{!mine.length && <p className="muted small" style={{ margin: 0 }}>{t('لا حجوزات.', 'No bookings.')}</p>}</div>; })}
         </div>; })() :
       <div className="grid" style={{ gridTemplateColumns: view === 'day' ? '1fr' : 'repeat(7, minmax(0, 1fr))', gap: 6, overflowX: 'auto' }}>
@@ -109,7 +110,7 @@ export default function CalendarPage() {
         {days.map((d) => { const k = iso(d), list = byDate(k), out = view === 'month' && d.getUTCMonth() !== cursor.getUTCMonth(), isToday = k === iso(new Date());
           return (<div key={k} className="card stack" onDragOver={(e) => { e.preventDefault(); setOver(k); }} onDragLeave={() => setOver((o) => (o === k ? '' : o))} onDrop={(e) => { e.preventDefault(); void drop(e.dataTransfer.getData('text/plain'), { date: k }); }} style={{ padding: 8, gap: 4, background: over === k ? 'var(--color-surface-2, rgba(100,116,139,.18))' : undefined, minHeight: view === 'month' ? 96 : 160, opacity: out ? 0.45 : 1, outline: isToday ? '2px solid var(--color-primary)' : undefined }}>
             <button className="btn sm" style={{ alignSelf: 'start' }} onClick={() => { setCursor(d); setView('day'); }}>{d.getUTCDate()}</button>
-            {offOn(k).map((l) => <Link key={l.id} href={`/app/e/doctorLeave/${l.id}`} className="small badge warn" title={enumLabel(String(l.data.reason), locale)}>🌴 {app.refTitle('doctor', l.data.doctorId)}</Link>)}
+            {offOn(k).map((l) => <Link key={l.id} href={`/app/e/doctorLeave/${l.id}`} className="small badge warn" title={enumLabel(String(l.data.reason), locale)}><Icon name="calendar" size={16} /> {app.refTitle('doctor', l.data.doctorId)}</Link>)}
             {list.slice(0, view === 'month' ? 3 : 50).map(chip)}{view === 'month' && list.length > 3 && <span className="small muted">+{list.length - 3}</span>}
             {view === 'day' && !list.length && <p className="muted small">{t('لا حجوزات في هذا اليوم.', 'No bookings on this day.')}</p>}</div>); })}
       </div>}

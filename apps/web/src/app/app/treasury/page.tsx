@@ -33,7 +33,7 @@ export default function Treasury() {
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
       <div className="grid g2" style={{ alignItems: 'start' }}>
         {app.entity('expense')?.canCreate && <form className="card stack" aria-labelledby="ex-h" onSubmit={(e) => { e.preventDefault(); void go(() => api('/tenant/p/expense', { method: 'POST', body: { category: ex.category, amount: toMinor(ex.amount, currency), method: ex.method, note: ex.note || undefined } }).then(() => setEx({ ...ex, amount: '', note: '' })), t('سُجّل المصروف', 'Expense recorded')); }}>
-          <h2 id="ex-h" style={{ margin: 0, fontSize: '1.1rem' }}>{t('➖ صرف مصروف', '➖ Pay an expense')}</h2>
+          <h2 id="ex-h" style={{ margin: 0, fontSize: '1.1rem' }}>{t('صرف مصروف', 'Pay an expense')}</h2>
           <div className="grid g2"><label className="field">{t('البند', 'Category')}<select value={ex.category} onChange={(e) => setEx({ ...ex, category: e.target.value })}>{cats.map((c) => <option key={c} value={c}>{enumLabel(c, locale, app.entity('expense')?.fields.category)}</option>)}</select></label>
             <label className="field">{t('المبلغ', 'Amount')}<input required inputMode="decimal" className="ltr" value={ex.amount} onChange={(e) => setEx({ ...ex, amount: e.target.value })} /></label>
             <label className="field">{t('من', 'From')}<select value={ex.method} onChange={(e) => setEx({ ...ex, method: e.target.value })}><option value="cash">{t('الخزينة (نقدي)', 'Till (cash)')}</option><option value="bank">{t('البنك', 'Bank')}</option></select></label>
@@ -41,7 +41,7 @@ export default function Treasury() {
           <div><button className="btn primary" disabled={busy || !(toMinor(ex.amount || '0', currency) > 0)}>{t('تسجيل', 'Record')}</button></div></form>}
         {app.entity('journalEntry')?.canCreate && <form className="card stack" aria-labelledby="dep-h" onSubmit={(e) => { e.preventDefault(); const cash = id('1000'), bank = id('1010'); const amt = toMinor(dep, currency); if (!cash || !bank) return;
           void go(() => api('/tenant/p/journalEntry', { method: 'POST', body: { memo: t('إيداع نقدية الخزينة في البنك', 'Cash deposited to the bank'), lines: [{ accountId: bank, debit: amt, credit: 0 }, { accountId: cash, debit: 0, credit: amt }] } }).then(() => setDep('')), t('سُجّل الإيداع', 'Deposit recorded')); }}>
-          <h2 id="dep-h" style={{ margin: 0, fontSize: '1.1rem' }}>{t('🏦 إيداع نقدية في البنك', '🏦 Deposit cash to the bank')}</h2>
+          <h2 id="dep-h" style={{ margin: 0, fontSize: '1.1rem' }}>{t('إيداع نقدية في البنك', 'Deposit cash to the bank')}</h2>
           <label className="field">{t('المبلغ', 'Amount')}<input required inputMode="decimal" className="ltr" value={dep} onChange={(e) => setDep(e.target.value)} /></label>
           {!id('1000') && <p className="small muted" style={{ margin: 0 }}>{t('تظهر الحسابات بعد أول عملية بيع أو مصروف.', 'Accounts appear after the first sale or expense.')}</p>}
           <div><button className="btn" disabled={busy || !id('1000') || !(toMinor(dep || '0', currency) > 0) || toMinor(dep || '0', currency) > bal('1000')}>{t('إيداع', 'Deposit')}</button></div></form>}

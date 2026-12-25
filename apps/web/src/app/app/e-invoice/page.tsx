@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -31,11 +32,11 @@ export default function EInvoicePage() {
   async function preview(d: Doc) { setBusy(d.id); setMsg(null); try { const r = await api<Preview>(`/tenant/auto/eta/document?entity=${d.entity}&id=${d.id}`); setOpen(open?.id === d.id ? null : { id: d.id, p: r.data }); } catch (x) { fail(x); } finally { setBusy(''); } }
   async function send(d: Doc) { setBusy(d.id); setMsg(null); try { await api('/tenant/auto/eta/submit', { method: 'POST', body: { entity: d.entity, id: d.id } }); setMsg({ ok: true, text: `${d.code} — ${t('أُرسلت إلى مصلحة الضرائب', 'sent to the Tax Authority')}` }); subs.reload(); } catch (x) { fail(x); subs.reload(); } finally { setBusy(''); } }
   async function refresh(id: string) { setBusy(id); try { await api(`/tenant/auto/eta/refresh/${id}`, { method: 'POST' }); subs.reload(); } catch (x) { fail(x); } finally { setBusy(''); } }
-  const step = (ok: boolean, text: string, extra?: React.ReactNode) => <li style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}><span aria-hidden style={{ flex: 'none' }}>{ok ? '✅' : '⬜'}</span><span>{text}{extra}</span><span className="sr-only">{ok ? t('مكتمل', 'done') : t('غير مكتمل', 'not done')}</span></li>;
+  const step = (ok: boolean, text: string, extra?: React.ReactNode) => <li style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}><span aria-hidden style={{ flex: 'none' }}>{ok ? <Icon name="check" size={18} /> : <Icon name="circle" size={18} />}</span><span>{text}{extra}</span><span className="sr-only">{ok ? t('مكتمل', 'done') : t('غير مكتمل', 'not done')}</span></li>;
   const kind = (d: Doc) => (d.source === 'shop' ? t('بيع المحل', 'Shop sale') : d.source === 'workshop' ? t('فاتورة الورشة', 'Workshop invoice') : t('مرتجع (إشعار دائن)', 'Return (credit note)'));
   return (
     <>
-      <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('🧾 الفاتورة الإلكترونية (مصلحة الضرائب)', '🧾 E-invoicing (Tax Authority)')}</h1>
+      <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('الفاتورة الإلكترونية (مصلحة الضرائب)', 'E-invoicing (Tax Authority)')}</h1>
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>}
       <section className="card stack" data-testid="eta-setup">
         <div className="row between" style={{ flexWrap: 'wrap' }}><b>{t('خطوات التفعيل', 'Getting ready')}</b><span className={`badge ${s.ready ? 'ok' : 'warn'}`} data-testid="eta-ready">{s.ready ? t('جاهز للإرسال', 'Ready to send') : t('غير مكتمل بعد', 'Not ready yet')} · {enumLabel(s.environment, locale, app.entity('etaProfile')?.fields.environment)}</span></div>

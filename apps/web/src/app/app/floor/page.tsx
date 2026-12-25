@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
@@ -31,8 +32,8 @@ export default function FloorPage() {
   const counts = Object.fromEntries(['free', 'occupied', 'reserved'].map((s) => [s, f.tables.filter((x) => x.status === s).length]));
   return (
     <>
-      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('🍽️ الصالة', '🍽️ Dining room')}</h1>
-        <div className="row">{app.entity('order')?.canCreate && <Link className="btn sm primary" href="/app/pos">{t('نقطة البيع', 'Point of sale')}</Link>}{canEdit && <button className={`btn sm${edit ? ' primary' : ''}`} aria-pressed={edit} onClick={() => setEdit(!edit)} data-testid="floor-edit">{edit ? t('✓ إنهاء ترتيب الصالة', '✓ Done arranging') : t('✏️ ترتيب الصالة', '✏️ Arrange tables')}</button>}</div></div>
+      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('الصالة', 'Dining room')}</h1>
+        <div className="row">{app.entity('order')?.canCreate && <Link className="btn sm primary" href="/app/pos">{t('نقطة البيع', 'Point of sale')}</Link>}{canEdit && <button className={`btn sm${edit ? ' primary' : ''}`} aria-pressed={edit} onClick={() => setEdit(!edit)} data-testid="floor-edit">{edit ? t('✓ إنهاء ترتيب الصالة', '✓ Done arranging') : t('ترتيب الصالة', 'Arrange tables')}</button>}</div></div>
       <section className="grid g4" aria-label={t('ملخص', 'Summary')}>
         {(['free', 'occupied', 'reserved'] as const).map((s) => <div key={s} className="card kpi" style={{ borderTop: `4px solid ${COLOR[s]}` }}><span className="small muted">{st(s)}</span><b style={{ fontSize: '1.6rem' }}>{counts[s]}</b></div>)}
         <div className="card kpi" style={{ borderTop: '4px solid #7c3aed' }}><span className="small muted">{t('ينتظرون طاولة', 'Waiting')}</span><b style={{ fontSize: '1.6rem' }} data-testid="waiting-count">{f.waiting.length}</b></div></section>
@@ -51,10 +52,10 @@ export default function FloorPage() {
                 onClick={() => { if (!edit) { setSel(x.id); setJoin([]); } }}
                 style={{ position: 'absolute', left: `${p.x}%`, top: `${p.y}%`, width: w, aspectRatio: x.shape === 'long' ? '2 / 1' : '1', borderRadius: x.shape === 'round' ? '50%' : 12, border: `3px solid ${COLOR[x.status] ?? '#64748b'}`, background: sel === x.id ? 'var(--color-primary, #7c3aed)' : 'var(--color-surface, #fff)', color: sel === x.id ? '#fff' : 'inherit',
                   boxShadow: held ? '0 0 0 4px rgba(124,58,237,.35)' : '0 2px 6px rgba(0,0,0,.12)', cursor: edit ? 'grab' : 'pointer', display: 'grid', placeItems: 'center', padding: 2, fontSize: 12, lineHeight: 1.1, userSelect: 'none', transition: drag?.id === x.id ? 'none' : 'left .2s, top .2s' }}>
-                <span><b style={{ fontSize: 14 }}>{x.number}</b><br /><span className="muted" style={{ color: 'inherit', opacity: 0.8 }}>👤{x.seats}</span>{x.orders.length > 0 && <><br /><span>{mins(x.orders[0].placedAt)}′</span></>}{main && <><br />🔗{main.number}</>}{held && <><br />📱</>}</span></button>; })}
+                <span><b style={{ fontSize: 14 }}>{x.number}</b><br /><span className="muted" style={{ color: 'inherit', opacity: 0.8 }}><Icon name="user" size={16} />{x.seats}</span>{x.orders.length > 0 && <><br /><span>{mins(x.orders[0].placedAt)}′</span></>}{main && <><br /><Icon name="link" size={16} />{main.number}</>}{held && <><br /><Icon name="qr" size={16} /></>}</span></button>; })}
             {!shown.length && <p className="muted" style={{ padding: 16 }}>{t('لا توجد طاولات بعد. أضفها من «الطاولات».', 'No tables yet. Add them under Tables.')}</p>}
           </div>
-          <div className="row small" style={{ marginTop: 6, flexWrap: 'wrap' }}>{Object.entries(COLOR).map(([s, c]) => <span key={s} className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, background: c, display: 'inline-block', borderRadius: 2 }} />{st(s)}</span>)}<span>📱 {t('طلب QR ينتظر التأكيد', 'QR order to confirm')}</span><span>🔗 {t('مضمومة لطاولة', 'Joined')}</span></div>
+          <div className="row small" style={{ marginTop: 6, flexWrap: 'wrap' }}>{Object.entries(COLOR).map(([s, c]) => <span key={s} className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, background: c, display: 'inline-block', borderRadius: 2 }} />{st(s)}</span>)}<span><Icon name="qr" size={16} /> {t('طلب QR ينتظر التأكيد', 'QR order to confirm')}</span><span><Icon name="link" size={16} /> {t('مضمومة لطاولة', 'Joined')}</span></div>
         </section>
 
         <aside className="stack">
@@ -64,7 +65,7 @@ export default function FloorPage() {
             {cur.orders.map((o) => <Link key={o.id} href={`/app/e/order/${o.id}`} className="row between card flat" style={{ padding: 8 }}><span><b className="mono">{o.code}</b> <span className="small muted">{enumLabel(o.status, locale, app.entity('order')?.fields.status)} · {mins(o.placedAt)} {t('دقيقة', 'min')}</span></span><b className="mono">{app.money(o.total)}</b></Link>)}
             {!cur.orders.length && <p className="muted small" style={{ margin: 0 }}>{t('لا طلبات مفتوحة على هذه الطاولة.', 'No open orders on this table.')}</p>}
             <div className="row" style={{ flexWrap: 'wrap' }}>
-              {app.entity('order')?.canCreate && cur.status !== 'out_of_service' && !cur.mergedIntoId && <Link className="btn sm primary" href={`/app/pos?table=${cur.id}`}>{t('➕ طلب على الطاولة', '➕ Order here')}</Link>}
+              {app.entity('order')?.canCreate && cur.status !== 'out_of_service' && !cur.mergedIntoId && <Link className="btn sm primary" href={`/app/pos?table=${cur.id}`}>{t('طلب على الطاولة', 'Order here')}</Link>}
               {canEdit && kids.length > 0 && <button className="btn sm" onClick={() => void run(() => api(`/tenant/restaurant/tables/${cur.id}/split`, { method: 'POST', body: {} }), t('فُصلت الطاولات', 'Tables split'))}>{t('فصل الطاولات', 'Split tables')}</button>}
               {canEdit && cur.status === 'free' && <button className="btn sm" onClick={() => void run(() => api(`/tenant/p/restaurantTable/${cur.id}`, { method: 'PATCH', body: { status: 'out_of_service' } }), t('أُوقفت الطاولة', 'Table out of service'))}>{t('إيقاف الطاولة', 'Out of service')}</button>}
               {canEdit && (cur.status === 'out_of_service' || (cur.status === 'occupied' && !cur.orders.length && !kids.length && !cur.mergedIntoId)) && <button className="btn sm" onClick={() => void run(() => api(`/tenant/p/restaurantTable/${cur.id}`, { method: 'PATCH', body: { status: 'free' } }), t('الطاولة متاحة', 'Table is free'))}>{t('إتاحة الطاولة', 'Mark free')}</button>}</div>
@@ -78,22 +79,22 @@ export default function FloorPage() {
             {app.can('reservations.create') && <form className="stack" onSubmit={(e) => { e.preventDefault(); void run(() => api('/tenant/p/waitlistParty', { method: 'POST', body: { name: wl.name, phone: wl.phone, partySize: Number(wl.partySize), quotedMin: Number(wl.quotedMin) } }).then(() => setWl({ name: '', phone: '', partySize: '2', quotedMin: '15' })), t('أُضيف للانتظار', 'Added to the waitlist')); }}>
               <div className="grid g2"><label className="field">{t('الاسم', 'Name')}<input required minLength={2} value={wl.name} onChange={(e) => setWl({ ...wl, name: e.target.value })} /></label><label className="field">{t('الهاتف', 'Phone')}<input required type="tel" className="ltr" value={wl.phone} onChange={(e) => setWl({ ...wl, phone: e.target.value })} /></label>
                 <label className="field">{t('عدد الأفراد', 'Party size')}<input type="number" min={1} max={100} required value={wl.partySize} onChange={(e) => setWl({ ...wl, partySize: e.target.value })} /></label><label className="field">{t('الانتظار المتوقع (دقيقة)', 'Quoted wait (min)')}<input type="number" min={0} max={300} value={wl.quotedMin} onChange={(e) => setWl({ ...wl, quotedMin: e.target.value })} /></label></div>
-              <div><button className="btn sm primary">{t('➕ أضف للانتظار', '➕ Add to waitlist')}</button></div></form>}
+              <div><button className="btn sm primary">{t('أضف للانتظار', 'Add to waitlist')}</button></div></form>}
             {!f.waiting.length && <p className="muted small" style={{ margin: 0 }}>{t('لا أحد ينتظر الآن.', 'Nobody is waiting.')}</p>}
             {f.waiting.map((w) => { const late = mins(w.createdAt) > Number(w.data.quotedMin ?? 0); const fits = free.filter((x) => x.seats >= Number(w.data.partySize));
               return <div key={w.id} className="card flat stack" style={{ padding: 8, gap: 6 }}>
-                <div className="row between"><span><b>{String(w.data.name)}</b> <span className="small muted">👤{String(w.data.partySize)} · <span className="ltr">{String(w.data.phone)}</span></span></span><span className={`badge${late ? ' warn' : ''}`}>{mins(w.createdAt)} / {String(w.data.quotedMin ?? 0)} {t('د', 'm')}</span></div>
+                <div className="row between"><span><b>{String(w.data.name)}</b> <span className="small muted"><Icon name="user" size={16} />{String(w.data.partySize)} · <span className="ltr">{String(w.data.phone)}</span></span></span><span className={`badge${late ? ' warn' : ''}`}>{mins(w.createdAt)} / {String(w.data.quotedMin ?? 0)} {t('د', 'm')}</span></div>
                 {app.can('reservations.update') && <div className="row" style={{ flexWrap: 'wrap' }}>
-                  {w.data.status === 'waiting' ? <button className="btn sm" onClick={() => void run(() => api(`/tenant/p/waitlistParty/${w.id}`, { method: 'PATCH', body: { status: 'notified' } }), t('أُرسل تنبيه «طاولتك جاهزة»', '"Table ready" sent'))}>📲 {t('أبلغه أن طاولته جاهزة', 'Tell them the table is ready')}</button> : <span className="small badge">{t('أُبلغ', 'Notified')}</span>}
+                  {w.data.status === 'waiting' ? <button className="btn sm" onClick={() => void run(() => api(`/tenant/p/waitlistParty/${w.id}`, { method: 'PATCH', body: { status: 'notified' } }), t('أُرسل تنبيه «طاولتك جاهزة»', '"Table ready" sent'))}><Icon name="chat" size={16} /> {t('أبلغه أن طاولته جاهزة', 'Tell them the table is ready')}</button> : <span className="small badge">{t('أُبلغ', 'Notified')}</span>}
                   <select value={seatAt[w.id] ?? ''} onChange={(e) => setSeatAt({ ...seatAt, [w.id]: e.target.value })} aria-label={t('الطاولة', 'Table')} style={{ width: 'auto' }}><option value="">{fits.length ? t('اختر طاولة…', 'Pick a table…') : t('لا طاولة مناسبة متاحة', 'No fitting free table')}</option>{fits.map((x) => <option key={x.id} value={x.id}>{x.number} ({x.seats})</option>)}</select>
                   <button className="btn sm primary" disabled={!seatAt[w.id]} onClick={() => void run(() => api(`/tenant/p/waitlistParty/${w.id}`, { method: 'PATCH', body: { status: 'seated', tableId: seatAt[w.id] } }), t('جلس الضيوف', 'Guests seated'))}>{t('أجلسهم', 'Seat')}</button>
                   <button className="btn sm" onClick={() => void run(() => api(`/tenant/p/waitlistParty/${w.id}`, { method: 'PATCH', body: { status: 'left' } }), t('حُذف من الانتظار', 'Removed from the waitlist'))}>{t('غادر', 'Left')}</button></div>}
               </div>; })}
           </section>}
 
-          {app.can('reservations.read') && <section className="card stack" aria-label={t('حجوزات اليوم', "Today's reservations")}><h2 style={{ margin: 0, fontSize: '1.2rem' }}>{t('📅 حجوزات اليوم', "📅 Today's reservations")}</h2>
+          {app.can('reservations.read') && <section className="card stack" aria-label={t('حجوزات اليوم', "Today's reservations")}><h2 style={{ margin: 0, fontSize: '1.2rem' }}>{t('حجوزات اليوم', "Today's reservations")}</h2>
             {!f.reservations.length && <p className="muted small" style={{ margin: 0 }}>{t('لا حجوزات اليوم.', 'No reservations today.')}</p>}
-            {f.reservations.map((r) => <Link key={r.id} href={`/app/e/reservation/${r.id}`} className="row between"><span><b className="mono">{String(r.data.time)}</b> {String(r.data.name)} <span className="small muted">👤{String(r.data.partySize)}</span></span><span className="small">{r.data.tableId ? f.tables.find((x) => x.id === r.data.tableId)?.number : t('بدون طاولة', 'No table')}</span></Link>)}</section>}
+            {f.reservations.map((r) => <Link key={r.id} href={`/app/e/reservation/${r.id}`} className="row between"><span><b className="mono">{String(r.data.time)}</b> {String(r.data.name)} <span className="small muted"><Icon name="user" size={16} />{String(r.data.partySize)}</span></span><span className="small">{r.data.tableId ? f.tables.find((x) => x.id === r.data.tableId)?.number : t('بدون طاولة', 'No table')}</span></Link>)}</section>}
         </aside>
       </div>
     </>

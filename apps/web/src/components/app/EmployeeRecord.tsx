@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import Link from 'next/link';
 import { api, ApiError } from '@/lib/api';
 import { useApp, useAsync } from '@/components/app/AppShell';
@@ -17,10 +18,10 @@ export function EmployeeRecord({ id }: { id: string }) {
   const stat = (label: string, value: string, sub?: string, bad?: boolean) => <div className="stat"><span className="muted small">{label}</span><b className="mono">{value}</b>{sub && <small className={bad ? 'error' : 'muted'}>{sub}</small>}</div>;
   return (
     <section className="card" style={{ display: 'grid', gap: 12 }} aria-label={t('سجل الإنجازات', 'Achievements')}>
-      <h3 style={{ margin: 0 }}>🏆 {t('سجل الإنجازات', 'Achievements')}</h3>
+      <h3 style={{ margin: 0 }}><Icon name="award" size={16} /> {t('سجل الإنجازات', 'Achievements')}</h3>
       <div className="grid g4">
         {stat(t('مهام منجزة', 'Tasks done'), num(d.tasks.done, locale), onTime === null ? undefined : `${num(onTime, locale)}% ${t('في الموعد', 'on time')}`)}
-        {stat(t('مهام مفتوحة', 'Open tasks'), num(d.tasks.open, locale), d.tasks.overdue ? `⚠️ ${num(d.tasks.overdue, locale)} ${t('متأخرة', 'late')}` : t('لا شيء متأخر', 'Nothing late'), d.tasks.overdue > 0)}
+        {stat(t('مهام مفتوحة', 'Open tasks'), num(d.tasks.open, locale), d.tasks.overdue ? `${num(d.tasks.overdue, locale)} ${t('متأخرة', 'late')}` : t('لا شيء متأخر', 'Nothing late'), d.tasks.overdue > 0)}
         {stat(t('مشاريع أدارها', 'Projects managed'), num(d.projects.managed, locale), `${num(d.projects.completed, locale)} ${t('مكتملة', 'completed')}`)}
         {stat(t('رصيد الإجازة السنوية', 'Annual leave left'), `${num(d.annualLeave.left, locale)} / ${num(d.annualLeave.allowance, locale)}`, `${t('المستخدم في', 'Used in')} ${d.annualLeave.year}: ${num(d.annualLeave.used, locale)}`, d.annualLeave.left < 0)}
         {d.contentPublished > 0 && stat(t('محتوى منشور', 'Content published'), num(d.contentPublished, locale))}

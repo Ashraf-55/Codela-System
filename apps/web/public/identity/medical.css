@@ -1,0 +1,8 @@
+/* Medical: a bright, quiet clinic. Soft circles, a pulse line, round icons. */
+.tsite[data-dv="2"][data-product="medical"] { --color-background: #f2fafb; --color-foreground: #0c2731; --color-muted-foreground: #45616b; --surface: #fff; --surface-2: #e4f3f5; --card-r: 26px; }
+.tsite[data-dv="2"][data-product="medical"][data-hero="split"] .scene-hero .trust-strip { background: #fff; color: var(--color-foreground); border-top: 0; } .tsite[data-dv="2"][data-product="medical"][data-hero="split"] .scene-hero .trust-strip svg { color: var(--color-accent); }
+.tsite[data-dv="2"][data-product="medical"] .block h2::after { width: 74px; height: 18px; border-radius: 0; bottom: -6px; background: var(--color-accent); clip-path: polygon(0 44%, 30% 44%, 38% 0, 52% 100%, 60% 44%, 100% 44%, 100% 58%, 65% 58%, 51% 100%, 38% 22%, 34% 58%, 0 58%); }
+.tsite[data-dv="2"][data-product="medical"] #sec-about .icon-cards { gap: 0; background: #fff; border-radius: 32px; overflow: hidden; } .tsite[data-dv="2"][data-product="medical"] #sec-about .icon-card { box-shadow: none; border-radius: 0; background: none; justify-items: center; text-align: center; padding: 34px 20px; }
+.tsite[data-dv="2"][data-product="medical"] .icon-card .ico { border-radius: 50%; width: 68px; height: 68px; }
+.tsite[data-dv="2"][data-product="medical"] .cat-card { border: 0; border-radius: 26px; box-shadow: 0 14px 40px -26px rgba(14, 90, 110, .5); }
+.tsite[data-dv="2"][data-product="medical"] #book { background: var(--color-primary); } .tsite[data-dv="2"][data-product="medical"] #book .card { border: 0; border-radius: 28px; }

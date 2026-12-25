@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { useEffect, useState, type FormEvent } from 'react';
 import { intlTag } from '@codela/shared/src/locales';
 import { ApiError, api } from '@/lib/api';
@@ -67,7 +68,7 @@ export function ReportBuilder({ onChange }: { onChange: () => void }) {
             <button type="button" className="btn sm" onClick={() => { setMsg(null); setD({ ...r }); }}>{t('تعديل', 'Edit')}</button><button type="button" className="btn sm danger" onClick={() => remove(r)}>{t('حذف', 'Delete')}</button></div></div>
             <div className="row small" style={{ gap: 6 }}><span className="muted">{t('تصدير مجدول', 'Scheduled export')}</span>
               <select style={{ ...IN, flex: '0 1 140px' }} aria-label={t('تصدير مجدول', 'Scheduled export')} value={r.schedule?.every ?? ''} disabled={!adv && !r.schedule} onChange={(x) => plan(r, x.target.value as Every | '')}>{EVERY.map(([v, ar, en]) => <option key={v} value={v} disabled={!adv && v !== ''}>{t(ar, en)}</option>)}</select>
-              {(runs.data?.data ?? []).filter((x) => x.reportId === r.id).slice(0, 3).map((x) => <a key={x.id} className="btn sm" href={`/api/v1/tenant/custom-reports/exports/${x.id}/xlsx?lang=${locale}`} data-testid="report-export">📊 {new Date(x.createdAt).toLocaleDateString(intlTag(locale, 'date'))}</a>)}</div></li>))}</ul>}
+              {(runs.data?.data ?? []).filter((x) => x.reportId === r.id).slice(0, 3).map((x) => <a key={x.id} className="btn sm" href={`/api/v1/tenant/custom-reports/exports/${x.id}/xlsx?lang=${locale}`} data-testid="report-export"><Icon name="chart" size={16} /> {new Date(x.createdAt).toLocaleDateString(intlTag(locale, 'date'))}</a>)}</div></li>))}</ul>}
       {list.data && list.data.data.length > 0 && !adv && <span className="hint" data-testid="advanced-reports-off">{t('التصدير المجدول (تقرير بيوصلك يوميًا أو أسبوعيًا أو شهريًا مع ملف Excel) جزء من التقارير المتقدمة في الباقة الاحترافية وباقة الأعمال.', 'Scheduled export (a report that reaches you daily, weekly or monthly, with an Excel file) is part of Advanced reports in the Professional and Business plans.')}</span>}
     </section>
   );

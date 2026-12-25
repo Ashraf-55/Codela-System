@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { parseAmount } from '@codela/shared/src/money';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
@@ -23,7 +24,7 @@ const MAX_QTY = 99;
 const variantLabel = (v: SVariant) => ((v.attributes ?? []).map((a) => a.value).join(' / ') || v.sku);
 /** Favourites stay in this browser only (no account needed); each keeps what the card shows. */
 type Fav = Pick<SProduct, 'id' | 'name' | 'basePrice' | 'compareAtPrice' | 'images' | 'categoryId' | 'description'>;
-const SAMPLES = [['👕', 'قميص قطن', 'Cotton shirt', 35000], ['👜', 'حقيبة جلد', 'Leather bag', 90000], ['⌚', 'ساعة كلاسيك', 'Classic watch', 120000]] as const;
+const SAMPLES = [['tag', 'قميص قطن', 'Cotton shirt', 35000], ['bag', 'حقيبة جلد', 'Leather bag', 90000], ['clock', 'ساعة كلاسيك', 'Classic watch', 120000]] as const;
 
 /**
  * Public online store: server-side search / category / price / sort / pagination (the browser never loads the whole catalogue),
@@ -146,19 +147,19 @@ export function Storefront({ cats, initial, ships, pays, policies = [], locale, 
       </div>
       <div className="row shop-chips" style={{ flexWrap: 'wrap' }} role="group" aria-label={t('التصنيفات', 'Categories')}>
         <button className={`btn sm${!cat && !offers && !favOnly ? ' primary' : ''}`} aria-pressed={!cat && !offers && !favOnly} onClick={() => { setCat(''); setOffers(false); setFavOnly(false); }}>{t('الكل', 'All')}</button>
-        <button id="offers" className={`btn sm${offers ? ' primary' : ''}`} aria-pressed={offers} onClick={() => { setOffers((x) => !x); setFavOnly(false); }}>🔥 {t('العروض', 'Offers')}</button>
+        <button id="offers" className={`btn sm${offers ? ' primary' : ''}`} aria-pressed={offers} onClick={() => { setOffers((x) => !x); setFavOnly(false); }}><Icon name="flame" size={16} /> {t('العروض', 'Offers')}</button>
         <button className={`btn sm${favOnly ? ' primary' : ''}`} aria-pressed={favOnly} onClick={() => setFavOnly((x) => !x)}>♥ {t('المفضلة', 'Favourites')} ({favs.length})</button>
         {cats.map((c) => { const im = safeImg(c.image); return <button key={c.id} className={`btn sm${cat === c.id ? ' primary' : ''}`} aria-pressed={cat === c.id} onClick={() => { setCat(c.id); setFavOnly(false); }}>{im && <img src={im} alt="" width={22} height={22} style={{ borderRadius: '50%', objectFit: 'cover', marginInlineEnd: 6, verticalAlign: 'middle' }} />}{c.name}</button>; })}
       </div>
       {listErr && <div className="alert error" role="alert">{listErr}</div>}
       {listing && <p className="muted" role="status">{t('جارٍ التحميل…', 'Loading…')}</p>}
       {!listing && !listErr && !shown.length && !(empty && preview) && <p className="muted">{favOnly ? t('لم تضف منتجات للمفضلة بعد. اضغط ♡ على أي منتج.', 'No favourites yet. Tap ♡ on any product.') : empty ? t('المتجر قيد التجهيز، سنضيف المنتجات قريبًا.', 'The store is being set up — products are coming soon.') : t('لا توجد منتجات مطابقة.', 'No matching products.')}</p>}
-      {empty && preview && <div className="alert info stack" role="note"><b>{t('متجرك فاضٍ حتى الآن', 'Your store is empty for now')}</b><span>{t('أضف أول منتج من لوحة التحكم ليظهر هنا. المنتجات التالية أمثلة للمعاينة فقط ولا تظهر في الموقع المنشور.', 'Add your first product in the dashboard and it shows here. The products below are preview examples only; they never appear on the published site.')}</span><a className="btn primary sm" href="/app/e/product/new" style={{ alignSelf: 'start' }}>{t('➕ أضف أول منتج', '➕ Add your first product')}</a></div>}
-      {empty && preview && <div className="grid g3" aria-label={t('أمثلة للمعاينة', 'Preview examples')}>{SAMPLES.map(([icon, ar, en, price]) => <article key={en} className="card cat-card stack" style={{ textAlign: 'start', opacity: 0.85 }}><div aria-hidden="true" style={{ aspectRatio: '4 / 3', borderRadius: 12, background: 'var(--surface-2)', display: 'grid', placeItems: 'center', fontSize: '3rem' }}>{icon}</div><div className="row between"><b>{t(ar, en)}</b><span className="badge info">{t('مثال', 'Example')}</span></div><b className="mono">{money(price)}</b></article>)}</div>}
+      {empty && preview && <div className="alert info stack" role="note"><b>{t('متجرك فاضٍ حتى الآن', 'Your store is empty for now')}</b><span>{t('أضف أول منتج من لوحة التحكم ليظهر هنا. المنتجات التالية أمثلة للمعاينة فقط ولا تظهر في الموقع المنشور.', 'Add your first product in the dashboard and it shows here. The products below are preview examples only; they never appear on the published site.')}</span><a className="btn primary sm" href="/app/e/product/new" style={{ alignSelf: 'start' }}>{t('أضف أول منتج', 'Add your first product')}</a></div>}
+      {empty && preview && <div className="grid g3" aria-label={t('أمثلة للمعاينة', 'Preview examples')}>{SAMPLES.map(([icon, ar, en, price]) => <article key={en} className="card cat-card stack" style={{ textAlign: 'start', opacity: 0.85 }}><div aria-hidden="true" className="img-ph"><Icon name={icon} size={64} /></div><div className="row between"><b>{t(ar, en)}</b><span className="badge info">{t('مثال', 'Example')}</span></div><b className="mono">{money(price)}</b></article>)}</div>}
       <div className="grid g3">{shown.map((p) => { const img = safeImg(p.images?.[0]?.url); return (
         <article key={p.id} className="card cat-card stack" style={{ textAlign: 'start' }}>
           <button onClick={() => openProduct(p)} style={{ all: 'unset', cursor: 'pointer', display: 'block' }} aria-label={p.name}>
-            {img ? <img src={img} alt={p.images?.[0]?.caption || p.name} loading="lazy" width={400} height={300} style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 12 }} /> : <div aria-hidden="true" style={{ width: '100%', aspectRatio: '4 / 3', borderRadius: 12, background: 'linear-gradient(135deg, color-mix(in srgb, var(--color-primary) 16%, transparent), color-mix(in srgb, var(--color-accent) 16%, transparent))', color: 'var(--color-primary)', fontWeight: 800, display: 'grid', placeItems: 'center', fontSize: '2.6rem' }}>{p.name.slice(0, 1)}</div>}
+            {img ? <img src={img} alt={p.images?.[0]?.caption || p.name} loading="lazy" width={400} height={300} style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 12 }} /> : <div aria-hidden="true" className="img-ph"><Icon name="bag" size={64} /></div>}
           </button>
           <div className="row between"><b>{p.name}</b><button className="fav-btn" aria-pressed={isFav(p.id)} aria-label={isFav(p.id) ? t('إزالة من المفضلة', 'Remove from favourites') : t('أضف للمفضلة', 'Add to favourites')} onClick={() => toggleFav(p)}>{isFav(p.id) ? '♥' : '♡'}</button></div>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}><b className="mono" style={{ fontSize: '1.1rem' }}>{money(p.basePrice)}</b>{p.compareAtPrice && p.compareAtPrice > p.basePrice ? <><s className="muted small">{money(p.compareAtPrice)}</s><span className="badge bad">-{Math.round((1 - p.basePrice / p.compareAtPrice) * 100)}%</span></> : null}</div>
@@ -172,7 +173,7 @@ export function Storefront({ cats, initial, ships, pays, policies = [], locale, 
             <div className="row between"><h3>{open.name}</h3><button className="btn sm" onClick={() => { setOpenId(''); setOpenProd(null); }} aria-label={t('إغلاق', 'Close')}>✕</button></div>
             <div className="grid g2" style={{ alignItems: 'start' }}>
               <div className="stack">
-                {safeImg(open.images?.[mainImg]?.url) ? <img src={safeImg(open.images?.[mainImg]?.url)} alt={open.images?.[mainImg]?.caption || open.name} style={{ width: '100%', borderRadius: 12, aspectRatio: '4 / 3', objectFit: 'cover' }} /> : <div aria-hidden="true" style={{ aspectRatio: '4 / 3', borderRadius: 12, fontSize: '4rem', background: 'linear-gradient(135deg, color-mix(in srgb, var(--color-primary) 16%, transparent), color-mix(in srgb, var(--color-accent) 16%, transparent))', color: 'var(--color-primary)', fontWeight: 800, display: 'grid', placeItems: 'center' }}>{open.name.slice(0, 1)}</div>}
+                {safeImg(open.images?.[mainImg]?.url) ? <img src={safeImg(open.images?.[mainImg]?.url)} alt={open.images?.[mainImg]?.caption || open.name} style={{ width: '100%', borderRadius: 12, aspectRatio: '4 / 3', objectFit: 'cover' }} /> : <div aria-hidden="true" className="img-ph"><Icon name="bag" size={64} /></div>}
                 {(open.images?.length ?? 0) > 1 && <div className="row" style={{ flexWrap: 'wrap' }}>{open.images!.map((im, i) => { const s = safeImg(im.url); return s ? <button key={i} onClick={() => setMainImg(i)} aria-label={`${t('صورة', 'Image')} ${i + 1}`} aria-pressed={mainImg === i} style={{ all: 'unset', cursor: 'pointer', outline: mainImg === i ? '2px solid var(--color-primary)' : 'none', borderRadius: 8 }}><img src={s} alt="" width={64} height={64} style={{ objectFit: 'cover', borderRadius: 8 }} /></button> : null; })}</div>}
               </div>
               <div className="stack">
@@ -191,7 +192,7 @@ export function Storefront({ cats, initial, ships, pays, policies = [], locale, 
             </div>
             {similar.length > 0 && <div className="stack"><b>{t('منتجات مشابهة', 'You may also like')}</b><div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))' }}>{similar.map((x) => { const im = safeImg(x.images?.[0]?.url); return (
               <button key={x.id} className="card stack" onClick={() => openProduct(x)} style={{ textAlign: 'start', cursor: 'pointer', padding: 8 }}>
-                {im ? <img src={im} alt={x.name} loading="lazy" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 10 }} /> : <div aria-hidden="true" style={{ aspectRatio: '1', borderRadius: 10, background: 'linear-gradient(135deg, color-mix(in srgb, var(--color-primary) 16%, transparent), color-mix(in srgb, var(--color-accent) 16%, transparent))', color: 'var(--color-primary)', fontWeight: 800, display: 'grid', placeItems: 'center', fontSize: '1.6rem' }}>{x.name.slice(0, 1)}</div>}
+                {im ? <img src={im} alt={x.name} loading="lazy" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 10 }} /> : <div aria-hidden="true" className="img-ph" style={{ aspectRatio: '1' }}><Icon name="bag" size={36} /></div>}
                 <span className="small">{x.name}</span><b className="mono small">{money(x.basePrice)}</b></button>); })}</div></div>}
           </div>
         </div>

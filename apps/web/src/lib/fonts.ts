@@ -16,3 +16,5 @@ export function googleFontsHref(slug: string): string {
 export function fontsHref(slug: string): string {
   return `/fonts/${slug in PRODUCT_THEMES ? slug : 'business'}.css`;
 }
+/** The product's website look, one small stylesheet each (public/identity). */
+export const identityHref = (slug: string): string => `/identity/${slug in PRODUCT_THEMES ? slug : 'business'}.css`;

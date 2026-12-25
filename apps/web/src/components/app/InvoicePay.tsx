@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { amountStep, minorToNumber, parseAmount } from '@codela/shared/src/money';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -26,7 +27,7 @@ export function InvoicePay({ invoice, onChanged }: { invoice: Rec; onChanged: ()
   }
   return (
     <section className="card stack" aria-labelledby="inv-pay">
-      <h3 id="inv-pay" style={{ margin: 0 }}>💳 {t('الدفع', 'Payment')}</h3>
+      <h3 id="inv-pay" style={{ margin: 0 }}><Icon name="card" size={16} /> {t('الدفع', 'Payment')}</h3>
       <div className="grid g3">
         <div className="card flat"><span className="small muted">{t('الإجمالي', 'Total')}</span><b className="mono" style={{ display: 'block', fontSize: '1.2rem' }}>{app.money(total)}</b></div>
         <div className="card flat"><span className="small muted">{t('المدفوع', 'Paid')}</span><b className="mono" style={{ display: 'block', fontSize: '1.2rem' }}>{app.money(paid)}</b></div>

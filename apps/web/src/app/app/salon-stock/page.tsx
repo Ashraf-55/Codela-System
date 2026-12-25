@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import Link from 'next/link';
 import { useState } from 'react';
 import { api, type ApiError } from '@/lib/api';
@@ -25,15 +26,15 @@ export default function SalonStock() {
   const low = d.products.filter((p) => p.lowStockAt > 0 && p.total <= p.lowStockAt);
   return (
     <>
-      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('📦 المخزون حسب الفرع', '📦 Stock by branch')}</h1>
-        <div className="row">{app.can('purchases.read') && <Link className="btn sm" href="/app/e/purchaseOrder">{t('أوامر الشراء', 'Purchase orders')}</Link>}{app.can('purchases.create') && <Link className="btn sm primary" href="/app/e/purchaseOrder/new">{t('➕ أمر شراء', '➕ Purchase order')}</Link>}</div></div>
-      {low.length > 0 && <div className="alert warn" role="status">⚠️ {t('أصناف وصلت لحد الطلب: ', 'At reorder level: ')}{low.map((p) => p.name).join('، ')}</div>}
+      <div className="row between"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('المخزون حسب الفرع', 'Stock by branch')}</h1>
+        <div className="row">{app.can('purchases.read') && <Link className="btn sm" href="/app/e/purchaseOrder">{t('أوامر الشراء', 'Purchase orders')}</Link>}{app.can('purchases.create') && <Link className="btn sm primary" href="/app/e/purchaseOrder/new">{t('أمر شراء', 'Purchase order')}</Link>}</div></div>
+      {low.length > 0 && <div className="alert warn" role="status"><Icon name="alert" size={16} /> {t('أصناف وصلت لحد الطلب: ', 'At reorder level: ')}{low.map((p) => p.name).join('، ')}</div>}
       <section className="card stack"><div className="table-wrap"><table data-testid="stock-table"><caption className="sr-only">{t('المخزون', 'Stock')}</caption>
         <thead><tr><th scope="col">{t('الصنف', 'Product')}</th>{shown.map((c) => <th key={c.id} scope="col">{c.name}</th>)}<th scope="col">{t('الإجمالي', 'Total')}</th></tr></thead>
         <tbody>{d.products.map((p) => { const isLow = p.lowStockAt > 0 && p.total <= p.lowStockAt; return <tr key={p.id}><th scope="row" style={{ fontWeight: 600 }}><Link href={`/app/e/product/${p.id}`}>{p.name}</Link>{p.unit ? <span className="muted small"> ({p.unit})</span> : null}</th>
           {shown.map((c) => <td key={c.id} className="mono">{p.byBranch[c.id] ?? 0}</td>)}<td className="mono" style={{ color: isLow ? 'var(--color-danger, #b91c1c)' : undefined }}><b>{p.total}</b></td></tr>; })}</tbody></table></div>
         {!d.products.length && <p className="muted">{t('لا توجد أصناف بعد.', 'No products yet.')}</p>}</section>
-      {app.can('inventory.create') && d.products.length > 0 && cols.length > 1 && <form className="card stack" onSubmit={move} aria-labelledby="tr-h"><h2 id="tr-h" style={{ margin: 0, fontSize: '1.1rem' }}>{t('🔁 نقل بين الفروع', '🔁 Move between branches')}</h2>
+      {app.can('inventory.create') && d.products.length > 0 && cols.length > 1 && <form className="card stack" onSubmit={move} aria-labelledby="tr-h"><h2 id="tr-h" style={{ margin: 0, fontSize: '1.1rem' }}>{t('نقل بين الفروع', 'Move between branches')}</h2>
         {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role="status">{msg.text}</div>}
         <div className="grid g4">
           <label className="stack small">{t('الصنف', 'Product')}<select required value={f.productId} onChange={(e) => setF({ ...f, productId: e.target.value })}><option value="">{t('اختر…', 'Select…')}</option>{d.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>

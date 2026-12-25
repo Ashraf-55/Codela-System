@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { intlTag } from '@codela/shared/src/locales';
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -44,7 +45,7 @@ export default function RoutesPage() {
   return (
     <div className="stack" style={{ gap: 16 }}>
       <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
-        <div><h1 style={{ fontSize: '1.6rem', margin: 0 }}>🗺️ {t('تخطيط مسارات التوصيل', 'Delivery route planning')}</h1>
+        <div><h1 style={{ fontSize: '1.6rem', margin: 0 }}><Icon name="map" size={16} /> {t('تخطيط مسارات التوصيل', 'Delivery route planning')}</h1>
           <p className="muted small" style={{ margin: 0 }}>{t('يقسّم الشحنات المنتظرة على المناديب بأقصر مسافة مع احترام سعة المركبة ومواعيد التسليم ونهاية الوردية.', 'Splits waiting shipments between drivers with the shortest distance, within vehicle capacity, delivery windows and shift end.')}</p></div>
         {placed.length > 0 && <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <select value={branchId} onChange={(e) => { setBranchId(e.target.value); setPlan(null); }} aria-label={t('الفرع', 'Branch')} style={{ width: 'auto', minWidth: 180 }} data-testid="or-branch">{placed.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.waiting} {t('شحنة تنتظر', 'waiting')} · {b.drivers} {t('مندوب', 'drivers')}</option>)}</select>
@@ -125,7 +126,7 @@ function ForecastCard({ f, error, ar }: { f: Forecast | null; error: ApiError | 
   const H = 160;
   return (
     <section className="card stack" style={{ gap: 10 }} data-testid="or-forecast" aria-label={t('توقع الطلب', 'Demand forecast')}>
-      <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}><div><b>📈 {t('توقع عدد الشحنات للأيام السبعة القادمة', 'Expected shipments, next 7 days')}</b>
+      <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}><div><b><Icon name="chart" size={16} /> {t('توقع عدد الشحنات للأيام السبعة القادمة', 'Expected shipments, next 7 days')}</b>
         <div className="muted small">{t('من نفس اليوم في آخر 8 أسابيع (الأحدث أهم) مع اتجاه آخر 4 أسابيع', 'From the same weekday over the last 8 weeks (recent weeks count more) with the last 4 weeks trend')}</div></div>
         <div className="row" style={{ gap: 6 }}><span className="badge">{t('المتوقع', 'Expected')}: {f.total}</span><span className="badge" style={{ color: f.trendPct >= 0 ? 'var(--ok)' : 'var(--danger)' }}>{f.trendPct >= 0 ? '▲' : '▼'} {Math.abs(f.trendPct)}% {t('اتجاه', 'trend')}</span></div></div>
       <div className="row" style={{ gap: 14, fontSize: '.8rem' }} aria-hidden><span className="row" style={{ gap: 6 }}><i style={{ width: 12, height: 12, borderRadius: 3, background: 'var(--or-series)' }} />{t('فعلي', 'Actual')}</span>

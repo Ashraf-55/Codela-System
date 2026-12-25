@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
@@ -34,14 +35,14 @@ export default function Finance() {
           <div className="row between small"><span>{t('ضريبة القيمة المضافة المستحقة', 'VAT payable')}</span><b className="mono">{m(a.vatPayable)}</b></div></section>
         <section className="card"><h3>{t('الميزانية', 'Balance sheet')}</h3>
           <div className="row between small"><span>{t('الأصول', 'Assets')}</span><b className="mono">{m(a.balanceSheet.assets)}</b></div><div className="row between small"><span>{t('الالتزامات', 'Liabilities')}</span><b className="mono">{m(a.balanceSheet.liabilities)}</b></div>
-          <div className="row between small"><span>{t('حقوق الملكية + الأرباح', 'Equity + earnings')}</span><b className="mono">{m(a.balanceSheet.equity + a.balanceSheet.currentEarnings)}</b></div><span className={a.balanceSheet.balanced ? 'muted small' : 'error small'}>{a.balanceSheet.balanced ? t('✓ الميزانية متزنة', '✓ Balanced') : t('⚠ غير متزنة', '⚠ Not balanced')}</span></section>
+          <div className="row between small"><span>{t('حقوق الملكية + الأرباح', 'Equity + earnings')}</span><b className="mono">{m(a.balanceSheet.equity + a.balanceSheet.currentEarnings)}</b></div><span className={a.balanceSheet.balanced ? 'muted small' : 'error small'}>{a.balanceSheet.balanced ? t('✓ الميزانية متزنة', '✓ Balanced') : t('غير متزنة', 'Not balanced')}</span></section>
         <section className="card"><h3>{t('ميزان المراجعة', 'Trial balance')}</h3><div style={{ overflowX: 'auto', maxHeight: 260 }}><table className="table"><thead><tr><th>{t('الحساب', 'Account')}</th><th>{t('مدين', 'Debit')}</th><th>{t('دائن', 'Credit')}</th></tr></thead>
           <tbody>{a.trialBalance.rows.map((r) => <tr key={r.code}><td>{r.code} {locale === 'ar' ? r.name : r.nameEn || r.name}</td><td className="mono">{m(r.debit)}</td><td className="mono">{m(r.credit)}</td></tr>)}<tr><td><b>{t('الإجمالي', 'Total')}</b></td><td className="mono"><b>{m(a.trialBalance.totalDebit)}</b></td><td className="mono"><b>{m(a.trialBalance.totalCredit)}</b></td></tr></tbody></table></div></section>
       </div>
       <section className="card" style={{ display: 'grid', gap: 8 }}>
         <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}><h3 style={{ margin: 0 }}>{t('كشف حساب', 'Account statement')}</h3>
           <div className="row" style={{ gap: 6 }}><select value={kind} onChange={(e) => { setKind(e.target.value as 'customer' | 'supplier'); setParty(''); }} aria-label={t('نوع الطرف', 'Party type')}><option value="customer">{t('عميل', 'Customer')}</option><option value="supplier">{t('مورد', 'Supplier')}</option></select>
-            <select value={party} onChange={(e) => setParty(e.target.value)} aria-label={t('الطرف', 'Party')}><option value="">—</option>{app.refOptions(kind).map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>{stmt.data && <button className="btn small" onClick={() => window.print()}>🖨️</button>}</div></div>
+            <select value={party} onChange={(e) => setParty(e.target.value)} aria-label={t('الطرف', 'Party')}><option value="">—</option>{app.refOptions(kind).map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>{stmt.data && <button className="btn small" onClick={() => window.print()}><Icon name="printer" size={16} /></button>}</div></div>
         {stmt.data && <><b>{stmt.data.party.name} — {kind === 'customer' ? t('المستحق على العميل', 'Owed by the customer') : t('المستحق للمورد', 'Owed to the supplier')}: <span className="mono">{m(stmt.data.balance)}</span></b>
           <div style={{ overflowX: 'auto' }}><table className="table"><thead><tr><th>{t('التاريخ', 'Date')}</th><th>{t('البيان', 'Type')}</th><th>{t('المرجع', 'Ref')}</th><th>{t('مدين', 'Debit')}</th><th>{t('دائن', 'Credit')}</th><th>{t('الرصيد', 'Balance')}</th></tr></thead>
             <tbody>{stmt.data.rows.map((r) => <tr key={r.ref}><td>{r.date}</td><td>{typeLabel(r.type)}</td><td>{r.ref}</td><td className="mono">{r.debit ? m(r.debit) : ''}</td><td className="mono">{r.credit ? m(r.credit) : ''}</td><td className="mono">{m(r.balance)}</td></tr>)}{!stmt.data.rows.length && <tr><td colSpan={6} className="muted">—</td></tr>}</tbody></table></div></>}

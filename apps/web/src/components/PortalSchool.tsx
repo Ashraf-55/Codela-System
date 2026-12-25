@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { intlTag } from '@codela/shared/src/locales';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
@@ -30,7 +31,7 @@ export function GuardianCard({ site, locale, currency }: { site?: string; locale
   async function consent(v: boolean) { setBusy(true); setMsg(null); try { await pcall(`/guardian/children/${sel}/consent`, site, 'POST', { consent: v }); await loadKids(); setMsg({ ok: true, text: v ? t('سُجّلت موافقتك بتاريخ اليوم.', 'Your consent is recorded with today\'s date.') : t('سُحبت الموافقة.', 'Consent withdrawn.') }); } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); } finally { setBusy(false); } }
   const present = c ? c.attendance.filter((a) => a.status === 'present' || a.status === 'late').length : 0; const counted = c ? c.attendance.filter((a) => a.status !== 'excused').length : 0;
   return (
-    <section className="card stack" aria-labelledby="guardian" data-testid="guardian-card"><h3 id="guardian">{t('👨‍👩‍👧 أبنائي', '👨‍👩‍👧 My children')}</h3>
+    <section className="card stack" aria-labelledby="guardian" data-testid="guardian-card"><h3 id="guardian">{t('أبنائي', 'My children')}</h3>
       <Alert m={msg} />
       {kids.length > 1 && <div className="row" role="tablist" style={{ flexWrap: 'wrap' }}>{kids.map((k) => <button key={k.studentId} role="tab" aria-selected={k.studentId === sel} className={`btn sm${k.studentId === sel ? ' primary' : ''}`} onClick={() => setSel(k.studentId)}>{k.name}</button>)}</div>}
       {kid && !kid.consent && <div className="stack"><p style={{ margin: 0 }}>{t(`لعرض حضور ودرجات ومصروفات ${kid.name} يحتاج المركز موافقتك على مشاركة بياناته معك.`, `To show ${kid.name}'s attendance, results and fees, the centre needs your consent to share them with you.`)}</p>
@@ -44,7 +45,7 @@ export function GuardianCard({ site, locale, currency }: { site?: string; locale
         {!!c.courses.length && <div className="stack"><b>{t('الكورسات', 'Courses')}</b>{c.courses.map((x, i) => <div key={i} className="row between small" style={{ flexWrap: 'wrap' }}><span>{x.title}</span><span>{t('التقدم', 'Progress')} {x.progressPct}% · {t('الحضور', 'Attendance')} {x.attendancePct == null ? '—' : `${x.attendancePct}%`}</span></div>)}</div>}
         <div className="stack"><b>{t('الحصص القادمة', 'Upcoming classes')}</b>{c.upcoming.length ? c.upcoming.slice(0, 8).map((u, i) => <div key={i} className="row between small"><span>{day(u.date, locale)}</span><span className="mono ltr">{u.startTime}–{u.endTime}</span></div>) : <p className="muted small" style={{ margin: 0 }}>{t('لا توجد حصص مجدولة.', 'No classes scheduled.')}</p>}</div>
         <div className="stack"><b>{t('آخر الحضور', 'Recent attendance')}</b><div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>{c.attendance.slice(0, 14).map((a, i) => <span key={i} className={`badge ${attTone(a.status)}`}>{day(a.date, locale)} · {enumLabel(a.status, locale)}</span>)}{!c.attendance.length && <span className="muted small">{t('لم يُسجّل حضور بعد.', 'No attendance yet.')}</span>}</div></div>
-        <div className="stack"><b>{t('الدرجات والواجبات', 'Results')}</b>{c.results.length ? c.results.map((r, i) => <div key={i} className="row between small"><span>{r.kind === 'exam' ? '📝' : '📄'} {r.title}</span><span>{r.score == null ? enumLabel(String(r.status ?? ''), locale) : `${r.score}%`}{r.passed != null && <span className={`badge ${r.passed ? 'ok' : 'bad'}`} style={{ marginInlineStart: 6 }}>{r.passed ? t('ناجح', 'Passed') : t('لم ينجح', 'Not passed')}</span>}</span></div>) : <p className="muted small" style={{ margin: 0 }}>{t('لا توجد نتائج بعد.', 'No results yet.')}</p>}</div>
+        <div className="stack"><b>{t('الدرجات والواجبات', 'Results')}</b>{c.results.length ? c.results.map((r, i) => <div key={i} className="row between small"><span><Icon name={r.kind === 'exam' ? 'pencil' : 'file'} size={16} /> {r.title}</span><span>{r.score == null ? enumLabel(String(r.status ?? ''), locale) : `${r.score}%`}{r.passed != null && <span className={`badge ${r.passed ? 'ok' : 'bad'}`} style={{ marginInlineStart: 6 }}>{r.passed ? t('ناجح', 'Passed') : t('لم ينجح', 'Not passed')}</span>}</span></div>) : <p className="muted small" style={{ margin: 0 }}>{t('لا توجد نتائج بعد.', 'No results yet.')}</p>}</div>
         {!!c.fees.invoices.length && <div className="stack"><b>{t('الفواتير', 'Invoices')}</b><div className="table-wrap"><table><thead><tr><th scope="col">{t('الفاتورة', 'Invoice')}</th><th scope="col">{t('الإجمالي', 'Total')}</th><th scope="col">{t('المتبقي', 'Due')}</th><th scope="col">{t('الاستحقاق', 'Due date')}</th></tr></thead>
           <tbody>{c.fees.invoices.map((f) => <tr key={f.code}><td className="mono">{f.code}</td><td>{money(f.total)}</td><td style={{ color: f.due > 0 ? 'var(--danger)' : undefined }}>{money(f.due)}</td><td>{f.dueDate ? day(f.dueDate, locale) : '—'}</td></tr>)}</tbody></table></div></div>}
         <button className="btn sm" style={{ alignSelf: 'start' }} disabled={busy} onClick={() => void consent(false)}>{t('سحب الموافقة', 'Withdraw consent')}</button>
@@ -77,7 +78,7 @@ export function TeacherCard({ site, locale, currency }: { site?: string; locale:
         <span className="row" role="group" aria-label={s.name} style={{ gap: 4, flexWrap: 'wrap' }}>{ATT.map((a) => <button key={a} className={`btn sm${c.attendance[s.id] === a ? ' primary' : ''}`} aria-pressed={c.attendance[s.id] === a} disabled={busy === `${c.id}:${s.id}`} onClick={() => void mark(c, s.id, a)}>{enumLabel(a, locale)}</button>)}</span></li>)}</ul>}
     </li>); };
   return (
-    <section className="card stack" aria-labelledby="teacher" data-testid="teacher-card"><h3 id="teacher">{t('🧑‍🏫 حصصي', '🧑‍🏫 My classes')}</h3>
+    <section className="card stack" aria-labelledby="teacher" data-testid="teacher-card"><h3 id="teacher">{t('حصصي', 'My classes')}</h3>
       <Alert m={msg} />
       <b>{t('القادمة (أسبوعان)', 'Coming up (2 weeks)')}</b>
       {upcoming.length ? <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{upcoming.map(row)}</ul> : <p className="muted small" style={{ margin: 0 }}>{t('لا توجد حصص قادمة.', 'No classes coming up.')}</p>}

@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { amountStep, fromMinor, parseAmount } from '@codela/shared/src/money';
 import { localeDir } from '@codela/shared/src/locales';
 import { useCallback, useEffect, useState } from 'react';
@@ -100,7 +101,7 @@ export default function DriverPortal() {
               {s.status === 'created' && <button className="btn primary" disabled={busy === s.id} onClick={() => step(s, 'picked_up')}>{t('استلمت الشحنة', 'Picked up')}</button>}
               {['picked_up', 'at_hub', 'failed_attempt'].includes(s.status) && !s.onRoute && <button className="btn primary" disabled={busy === s.id} onClick={() => step(s, 'out_for_delivery')}>{t('خرجت للتوصيل', 'Out for delivery')}</button>}
               {s.status === 'out_for_delivery' && <><button className="btn primary" onClick={() => setPanel({ id: s.id, kind: 'deliver' })}>{t('تم التسليم', 'Delivered')}</button><button className="btn" onClick={() => setPanel({ id: s.id, kind: 'fail' })}>{t('فشل التسليم', 'Failed')}</button></>}
-              <button className="btn sm" onClick={() => setPanel({ id: s.id, kind: 'problem' })}>⚠️ {t('بلّغ عن مشكلة', 'Report a problem')}</button>
+              <button className="btn sm" onClick={() => setPanel({ id: s.id, kind: 'problem' })}><Icon name="alert" size={16} /> {t('بلّغ عن مشكلة', 'Report a problem')}</button>
             </div>)}
           {panel?.id === s.id && panel.kind === 'problem' && (
             <form className="stack" onSubmit={(e) => void report(e, s)}>

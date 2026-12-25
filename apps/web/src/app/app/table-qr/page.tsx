@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { ApiError, api } from '@/lib/api';
@@ -17,7 +18,7 @@ export default function TableQr() {
   if (err) return <ErrorBox error={err} retry={() => window.location.reload()} />; if (!codes) return <Loading />;
   return (
     <>
-      <div className="row between no-print"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('📱 رموز QR للطاولات', '📱 Table QR codes')}</h1><button className="btn primary" onClick={() => window.print()}>🖨️ {t('طباعة', 'Print')}</button></div>
+      <div className="row between no-print"><h1 style={{ fontSize: '1.6rem', margin: 0 }}>{t('رموز QR للطاولات', 'Table QR codes')}</h1><button className="btn primary" onClick={() => window.print()}><Icon name="printer" size={16} /> {t('طباعة', 'Print')}</button></div>
       <p className="muted small no-print" style={{ margin: 0 }}>{t('ضع كل رمز على طاولته. يمسحه الضيف فيرى المنيو ويطلب لطاولته مباشرة، ويؤكد النادل الطلب من نقطة البيع قبل أن يصل للمطبخ.', 'Put each code on its table. Guests scan it, see the menu and order to their table; a waiter confirms the order from the POS before it reaches the kitchen.')}</p>
       <div className="print-area grid" data-testid="qr-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12 }}>
         {codes.map((c) => <figure key={c.id} className="card stack" style={{ alignItems: 'center', margin: 0, breakInside: 'avoid', textAlign: 'center' }}>

@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { intlTag } from '@codela/shared/src/locales';
 import { useState } from 'react';
 import { api, ApiError } from '@/lib/api';
@@ -51,8 +52,8 @@ export function BusinessInsights() {
             <button key={k} className={`btn sm${pick === k ? ' primary' : ''}`} aria-pressed={pick === k} onClick={() => { setPick(k); setRange(preset(k)); }}>{l}</button>)}</div>
           <label className="small">{t('من', 'From')} <input type="date" value={range[0]} max={range[1]} onChange={(e) => { if (e.target.value) { setPick(''); setRange([e.target.value, range[1]]); } }} /></label>
           <label className="small">{t('إلى', 'To')} <input type="date" value={range[1]} min={range[0]} onChange={(e) => { if (e.target.value) { setPick(''); setRange([range[0], e.target.value]); } }} /></label>
-          {app.can('invoices.export') && <a className="btn sm" href={`/api/v1/tenant/business/insights.xlsx?${qs}`}>📊 {t('تصدير Excel', 'Export Excel')}</a>}
-          <a className="btn sm" href={`/api/v1/tenant/business/insights/print?${qs}`} target="_blank" rel="noreferrer">🖨️ {t('طباعة / PDF', 'Print / PDF')}</a>
+          {app.can('invoices.export') && <a className="btn sm" href={`/api/v1/tenant/business/insights.xlsx?${qs}`}><Icon name="chart" size={16} /> {t('تصدير Excel', 'Export Excel')}</a>}
+          <a className="btn sm" href={`/api/v1/tenant/business/insights/print?${qs}`} target="_blank" rel="noreferrer"><Icon name="printer" size={16} /> {t('طباعة / PDF', 'Print / PDF')}</a>
         </div>
       </div>
       {!d ? <div className="grid g4">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: 96 }} />)}</div> : <>
@@ -67,7 +68,7 @@ export function BusinessInsights() {
         <div className="grid g4 ins-now">
           <div className="stat"><span className="muted small">{t('الصفقات المفتوحة', 'Open deals')}</span><b className="mono">{m(d.now.pipeline)}</b><small className="muted">{num(d.now.openDeals)} {t('صفقة', 'deals')} · {t('المرجّحة', 'weighted')}: <span className="mono">{m(d.now.weightedPipeline)}</span></small></div>
           <div className="stat"><span className="muted small">{t('نسبة الفوز', 'Win rate')}</span><b className="mono">{(d.current.winRateBp / 100).toFixed(1)}%</b><small className="muted">{num(d.current.dealsWon)} {t('مكسوبة', 'won')} · {num(d.current.dealsLost)} {t('خاسرة', 'lost')}</small></div>
-          <div className="stat"><span className="muted small">{t('المشاريع الجارية', 'Live projects')}</span><b className="mono">{num(d.now.activeProjects)}</b><small className={d.now.overdueProjects ? 'error' : 'muted'}>{d.now.overdueProjects ? `⚠️ ${num(d.now.overdueProjects)} ${t('متأخرة عن موعدها', 'past their end date')}` : t('لا مشاريع متأخرة', 'None late')}</small></div>
+          <div className="stat"><span className="muted small">{t('المشاريع الجارية', 'Live projects')}</span><b className="mono">{num(d.now.activeProjects)}</b><small className={d.now.overdueProjects ? 'error' : 'muted'}>{d.now.overdueProjects ? `${num(d.now.overdueProjects)} ${t('متأخرة عن موعدها', 'past their end date')}` : t('لا مشاريع متأخرة', 'None late')}</small></div>
           <div className="stat"><span className="muted small">{t('مستحق على العملاء', 'Owed by customers')}</span><b className="mono">{m(d.now.receivable)}</b><small className="muted">{t('تكاليف المشاريع في الفترة', 'Project costs in period')}: {m(d.current.projectCosts)}</small></div>
         </div>
         {d.books && <section className="card ins-trend">
@@ -95,7 +96,7 @@ export function BusinessInsights() {
         </div>
         {d.staff && <section className="card"><h3>{t('إنتاجية الفريق', 'Team output')}</h3>{!d.staff.length ? <p className="muted small">—</p> :
           <div style={{ overflowX: 'auto' }}><table className="table"><thead><tr><th>{t('الموظف', 'Employee')}</th><th>{t('مهام منجزة', 'Tasks done')}</th><th>{t('في الموعد', 'On time')}</th><th>{t('مفتوحة', 'Open')}</th><th>{t('متأخرة', 'Late')}</th><th>{t('ساعات الحضور', 'Hours attended')}</th></tr></thead>
-            <tbody>{d.staff.map((s) => <tr key={s.id}><td>{s.name}{bar(s.done, d.staff![0].done)}</td><td className="mono">{num(s.done)}</td><td className="mono">{s.done ? `${(s.onTimeBp / 100).toFixed(0)}%` : '—'}</td><td className="mono">{num(s.open)}</td><td className="mono">{s.overdue ? <span className="badge bad">⚠️ {num(s.overdue)}</span> : '0'}</td><td className="mono">{num(Math.round(s.minutes / 6) / 10)}</td></tr>)}</tbody></table></div>}</section>}
+            <tbody>{d.staff.map((s) => <tr key={s.id}><td>{s.name}{bar(s.done, d.staff![0].done)}</td><td className="mono">{num(s.done)}</td><td className="mono">{s.done ? `${(s.onTimeBp / 100).toFixed(0)}%` : '—'}</td><td className="mono">{num(s.open)}</td><td className="mono">{s.overdue ? <span className="badge bad"><Icon name="alert" size={16} /> {num(s.overdue)}</span> : '0'}</td><td className="mono">{num(Math.round(s.minutes / 6) / 10)}</td></tr>)}</tbody></table></div>}</section>}
       </>}
     </section>
   );

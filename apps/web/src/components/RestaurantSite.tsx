@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { useMemo, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
@@ -61,7 +62,7 @@ export function RestaurantMenu({ cats, items, groups = [], locale, currency, sit
               <div className="row"><button className="btn sm" aria-label="−" onClick={() => setCart((c) => c.flatMap((x) => (x.key !== l.key ? [x] : x.qty > 1 ? [{ ...x, qty: x.qty - 1 }] : [])))}>−</button><b className="mono">{l.qty}</b><button className="btn sm" aria-label="+" onClick={() => setCart((c) => c.map((x) => (x.key === l.key ? { ...x, qty: Math.min(99, x.qty + 1) } : x)))}>+</button></div></div>)}
             <div className="row between"><span>{t('المجموع قبل الضريبة', 'Subtotal')}</span><b className="mono">{fmtMoney(total, currency, locale)}</b></div>
             <form className="stack" onSubmit={submit}>
-              {table ? <><p className="small" style={{ margin: 0 }}>🍽️ {t(`الطلب لطاولة ${table.number}`, `Ordering for table ${table.number}`)}</p><label className="field">{t('اسمك (اختياري)', 'Your name (optional)')}<input name="name" maxLength={80} autoComplete="name" /></label></> : <>
+              {table ? <><p className="small" style={{ margin: 0 }}><Icon name="utensils" size={16} /> {t(`الطلب لطاولة ${table.number}`, `Ordering for table ${table.number}`)}</p><label className="field">{t('اسمك (اختياري)', 'Your name (optional)')}<input name="name" maxLength={80} autoComplete="name" /></label></> : <>
               <div className="row" role="group" aria-label={t('نوع الطلب', 'Order type')}>{([['takeaway', t('استلام الآن', 'Pick up now')], ['pickup', t('استلام بموعد', 'Pick up later')], ['delivery', t('توصيل', 'Delivery')]] as const).map(([k, label]) => <button key={k} type="button" className={`btn sm${type === k ? ' primary' : ''}`} aria-pressed={type === k} onClick={() => setType(k)}>{label}</button>)}</div>
               <label className="field">{t('الاسم', 'Name')} *<input name="name" required minLength={2} autoComplete="name" /></label><label className="field">{t('الهاتف', 'Phone')} *<input name="phone" required type="tel" className="ltr" autoComplete="tel" /></label>
               {type === 'pickup' && <label className="field">{t('موعد الاستلام', 'Pickup time')} *<input name="pickupAt" type="time" required className="ltr" /></label>}</>}

@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { useEffect } from 'react';
 import { useApp } from '@/components/app/AppShell';
 import { dateFmt } from '@/lib/i18n';
@@ -18,10 +19,10 @@ export function RouteStrip({ rows, currentHubId, destBranchId, moving }: { rows:
         return <li key={`${r.hubId}-${i}`} className={`route-stop ${state}`}>
           <span className="route-dot" aria-hidden>{state === 'done' ? '✓' : state === 'now' ? '●' : i + 1}</span>
           <span><b>{app.refTitle('branch', r.hubId)}</b><small className="muted">{when(r)}</small></span>
-          {r.lineId && <span className={`route-leg${state === 'done' && i === at ? ' live' : ''}`}>🚛 {app.refTitle('transportLine', r.lineId).split(' ').pop()}</span>}
+          {r.lineId && <span className={`route-leg${state === 'done' && i === at ? ' live' : ''}`}><Icon name="truck" size={16} /> {app.refTitle('transportLine', r.lineId).split(' ').pop()}</span>}
         </li>;
       })}
-      {destBranchId && <li className="route-stop todo"><span className="route-dot" aria-hidden>🏁</span><span><b>{app.refTitle('branch', destBranchId)}</b><small className="muted">{ar ? 'فرع التسليم' : 'Delivery branch'}</small></span></li>}
+      {destBranchId && <li className="route-stop todo"><span className="route-dot" aria-hidden><Icon name="flag" size={16} /></span><span><b>{app.refTitle('branch', destBranchId)}</b><small className="muted">{ar ? 'فرع التسليم' : 'Delivery branch'}</small></span></li>}
     </ol>
   );
 }

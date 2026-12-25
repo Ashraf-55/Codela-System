@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { minorToNumber, parseAmount } from '@codela/shared/src/money';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -46,7 +47,7 @@ export default function EstateMoney() {
           {app.can('installments.read') && bars(t('المحصَّل حسب طريقة الدفع', 'Collected by method'), fin.data.collected, (k) => enumLabel(k, app.locale, payDef?.fields.method), fin.data.collectedTotal, '', 'em-collected')}
           {app.can('expenses.read') && bars(t('المصروفات حسب البند', 'Expenses by category'), fin.data.spent, (k) => enumLabel(k, app.locale, expDef?.fields.category), fin.data.spentTotal, 'hot', 'em-spent')}
         </div>
-        {app.can('expenses.create') && <div><Link className="btn ghost" href="/app/e/expense/new">{t('➕ تسجيل مصروف', '➕ Record an expense')}</Link></div>}
+        {app.can('expenses.create') && <div><Link className="btn ghost" href="/app/e/expense/new">{t('تسجيل مصروف', 'Record an expense')}</Link></div>}
       </>)}
       {canTargets && (tgt.error ? <ErrorBox error={tgt.error} retry={tgt.reload} /> : !tgt.data ? <Loading /> : <Targets data={tgt.data} month={month} reload={tgt.reload} />)}
     </>
@@ -68,7 +69,7 @@ function Targets({ data, month, reload }: { data: Targets; month: string; reload
   };
   return (
     <section className="card stack" data-testid="em-targets">
-      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}><h2 style={{ margin: 0, fontSize: '1.1rem' }}>{t('🎯 مستهدفات الوسطاء', '🎯 Broker targets')}</h2>
+      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}><h2 style={{ margin: 0, fontSize: '1.1rem' }}>{t('مستهدفات الوسطاء', 'Broker targets')}</h2>
         <span className="small">{t('الإجمالي: ', 'Total: ')}<b className="mono">{app.money(data.achieved)}</b> / <span className="mono">{app.money(data.target)}</span>{data.pct !== null && <b> ({data.pct}%)</b>}</span></div>
       {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`} role="status">{msg.text}</div>}
       {!data.rows.length ? <p className="muted">{t('لا يوجد وسطاء نشطون.', 'No active brokers.')}</p> : <div className="table-wrap"><table><caption className="sr-only">{t('مستهدفات الوسطاء', 'Broker targets')}</caption>
@@ -76,7 +77,7 @@ function Targets({ data, month, reload }: { data: Targets; month: string; reload
         <tbody>{data.rows.map((r) => <tr key={r.brokerId}>
           <th scope="row" style={{ fontWeight: 600 }}>{r.name}</th>
           <td>{edit === r.brokerId ? <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); void save(r); }}><input type="number" min={1} step="any" value={val} onChange={(e) => setVal(e.target.value)} style={{ width: 130 }} aria-label={t('المستهدف', 'Target')} autoFocus /><button className="btn sm" disabled={busy || val === ''}>{t('حفظ', 'Save')}</button><button type="button" className="btn sm ghost" onClick={() => setEdit(null)}>{t('إلغاء', 'Cancel')}</button></form>
-            : <span className="row" style={{ gap: 6 }}><span className="mono">{r.target ? app.money(r.target) : '—'}</span>{canSet && <button className="btn sm ghost" onClick={() => { setEdit(r.brokerId); setVal(r.target ? String(minorToNumber(r.target, app.currency)) : ''); }} aria-label={t(`تعديل مستهدف ${r.name}`, `Edit ${r.name}'s target`)}>✏️</button>}</span>}</td>
+            : <span className="row" style={{ gap: 6 }}><span className="mono">{r.target ? app.money(r.target) : '—'}</span>{canSet && <button className="btn sm ghost" onClick={() => { setEdit(r.brokerId); setVal(r.target ? String(minorToNumber(r.target, app.currency)) : ''); }} aria-label={t(`تعديل مستهدف ${r.name}`, `Edit ${r.name}'s target`)}><Icon name="pencil" size={16} /></button>}</span>}</td>
           <td className="mono">{app.money(r.achieved)}</td><td>{r.deals}{r.dealsTarget ? ` / ${r.dealsTarget}` : ''}</td>
           <td>{r.pct === null ? <span className="muted small">{t('بلا مستهدف', 'No target')}</span> : <div className="stack" style={{ gap: 4 }}><b className="small">{r.pct}%</b><div className={`bar ${r.pct >= 100 ? '' : r.pct < 50 ? 'hot' : ''}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, r.pct)} aria-label={r.name}><i style={{ width: `${Math.min(100, r.pct)}%` }} /></div></div>}</td>
         </tr>)}</tbody></table></div>}

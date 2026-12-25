@@ -10,13 +10,13 @@ import { MONEY_PAGES } from './money-pages';
 export interface Item { href: string; text: string; exact?: boolean; settings?: boolean }
 export type SectionKey = 'customers' | 'operations' | 'catalog' | 'inventory' | 'money' | 'team' | 'settings';
 export const SECTIONS: readonly { key: SectionKey; icon: string; ar: string; en: string }[] = [
-  { key: 'customers', icon: '🤝', ar: 'العملاء والمبيعات', en: 'Customers & sales' },
-  { key: 'operations', icon: '⚙️', ar: 'العمليات اليومية', en: 'Daily operations' },
-  { key: 'catalog', icon: '🗂️', ar: 'الخدمات والمنتجات', en: 'Services & products' },
-  { key: 'inventory', icon: '📦', ar: 'المخزون والمشتريات', en: 'Stock & purchasing' },
-  { key: 'money', icon: '💰', ar: 'المالية', en: 'Finance' },
-  { key: 'team', icon: '👥', ar: 'الفريق', en: 'Team' },
-  { key: 'settings', icon: '🛠️', ar: 'الإعدادات', en: 'Settings' },
+  { key: 'customers', icon: 'users', ar: 'العملاء والمبيعات', en: 'Customers & sales' },
+  { key: 'operations', icon: 'calendar-check', ar: 'العمليات اليومية', en: 'Daily operations' },
+  { key: 'catalog', icon: 'tag', ar: 'الخدمات والمنتجات', en: 'Services & products' },
+  { key: 'inventory', icon: 'box', ar: 'المخزون والمشتريات', en: 'Stock & purchasing' },
+  { key: 'money', icon: 'wallet', ar: 'المالية', en: 'Finance' },
+  { key: 'team', icon: 'user', ar: 'الفريق', en: 'Team' },
+  { key: 'settings', icon: 'settings', ar: 'الإعدادات', en: 'Settings' },
 ];
 /** Pages that stay on top of the full menu, above the sections. */
 export const TOP_PAGES = ['/app', '/app/board', '/app/reports', '/app/clinic-reports'];

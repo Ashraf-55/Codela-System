@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { api, type ApiError } from '@/lib/api';
@@ -19,7 +20,7 @@ export function AssistantButton() {
   const { locale } = useI18n(); const [open, setOpen] = useState(false); const btn = useRef<HTMLButtonElement>(null); const ar = locale === 'ar';
   return <>
     <button ref={btn} type="button" className="btn sm" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="ai-open" title={ar ? 'المساعد الذكي' : 'AI assistant'}>
-      <span aria-hidden="true">✨</span> <span className="ai-label">{ar ? 'المساعد' : 'Assistant'}</span>
+      <Icon name="sparkles" size={20} /> <span className="ai-label">{ar ? 'المساعد' : 'Assistant'}</span>
     </button>
     {open && <AssistantPanel onClose={() => { setOpen(false); btn.current?.focus(); }} />}
   </>;
@@ -88,7 +89,7 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
     <div className="ai-overlay" onClick={onClose}>
       <div ref={panel} className="ai-panel" role="dialog" aria-modal="true" aria-labelledby="ai-title" tabIndex={-1} onKeyDown={onKey} onClick={(e) => e.stopPropagation()}>
         <div className="row between">
-          <h2 id="ai-title" style={{ margin: 0, fontSize: '1.1rem' }}><span aria-hidden="true">✨</span> {L('المساعد الذكي', 'AI assistant')}</h2>
+          <h2 id="ai-title" style={{ margin: 0, fontSize: '1.1rem' }}><Icon name="sparkles" size={20} /> {L('المساعد الذكي', 'AI assistant')}</h2>
           <button type="button" className="btn sm" onClick={onClose} aria-label={L('إغلاق', 'Close')}>✕</button>
         </div>
         {err && <div className="alert error" role="alert">{err}</div>}

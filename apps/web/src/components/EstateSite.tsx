@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { parseAmount } from '@codela/shared/src/money';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
@@ -55,7 +56,7 @@ export function EstateSite({ locations, types, projects, brokers, locale, curren
   useEffect(() => { if (!unitsOf) { setUnits([]); return; } api<Unit[]>(`/public/catalog/property?projectId=${unitsOf}&pageSize=50&sort=unitNumber&dir=asc`, { site }).then((r) => setUnits(r.data)).catch(() => setUnits([])); }, [unitsOf, site]);
 
   const feats = (s?: string) => (s ?? '').split(/[\n,،]+/).map((x) => x.trim()).filter(Boolean).slice(0, 30);
-  const specs = (p: { bedrooms?: number; bathrooms?: number; area?: number }) => [p.bedrooms != null ? `🛏 ${p.bedrooms}` : '', p.bathrooms != null ? `🛁 ${p.bathrooms}` : '', p.area ? `📐 ${p.area} ${t('م²', 'm²')}` : ''].filter(Boolean).join('  ·  ');
+  const specs = (p: { bedrooms?: number; bathrooms?: number; area?: number }) => [p.bedrooms != null ? `${p.bedrooms}` : '', p.bathrooms != null ? `${p.bathrooms}` : '', p.area ? `${p.area} ${t('م²', 'm²')}` : ''].filter(Boolean).join('  ·  ');
 
   return (
     <>
@@ -81,7 +82,7 @@ export function EstateSite({ locations, types, projects, brokers, locale, curren
           <div className="grid g3">{rows.map((p) => { const im = safeImg(p.images?.[0]?.url); return (
             <article key={p.id} className="card cat-card stack" style={{ textAlign: 'start', padding: 0, overflow: 'hidden' }}>
               <button type="button" onClick={() => { setOpen(p); setGal(0); }} style={{ all: 'unset', cursor: 'pointer', display: 'block' }} aria-label={p.title}>
-                <div style={{ aspectRatio: '4 / 3', background: 'var(--surface-2, #e5e5e5)', position: 'relative' }}>{im ? <img src={im} alt={p.images?.[0]?.caption || p.title} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span className="brand-mark" aria-hidden="true" style={{ width: '100%', height: '100%', borderRadius: 0, fontSize: 48 }}>🏠</span>}
+                <div style={{ aspectRatio: '4 / 3', background: 'var(--surface-2, #e5e5e5)', position: 'relative' }}>{im ? <img src={im} alt={p.images?.[0]?.caption || p.title} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span className="img-ph" aria-hidden="true"><Icon name="house" size={72} /></span>}
                   <span className="badge info" style={{ position: 'absolute', top: 8, insetInlineStart: 8 }}>{p.purpose === 'sale' ? t('للبيع', 'For sale') : t('للإيجار', 'For rent')}</span>{p.featured && <span className="badge ok" style={{ position: 'absolute', top: 8, insetInlineEnd: 8 }}>★ {t('مميز', 'Featured')}</span>}</div>
                 <div className="stack" style={{ padding: 14, gap: 4 }}><b>{p.title}</b><span className="small muted">{name(locations, p.locationId)}{name(types, p.typeId) ? ` · ${name(types, p.typeId)}` : ''}</span><b className="mono" style={{ fontSize: '1.15rem' }}>{money(p.price)}{p.purpose === 'rent' ? <span className="small muted"> / {t('شهر', 'mo')}</span> : null}</b><span className="small">{specs(p)}</span></div></button>
               <div className="row between" style={{ padding: '0 14px 12px' }}><label className="row small"><input type="checkbox" checked={cmp.some((x) => x.id === p.id)} disabled={!cmp.some((x) => x.id === p.id) && cmp.length >= 3} onChange={(e) => setCmp((c) => (e.target.checked ? [...c, p].slice(0, 3) : c.filter((x) => x.id !== p.id)))} />{t('قارن', 'Compare')}</label><a className="small" href={`/sites/${site ?? '_host'}/properties/${p.id}`}>{t('صفحة العقار ↗', 'Property page ↗')}</a></div>
@@ -107,7 +108,7 @@ export function EstateSite({ locations, types, projects, brokers, locale, curren
       {open && <div className="card stack" role="dialog" aria-label={open.title} style={{ borderWidth: 2, margin: '0 auto', maxWidth: 1100 }}>
         <div className="row between"><h3>{open.title}</h3><button className="btn sm" onClick={() => setOpen(null)} aria-label={t('إغلاق', 'Close')}>✕</button></div>
         <div className="grid g2" style={{ alignItems: 'start' }}>
-          <div className="stack">{safeImg(open.images?.[gal]?.url) ? <img src={safeImg(open.images?.[gal]?.url)} alt={open.images?.[gal]?.caption || open.title} style={{ width: '100%', maxHeight: 420, objectFit: 'cover', borderRadius: 12 }} /> : <div className="brand-mark" style={{ width: '100%', height: 220, borderRadius: 12, fontSize: 64 }}>🏠</div>}
+          <div className="stack">{safeImg(open.images?.[gal]?.url) ? <img src={safeImg(open.images?.[gal]?.url)} alt={open.images?.[gal]?.caption || open.title} style={{ width: '100%', maxHeight: 420, objectFit: 'cover', borderRadius: 12 }} /> : <div className="img-ph" aria-hidden="true"><Icon name="house" size={96} /></div>}
             {(open.images?.length ?? 0) > 1 && <div className="row" style={{ flexWrap: 'wrap' }}>{open.images!.map((im, i) => safeImg(im.url) && <button key={i} type="button" onClick={() => setGal(i)} aria-label={`${t('صورة', 'Image')} ${i + 1}`} style={{ all: 'unset', cursor: 'pointer', outline: gal === i ? '2px solid var(--color-primary)' : 'none', borderRadius: 6 }}><img src={safeImg(im.url)} alt="" width={64} height={48} style={{ objectFit: 'cover', borderRadius: 6 }} /></button>)}</div>}
             {safeEmbed(open.mapEmbedUrl) ? <iframe title={t('الموقع على الخريطة', 'Map')} src={safeEmbed(open.mapEmbedUrl)} width="100%" height="260" style={{ border: 0, borderRadius: 12 }} loading="lazy" referrerPolicy="no-referrer-when-downgrade" /> : null}</div>
           <div className="stack"><b className="mono" style={{ fontSize: '1.5rem' }}>{money(open.price)}{open.purpose === 'rent' ? ` / ${t('شهر', 'mo')}` : ''}</b>

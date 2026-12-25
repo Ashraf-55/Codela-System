@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
@@ -33,7 +34,7 @@ export default function Kitchen() {
             <section key={tk.id} className="card stack" style={{ borderInlineStart: `6px solid ${late ? '#b91c1c' : status === 'ready' ? '#0f766e' : status === 'preparing' ? '#7e22ce' : '#b45309'}` }} aria-label={codeOf(tk.data.orderId)}>
               <div className="row between"><b>{codeOf(tk.data.orderId)} · {app.refTitle('station', tk.data.stationId)}</b><span className={`badge ${late ? 'danger' : ''}`}>{late ? t(`متأخر ${-left} د`, `${-left} min late`) : t(`${left} د`, `${left} min`)}</span></div>
               {tk.data.priority === 'rush' && <span className="badge danger">{t('عاجل', 'Rush')}</span>}
-              <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{((tk.data.lines as TLine[]) ?? []).map((l, i) => <li key={i}><b>{l.qty}×</b> {l.name}{l.size ? ` (${l.size})` : ''}{[...(l.extras ?? []), ...(l.modifiers ?? [])].length ? <span className="muted small"> — {[...(l.extras ?? []), ...(l.modifiers ?? [])].join('، ')}</span> : null}{l.note ? <div className="small" style={{ color: '#b45309' }}>⚠ {l.note}</div> : null}</li>)}</ul>
+              <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{((tk.data.lines as TLine[]) ?? []).map((l, i) => <li key={i}><b>{l.qty}×</b> {l.name}{l.size ? ` (${l.size})` : ''}{[...(l.extras ?? []), ...(l.modifiers ?? [])].length ? <span className="muted small"> — {[...(l.extras ?? []), ...(l.modifiers ?? [])].join('، ')}</span> : null}{l.note ? <div className="small" style={{ color: '#b45309' }}><Icon name="alert" size={16} /> {l.note}</div> : null}</li>)}</ul>
               {canMove && <div className="row"><button className="btn primary grow" disabled={busy === tk.id} onClick={() => move(tk, { status: NEXT[status] })}>{label[status]}</button>
                 {status !== 'ready' && <button className="btn sm" disabled={busy === tk.id} onClick={() => move(tk, { priority: tk.data.priority === 'rush' ? 'normal' : 'rush' })}>{tk.data.priority === 'rush' ? t('إلغاء العاجل', 'Not rush') : t('عاجل', 'Rush')}</button>}</div>}
             </section>);

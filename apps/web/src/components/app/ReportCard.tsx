@@ -18,6 +18,6 @@ export function ReportCard({ r, top = 8 }: { r: ReportMeta; top?: number }) {
   return (
     <section className="card" aria-label={locale === 'ar' ? r.labelAr : r.labelEn}><h3>{locale === 'ar' ? r.labelAr : r.labelEn}</h3>
       {res.error ? <ErrorBox error={res.error} /> : res.loading ? <div className="skeleton" style={{ height: 80 }} /> : !rows.length ? <p className="muted small">{t('empty')}</p> : (
-        <div className="stack">{rows.slice(0, top).map((x) => <div key={x.key}><div className="row between small"><span>{r.groupRef ? app.refTitle(r.groupRef, x.key) : enumLabel(x.key, locale, r)}</span><b className="mono">{r.money ? app.money(x.value) : num(x.value, locale)}</b></div><div className="bar"><i style={{ width: `${(x.value / max) * 100}%` }} /></div></div>)}</div>)}</section>
+        <div className="stack">{rows.slice(0, top).map((x) => <div key={x.key}><div className="row between small"><span>{x.key === 'unspecified' ? (locale === 'ar' ? 'غير محدد' : 'Not set') : r.groupRef ? app.refTitle(r.groupRef, x.key) : enumLabel(x.key, locale, r)}</span><b className="mono">{r.money ? app.money(x.value) : num(x.value, locale)}</b></div><div className="bar"><i style={{ width: `${(x.value / max) * 100}%` }} /></div></div>)}</div>)}</section>
   );
 }

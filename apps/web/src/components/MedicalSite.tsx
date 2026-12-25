@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
@@ -121,14 +122,14 @@ const DENTAL = /أسنان|dent/i;
 export function DentalSection({ specialties, services, locale, currency, onBook }: { specialties: Spec[]; services: Svc[]; locale: Locale; currency: string; onBook: () => void }) {
   const t = L(locale); const ids = new Set(specialties.filter((x) => DENTAL.test(x.name)).map((x) => x.id)); const list = services.filter((x) => x.specialtyId && ids.has(x.specialtyId) && x.price > 0);
   if (!list.length) return null;
-  return (<section id="dental" className="block"><div className="container stack"><h2><span aria-hidden="true">🦷</span> {t('طب الأسنان', 'Dentistry')}</h2><p className="muted">{t('خدمات الأسنان بأسعار معلنة. احجز كشفك وسيضع الطبيب خطة علاج واضحة بتكلفتها قبل البدء.', 'Dental services with published prices. Book a check-up and your dentist will give you a clear treatment plan with its cost before starting.')}</p>
+  return (<section id="dental" className="block"><div className="container stack"><h2><Icon name="tooth" size={34} /> {t('طب الأسنان', 'Dentistry')}</h2><p className="muted">{t('خدمات الأسنان بأسعار معلنة. احجز كشفك وسيضع الطبيب خطة علاج واضحة بتكلفتها قبل البدء.', 'Dental services with published prices. Book a check-up and your dentist will give you a clear treatment plan with its cost before starting.')}</p>
     <div className="grid g3">{list.map((x) => <article key={x.id} className="card cat-card stack" style={{ textAlign: 'start' }}><h3 style={{ margin: 0 }}>{x.name}</h3><div className="row between"><b>{fmtMoney(x.price, currency, locale)}</b>{x.durationMin ? <span className="small muted">{x.durationMin} {t('دقيقة', 'min')}</span> : null}</div></article>)}</div>
     <div><button className="btn primary" onClick={onBook}>{t('احجز موعد أسنان', 'Book a dental visit')}</button></div></div></section>);
 }
 /** Accepted insurance companies (names only — the coverage rate is never published). */
 export function Insurers({ insurers, locale }: { insurers: { id: string; name: string }[]; locale: Locale }) {
   const t = L(locale); if (!insurers.length) return null;
-  return (<section id="insurance" className="block"><div className="container stack"><h2><span aria-hidden="true">🛡️</span> {t('التأمين الطبي المقبول', 'Accepted insurance')}</h2>
+  return (<section id="insurance" className="block"><div className="container stack"><h2><Icon name="shield" size={34} /> {t('التأمين الطبي المقبول', 'Accepted insurance')}</h2>
     <ul className="row" style={{ listStyle: 'none', padding: 0, flexWrap: 'wrap' }}>{insurers.map((x) => <li key={x.id} className="card" style={{ padding: '10px 16px' }}>{x.name}</li>)}</ul>
     <p className="small muted">{t('تواصل مع الاستقبال للتأكد من تغطية وثيقتك قبل الحجز.', 'Contact reception to confirm your policy coverage before booking.')}</p></div></section>);
 }

@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { amountStep, parseAmount } from '@codela/shared/src/money';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
@@ -43,7 +44,7 @@ export default function PatientFilePage() {
 
       {tab === 'overview' && (
         <div className="grid g3">
-          <section className="card stack"><h3 style={{ margin: 0 }}>{t('الموعد القادم', 'Next appointment')}</h3>{f.overview.nextAppointment ? <p style={{ margin: 0 }}><b className="mono">{f.overview.nextAppointment.data.date} {f.overview.nextAppointment.data.startTime}</b><br /><span className="muted small">{app.refTitle('doctor', f.overview.nextAppointment.data.doctorId)}</span></p> : <p className="muted">—</p>}{app.can('appointments.create') && <Link className="btn sm" style={{ alignSelf: 'start' }} href={`/app/calendar?recurring=1&patientId=${f.patient.id}`}>🔁 {t('مواعيد متكررة', 'Repeating appointments')}</Link>}</section>
+          <section className="card stack"><h3 style={{ margin: 0 }}>{t('الموعد القادم', 'Next appointment')}</h3>{f.overview.nextAppointment ? <p style={{ margin: 0 }}><b className="mono">{f.overview.nextAppointment.data.date} {f.overview.nextAppointment.data.startTime}</b><br /><span className="muted small">{app.refTitle('doctor', f.overview.nextAppointment.data.doctorId)}</span></p> : <p className="muted">—</p>}{app.can('appointments.create') && <Link className="btn sm" style={{ alignSelf: 'start' }} href={`/app/calendar?recurring=1&patientId=${f.patient.id}`}><Icon name="refresh" size={16} /> {t('مواعيد متكررة', 'Repeating appointments')}</Link>}</section>
           <section className="card stack"><h3 style={{ margin: 0 }}>{t('آخر زيارة', 'Last visit')}</h3>{f.overview.lastVisit ? <p style={{ margin: 0 }} className="mono">{f.overview.lastVisit.data.date}</p> : <p className="muted">—</p>}</section>
           <section className="card stack"><h3 style={{ margin: 0 }}>{t('حالات مفتوحة', 'Open cases')}</h3><p style={{ margin: 0 }}><b>{f.overview.openCases}</b></p></section>
           {f.overview.outstanding !== null && <section className="card stack"><h3 style={{ margin: 0 }}>{t('المستحق', 'Outstanding')}</h3><p style={{ margin: 0 }}><b>{money(f.overview.outstanding)}</b></p></section>}

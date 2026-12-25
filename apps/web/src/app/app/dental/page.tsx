@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { amountStep, parseAmount } from '@codela/shared/src/money';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -82,7 +83,7 @@ function ToothEditor({ pid, tooth, chart, canEdit, onSaved, onError }: { pid: st
         <fieldset className="stack small" style={{ border: 0, padding: 0, margin: 0 }}><legend>{t('الأسطح', 'Surfaces')}</legend><div className="row" style={{ gap: 8 }}>{surfs.map((s) => <label key={s} className="row small" style={{ gap: 4 }}><input type="checkbox" checked={surfaces.includes(s)} onChange={(e) => setSurfaces(e.target.checked ? [...surfaces, s] : surfaces.filter((x) => x !== s))} />{enumLabel(s, app.locale, app.entity('toothRecord')?.fields.surfaces?.fields?.surface as never)}</label>)}</div></fieldset></div>
         <label className="stack small">{t('ملاحظة', 'Note')}<input value={note} onChange={(e) => setNote(e.target.value)} /></label><div><button className="btn primary sm" onClick={save}>{t('تسجيل الحالة الجديدة', 'Record new status')}</button></div></>}
       {hist.length ? <ul className="small" style={{ margin: 0, paddingInlineStart: 18 }}>{hist.map((h) => <li key={h.id}><span className="mono">{h.changedOn ?? h.createdAt.slice(0, 10)}</span> — {ev('toothRecord', 'condition', h.condition)}{h.note ? ` · ${h.note}` : ''}</li>)}</ul> : <p className="muted small">{t('لا يوجد سجل لهذا السن (سليم).', 'No entries for this tooth (healthy).')}</p>}
-      {hist.length > 0 && app.can('dentalChart.read') && <Attachments entity="toothRecord" id={latest!.id} ids={hist.map((h) => h.id)} title={`🦷 ${t('صور وأشعة السن', 'Tooth images & X-rays')} ${tooth}`} />}
+      {hist.length > 0 && app.can('dentalChart.read') && <Attachments entity="toothRecord" id={latest!.id} ids={hist.map((h) => h.id)} title={`${t('صور وأشعة السن', 'Tooth images & X-rays')} ${tooth}`} />}
     </div>
   );
 }
@@ -120,7 +121,7 @@ function Plan({ plan, tooth, services, run }: { plan: Rec; tooth: string; servic
         {['approved', 'in_progress'].includes(plan.data.status) && app.can('appointments.create') && app.can('dentalPlans.update') && <div className="card flat stack"><b className="small">{t('حجز جلسات الخطة', 'Book the plan sessions')}</b>
           <div className="grid g3"><label className="stack small">{t('أول جلسة', 'First session')}<input type="date" value={sch.startDate} onChange={(e) => setSch({ ...sch, startDate: e.target.value })} /></label><label className="stack small">{t('الوقت', 'Time')}<input type="time" value={sch.startTime} onChange={(e) => setSch({ ...sch, startTime: e.target.value })} /></label><label className="stack small">{t('كل (يوم)', 'Every (days)')}<input type="number" min={1} max={90} value={sch.everyDays} onChange={(e) => setSch({ ...sch, everyDays: e.target.value })} /></label></div>
           <div><button className="btn primary sm" onClick={() => after(() => api(`/tenant/medical/dental/plans/${plan.id}/schedule-sessions`, { method: 'POST', body: { startDate: sch.startDate, startTime: sch.startTime, everyDays: Number(sch.everyDays) || 7 } }), t('تم حجز الجلسات.', 'Sessions booked.'))}>{t('احجز الجلسات', 'Book sessions')}</button></div></div>}
-        {!!sess.data?.length && <p className="small" style={{ margin: 0 }}><b>{t('الجلسات:', 'Sessions:')}</b> {sess.data.map((s) => <Link key={s.id} href={`/app/e/dentalSession/${s.id}`} className="badge" style={{ marginInlineEnd: 4 }} title={t('افتح الجلسة لإضافة صورها وملاحظاتها', 'Open the session to add its images and notes')}>#{s.data.sessionNo} · {s.data.date ?? '—'} · {ev('dentalSession', 'status', s.data.status)} 📎</Link>)}</p>}
+        {!!sess.data?.length && <p className="small" style={{ margin: 0 }}><b>{t('الجلسات:', 'Sessions:')}</b> {sess.data.map((s) => <Link key={s.id} href={`/app/e/dentalSession/${s.id}`} className="badge" style={{ marginInlineEnd: 4 }} title={t('افتح الجلسة لإضافة صورها وملاحظاتها', 'Open the session to add its images and notes')}>#{s.data.sessionNo} · {s.data.date ?? '—'} · {ev('dentalSession', 'status', s.data.status)} <Icon name="link" size={14} /></Link>)}</p>}
       </>}
     </article>
   );

@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { intlTag } from '@codela/shared/src/locales';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -44,15 +45,15 @@ export default function Studio() {
     <article key={r.id} className={`ccard s-${r.data.status}`}>
       <div className="row between" style={{ gap: 6 }}><span className="row" style={{ gap: 6 }}><PlatformTag p={String(r.data.platform)} /><span className="small muted">{enumLabel(String(r.data.format ?? 'post'), locale, ci?.fields.format)}</span></span><span className="small mono">{String(r.data.publishDate ?? '')}</span></div>
       <Link href={`/app/e/contentItem/${r.id}`} className="ccard-title">{String(r.data.title)}</Link>
-      <span className="small muted">{app.refTitle('customer', r.data.customerId)}{r.data.designerId ? ` · ✏️ ${app.refTitle('employee', r.data.designerId)}` : ''}{r.data.editorId ? ` · 🎬 ${app.refTitle('employee', r.data.editorId)}` : ''}</span>
-      {r.data.clientNote && <p className="note small">💬 {String(r.data.clientNote)}</p>}
-      {r.data.finalUrl && <a className="small" href={String(r.data.finalUrl)} target="_blank" rel="noreferrer">🔗 {t('النسخة النهائية', 'Final version')}</a>}
+      <span className="small muted">{app.refTitle('customer', r.data.customerId)}{r.data.designerId ? ` · ${app.refTitle('employee', r.data.designerId)}` : ''}{r.data.editorId ? ` · ${app.refTitle('employee', r.data.editorId)}` : ''}</span>
+      {r.data.clientNote && <p className="note small"><Icon name="chat" size={16} /> {String(r.data.clientNote)}</p>}
+      {r.data.finalUrl && <a className="small" href={String(r.data.finalUrl)} target="_blank" rel="noreferrer"><Icon name="link" size={16} /> {t('النسخة النهائية', 'Final version')}</a>}
       {ci?.canUpdate && (NEXT[String(r.data.status)] ?? []).length > 0 && <div className="row" style={{ gap: 4 }}>{(NEXT[String(r.data.status)] ?? []).filter((n) => n !== 'approved' || ci.canApprove).map((n) => <button key={n} className={`btn sm${FLOW.indexOf(n as typeof FLOW[number]) > FLOW.indexOf(r.data.status) ? ' primary' : ''}`} onClick={() => move(r, n)}>{FLOW.indexOf(n as typeof FLOW[number]) > FLOW.indexOf(r.data.status) ? '→ ' : '↩ '}{st(n)}</button>)}</div>}
     </article>);
   return (
     <>
       <div className="row between" style={{ gap: 8 }}>
-        <div><h1 style={{ fontSize: '1.6rem', margin: 0 }}>🎬 {t('الإنتاج والتسويق', 'Production & marketing')}</h1><p className="muted small" style={{ margin: 0 }}>{t('خطط المحتوى وتقويم النشر والمراجعة والحملات والتصوير في مكان واحد', 'Content plans, the publishing calendar, reviews, campaigns and shoots in one place')}</p></div>
+        <div><h1 style={{ fontSize: '1.6rem', margin: 0 }}><Icon name="play" size={16} /> {t('الإنتاج والتسويق', 'Production & marketing')}</h1><p className="muted small" style={{ margin: 0 }}>{t('خطط المحتوى وتقويم النشر والمراجعة والحملات والتصوير في مكان واحد', 'Content plans, the publishing calendar, reviews, campaigns and shoots in one place')}</p></div>
         <div className="row" style={{ gap: 6 }}>
           <select aria-label={t('العميل', 'Client')} value={cust} onChange={(e) => setCust(e.target.value)}><option value="">{t('كل العملاء', 'All clients')}</option>{app.refOptions('customer').map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select>
           {ci?.canCreate && <Link className="btn primary" href={`/app/e/contentItem/new${cust ? `?customerId=${cust}` : ''}`}>＋ {t('محتوى جديد', 'New content')}</Link>}
@@ -60,7 +61,7 @@ export default function Studio() {
         </div>
       </div>
       <div className="stat-strip">{stats.map((s) => <div key={s.k} className={`stat t-${s.tone}`}><span>{s.k}</span><b className="mono">{s.v}</b></div>)}</div>
-      <div className="tabs" role="tablist">{([['calendar', t('📅 تقويم النشر', '📅 Publishing calendar')], ['board', t('✅ المراجعة والاعتماد', '✅ Review & approval')], ['campaigns', t('📣 الحملات الإعلانية', '📣 Ad campaigns')], ['shoots', t('📸 طلبات التصوير', '📸 Shoots')]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <div className="tabs" role="tablist">{([['calendar', t('تقويم النشر', 'Publishing calendar')], ['board', t('المراجعة والاعتماد', 'Review & approval')], ['campaigns', t('الحملات الإعلانية', 'Ad campaigns')], ['shoots', t('طلبات التصوير', 'Shoots')]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
       {msg && <div className="alert error" role="alert">{msg}</div>}
 
       {tab === 'calendar' && (<>
@@ -91,7 +92,7 @@ export default function Studio() {
         <div className="stack">{shoots.data.data.map((s) => (
           <article key={s.id} className="card row between shoot">
             <div className="row" style={{ gap: 12 }}><div className="datebox"><b>{s.data.date ? new Date(String(s.data.date)).toLocaleDateString(intlTag(locale), { day: 'numeric' }) : '—'}</b><span>{s.data.date ? new Date(String(s.data.date)).toLocaleDateString(intlTag(locale), { month: 'short' }) : ''}</span></div>
-              <div className="stack" style={{ gap: 2 }}><Link href={`/app/e/shootRequest/${s.id}`}><b>{String(s.data.title)}</b></Link><span className="small muted">{app.refTitle('customer', s.data.customerId)} · {enumLabel(String(s.data.kind), locale, app.entity('shootRequest')?.fields.kind)}{s.data.time ? ` · ${String(s.data.time)}` : ''}{s.data.location ? ` · 📍 ${String(s.data.location)}` : ''}</span><span className="small">📷 {s.data.photographerId ? app.refTitle('employee', s.data.photographerId) : t('لم يُحدد مصور', 'No photographer yet')}</span></div></div>
+              <div className="stack" style={{ gap: 2 }}><Link href={`/app/e/shootRequest/${s.id}`}><b>{String(s.data.title)}</b></Link><span className="small muted">{app.refTitle('customer', s.data.customerId)} · {enumLabel(String(s.data.kind), locale, app.entity('shootRequest')?.fields.kind)}{s.data.time ? ` · ${String(s.data.time)}` : ''}{s.data.location ? ` · ${String(s.data.location)}` : ''}</span><span className="small"><Icon name="camera" size={16} /> {s.data.photographerId ? app.refTitle('employee', s.data.photographerId) : t('لم يُحدد مصور', 'No photographer yet')}</span></div></div>
             <span className={`badge ${s.data.status === 'done' ? 'ok' : s.data.status === 'scheduled' ? 'info' : s.data.status === 'cancelled' ? 'bad' : 'warn'}`}>{enumLabel(String(s.data.status), locale, app.entity('shootRequest')?.fields.status)}</span>
           </article>))}
           {!shoots.data.data.length && <div className="empty card"><b>{t('لا توجد طلبات تصوير', 'No shoot requests')}</b>{app.entity('shootRequest')?.canCreate && <Link className="btn primary sm" href="/app/e/shootRequest/new">＋ {t('طلب تصوير', 'New shoot')}</Link>}</div>}

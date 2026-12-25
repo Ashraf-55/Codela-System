@@ -23,7 +23,7 @@ export default function Collections() {
         <span className="badge info">{t('الإجمالي', 'Total')}: {app.money(board.data.total)}</span></div>
       <MsgBox msg={msg} />
       {board.data.capped && <div className="alert warn" role="status">{t('تظهر أول 200 قسط فقط.', 'Only the first 200 instalments are shown.')}</div>}
-      {!board.data.items.length ? <div className="card"><p className="muted">{scope === 'overdue' ? t('لا توجد أقساط متأخرة. 🎉', 'No overdue instalments. 🎉') : t('لا توجد أقساط قادمة.', 'Nothing due soon.')}</p></div> : (
+      {!board.data.items.length ? <div className="card"><p className="muted">{scope === 'overdue' ? t('لا توجد أقساط متأخرة.', 'No overdue instalments.') : t('لا توجد أقساط قادمة.', 'Nothing due soon.')}</p></div> : (
         <div className="table-wrap"><table><thead><tr><th scope="col">{t('القسط', 'Instalment')}</th><th scope="col">{t('العميل', 'Client')}</th><th scope="col">{t('الاستحقاق', 'Due')}</th><th scope="col">{t('المتبقي', 'Remaining')}</th>{scope === 'overdue' && <th scope="col">{t('التأخير', 'Late')}</th>}<th scope="col">{t('تحصيل', 'Collect')}</th></tr></thead>
           <tbody>{board.data.items.map((i) => <Row key={i.id} i={i} scope={scope} can={app.can('installments.create')} onDone={(m) => { ok(m); board.reload(); }} onError={fail} clear={clear} />)}</tbody></table></div>)}
       {app.can('installments.create') && <Schedule onDone={(m) => { ok(m); board.reload(); }} onError={fail} clear={clear} />}

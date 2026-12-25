@@ -17,10 +17,10 @@ export function HoursTable({ hours, locale }: { hours?: Hours | null; locale: Si
   const t = (ar: string, en: string) => (locale === 'ar' ? ar : en);
   return (
     <div className="stack">
-      <div className="table-wrap"><table><caption className="sr-only">{t('ساعات العمل', 'Working hours')}</caption>
-        <thead><tr><th scope="col">{t('اليوم', 'Day')}</th><th scope="col">{t('الساعات', 'Hours')}</th></tr></thead>
-        <tbody>{[6, 0, 1, 2, 3, 4, 5].map((day) => { const d = byDay.get(day); return (
-          <tr key={day}><th scope="row">{names[day]}</th><td>{!d || d.closed ? <span className="muted">{t('مغلق', 'Closed')}</span> : <span className="mono">{d.open} – {d.close}</span>}</td></tr>); })}</tbody></table></div>
+      <div className="table-wrap hours-week"><table role="table"><caption className="sr-only">{t('ساعات العمل', 'Working hours')}</caption>
+        <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">{t('اليوم', 'Day')}</th><th role="columnheader" scope="col">{t('الساعات', 'Hours')}</th></tr></thead>
+        <tbody role="rowgroup">{[6, 0, 1, 2, 3, 4, 5].map((day) => { const d = byDay.get(day); return (
+          <tr key={day} role="row"><th role="rowheader" scope="row">{names[day]}</th><td role="cell">{!d || d.closed ? <span className="muted">{t('مغلق', 'Closed')}</span> : <span className="mono">{d.open} – {d.close}</span>}</td></tr>); })}</tbody></table></div>
       {h.holidays.length > 0 && <div><h3 style={{ fontSize: '1rem' }}>{t('الإجازات الرسمية', 'Holidays')}</h3>
         <ul>{h.holidays.map((x, i) => <li key={i}><span className="mono">{x.date}</span>{x.label ? ` — ${x.label}` : ''}</li>)}</ul></div>}
     </div>

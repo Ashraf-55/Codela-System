@@ -11,7 +11,7 @@ describe('money pages: one naming, one source (U-3)', () => {
   it('the same pattern in both languages, names unique, every page still exists at its old URL', () => {
     expect(Object.keys(MONEY_PAGES).sort()).toEqual([...BEFORE].sort());
     for (const [href, [ar, en]] of Object.entries(MONEY_PAGES)) {
-      expect(ar).toMatch(/^💰 المالية · \S/); expect(en).toMatch(/^💰 Finance · \S/);
+      expect(ar).toMatch(/^المالية · \S/); expect(en).toMatch(/^Finance · \S/);
       expect(existsSync(join(SRC, 'app', href, 'page.tsx')), href).toBe(true);
       expect(moneyTitle(href, 'ar')).toBe(ar); expect(moneyTitle(href, 'en')).toBe(en);
     }

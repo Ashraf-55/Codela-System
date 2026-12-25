@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { useEffect } from 'react';
 import { api } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
@@ -21,7 +22,7 @@ export function VisitInvoice({ visit }: { visit: Rec }) {
   return (
     <section className="card stack print-area" aria-labelledby="vi-h" data-testid="visit-invoice">
       <div className="row between"><div><h2 id="vi-h" style={{ margin: 0 }}>{app.me.tenant.name}</h2><span className="muted small">{t('فاتورة زيارة', 'Visit invoice')} <b className="mono">{visit.code}</b> · <span className="mono">{d.date} {d.startTime}</span></span></div>
-        <button className="btn no-print" onClick={() => window.print()}>🖨️ {t('طباعة', 'Print')}</button></div>
+        <button className="btn no-print" onClick={() => window.print()}><Icon name="printer" size={16} /> {t('طباعة', 'Print')}</button></div>
       <div className="grid g3 small">
         <div><span className="muted">{t('العميل', 'Customer')}</span><div><b>{app.refTitle('customer', d.customerId)}</b></div></div>
         <div><span className="muted">{t('مقدم الخدمة', 'With')}</span><div>{app.refTitle('staff', d.staffId)}</div></div>
@@ -39,7 +40,7 @@ export function VisitInvoice({ visit }: { visit: Rec }) {
         <dt>{due > 0 ? t('المتبقي', 'Balance due') : t('الرصيد', 'Balance')}</dt><dd className="mono" style={{ color: due > 0 ? 'var(--color-danger, #b91c1c)' : undefined }}><b>{m(Math.max(0, due))}</b></dd>
       </dl>
       {!!res.data?.pays.length && <div className="small"><b>{t('الدفعات', 'Payments')}:</b> {res.data.pays.map((p) => `${p.code} · ${enumLabel(String(p.data.method), app.locale, payDef?.fields.method)} · ${m(Number(p.data.amount))}`).join(' — ')}</div>}
-      {!!res.data?.earned && <p className="small" style={{ margin: 0 }}>⭐ {t(`نقاط ولاء مكتسبة من هذه الزيارة: ${res.data.earned}`, `Loyalty points earned on this visit: ${res.data.earned}`)}</p>}
+      {!!res.data?.earned && <p className="small" style={{ margin: 0 }}><Icon name="star" size={16} /> {t(`نقاط ولاء مكتسبة من هذه الزيارة: ${res.data.earned}`, `Loyalty points earned on this visit: ${res.data.earned}`)}</p>}
       <p className="small muted" style={{ margin: 0 }}>{t('شكرًا لزيارتكم.', 'Thank you for your visit.')}</p>
     </section>
   );

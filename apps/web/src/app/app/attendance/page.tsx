@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/site2/Icon';
 import { useState } from 'react';
 import { ApiError, api, listAll } from '@/lib/api';
 import { enumLabel } from '@/lib/i18n';
@@ -44,7 +45,7 @@ export default function Attendance() {
       {tab === 'day' ? (
         <div className="table-wrap"><table><thead><tr><th>{t('الموظف', 'Employee')}</th><th>{t('حضور', 'In')}</th><th>{t('انصراف', 'Out')}</th><th>{t('الحالة', 'Status')}</th><th>{t('الساعات', 'Hours')}</th><th /></tr></thead>
           <tbody>{emps.data.data.map((e) => { const r = today.get(e.id); return (
-            <tr key={`${e.id}-${r?.id ?? 'new'}-${date}-${leaves.data ? 1 : 0}`}><td><b>{String(e.data.name)}</b><br /><span className="muted small">{String(e.data.position ?? '')}</span>{onLeave(e.id, date) && <><br /><span className="badge info">🌴 {t('في إجازة', 'On leave')} · {enumLabel(String(onLeave(e.id, date)!.data.type), app.locale)}</span></>}</td>
+            <tr key={`${e.id}-${r?.id ?? 'new'}-${date}-${leaves.data ? 1 : 0}`}><td><b>{String(e.data.name)}</b><br /><span className="muted small">{String(e.data.position ?? '')}</span>{onLeave(e.id, date) && <><br /><span className="badge info"><Icon name="calendar" size={16} /> {t('في إجازة', 'On leave')} · {enumLabel(String(onLeave(e.id, date)!.data.type), app.locale)}</span></>}</td>
               <td colSpan={4}><form className="row" style={{ flexWrap: 'wrap', alignItems: 'center' }} onSubmit={(ev) => save(ev, e.id)}>
                 <input name="in" type="time" className="ltr" aria-label={t('حضور', 'In')} defaultValue={String(r?.data.checkIn ?? '')} /><input name="out" type="time" className="ltr" aria-label={t('انصراف', 'Out')} defaultValue={String(r?.data.checkOut ?? '')} />
                 <select name="status" aria-label={t('الحالة', 'Status')} defaultValue={String(r?.data.status ?? (onLeave(e.id, date) ? 'leave' : 'present'))}>{STATUSES.map((s) => <option key={s} value={s}>{enumLabel(s, app.locale)}</option>)}</select>
