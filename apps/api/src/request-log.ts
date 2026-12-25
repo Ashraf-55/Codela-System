@@ -10,6 +10,8 @@ import type { NextFunction, Request, Response } from 'express';
  */
 export type LogSink = (line: string) => void;
 const stdout: LogSink = (line) => { process.stdout.write(`${line}\n`); };
+// whoever reads the logs can go away (EPIPE): the lines are lost, the server is not. Unhandled, the error reached the crash handler, which logs to the same closed pipe, for ever.
+for (const s of [process.stdout, process.stderr]) s.on('error', () => {});
 let sink: LogSink = stdout;
 /** Writes one structured line (used by the request log and the background jobs). */
 export function logLine(o: Record<string, unknown>) { sink(JSON.stringify({ time: new Date().toISOString(), ...o })); }

@@ -23,7 +23,7 @@ const procs = [];
 const start = (name, cmd, args, cwd, env) => { const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, shell: win, detached: !win, stdio: ['ignore', 'pipe', 'pipe'] }); let log = ''; const keep = (d) => { log = (log + d).slice(-20_000); }; p.stdout.on('data', keep); p.stderr.on('data', keep); p.on('exit', (c) => { if (c && !stopping) { console.error(`\nverify: ${name} stopped (exit ${c}). Last output:\n${log}`); } }); procs.push(p); return p; };
 let stopping = false;
 function stop() { stopping = true; for (const p of procs) { try { if (win) spawnSync('taskkill', ['/pid', String(p.pid), '/T', '/F']); else process.kill(-p.pid, 'SIGTERM'); } catch { /* already gone */ } } }
-process.on('SIGINT', () => { stop(); process.exit(130); });
+for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) process.on(sig, () => { stop(); process.exit(code); }); // a stopped run leaves no server behind
 async function waitFor(url, what) { for (let i = 0; i < 120; i++) { try { const r = await fetch(url); if (r.status < 500) return; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 1000)); } stop(); console.error(`verify: ${what} did not start (${url})`); process.exit(1); }
 
 if (!has('--skip-check')) { step('1/4 lint, typecheck, Vitest, build'); run('npm', ['run', 'check']); }
