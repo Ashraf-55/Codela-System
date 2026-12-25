@@ -48,7 +48,7 @@ tbody tr { transition: background .1s; } tbody tr:hover { background: color-mix(
 .tsite[data-product="fleet"] { --head-font: "Space Grotesk", "Cairo", sans-serif; } .tsite[data-product="fleet"] .t-hero { background: #0a1530; color: #fff; background-image: linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px); background-size: 40px 40px; } .tsite[data-product="fleet"] .t-hero p { color: #c3d1f0; } .tsite[data-product="fleet"] .t-hero .btn.primary { background: #38bdf8; color: #06203a; }
 .tsite[data-product="business"] { --head-font: "Inter Tight", "Readex Pro", sans-serif; font-family: "Readex Pro", var(--font-ar); } .tsite[data-product="business"] .t-hero { background: linear-gradient(135deg, #1e1b4b, #4338ca); color: #fff; } .tsite[data-product="business"] .t-hero p { color: #d4d6f7; } .tsite[data-product="business"] .t-hero .btn.primary { background: #34d399; color: #052e1f; }
 .tsite .t-hero[class] .btn:not(.primary) { background: transparent; color: inherit; border-color: currentColor; }
-@media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .tsite .block { padding: 48px 0; } .tsite .t-hero { padding: 64px 0 56px; } .tsite header.top nav { gap: 2px; } }
+@media (max-width: 860px) { .tsite .block { padding: 48px 0; } .tsite .t-hero { padding: 64px 0 56px; } .tsite header.top nav { gap: 2px; } }
 
 /* website builder theme options (font, layout, header) + accessible helpers */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

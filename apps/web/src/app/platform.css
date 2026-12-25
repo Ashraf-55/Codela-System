@@ -1,5 +1,5 @@
 /* ---- dashboard shell and each product's dashboard identity (kept first: the rules below refine it) ---- */
-.shell { grid-template-columns: 272px 1fr; background: var(--color-background); }
+.shell { grid-template-columns: 272px 1fr; background: var(--color-background); } @media (max-width: 860px) { .shell { grid-template-columns: 1fr; } }
 .sidebar .dot { width: 34px; height: 34px; border-radius: calc(var(--radius) + 2px); background: linear-gradient(135deg, var(--color-primary), var(--color-accent)); box-shadow: 0 6px 16px -6px var(--color-primary); }
 .sidebar a.item { color: var(--sb-fg); font-weight: 600; font-size: .93rem; padding: 9px 12px; border-radius: var(--radius); position: relative; transition: background .12s, color .12s; }
 .main-pane > h1, .main-pane > .row > h1 { font-size: 1.75rem; }

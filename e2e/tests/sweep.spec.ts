@@ -19,6 +19,8 @@ const usability = (page: Page) => page.evaluate(() => {
   const vis = (e: Element) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   // textContent, as a screen reader reads it (innerText is empty for a content-visibility section off screen)
   const name = (e: Element) => (e.textContent || e.getAttribute('aria-label') || e.getAttribute('title') || (e as HTMLInputElement).value || '').trim();
+  const pane = document.querySelector('.shell > :has(main), .shell > main'); // on a phone the menu is a drawer, so the screen gets the whole width
+  if (pane && innerWidth <= 860 && pane.getBoundingClientRect().width < innerWidth - 20) hard.push(`the screen is only ${Math.round(pane.getBoundingClientRect().width)}px wide of ${innerWidth}`);
   document.querySelectorAll('main button, main a[href], main input:not([type=hidden]), main select, main summary, header button, header a').forEach((e) => {
     if (!vis(e)) return; const r = e.getBoundingClientRect(); const type = (e as HTMLInputElement).type;
     const inText = e.tagName === 'A' && getComputedStyle(e).display === 'inline' && !!e.closest('p, td, th, li, span, .small, .muted, .leaflet-control-attribution'); // a link inside a sentence or a table cell is exempt (2.5.8 "inline")
