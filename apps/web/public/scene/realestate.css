@@ -1,0 +1,7 @@
+:is(.tsite[data-dv="2"], .scene-box.scene-box)[data-product="realestate"] { --ink: color-mix(in srgb, var(--color-primary) 55%, #04100f); --gold: #e3b063; --hero-bg: linear-gradient(180deg, color-mix(in srgb, var(--color-primary) 60%, #06131a) 0%, color-mix(in srgb, var(--color-primary) 60%, #4a2c2c) 48%, #9a5a35 84%); --hero-fg: #fff8ec; --hero-soft: #f7e6cd; }
+.scene-art .s-sun { fill: #ffc477; } .scene-art .s-glow { fill: #ffb35c; opacity: .16; } .scene-art .s-cloud { fill: none; stroke: #ffdcae; stroke-width: 5; stroke-linecap: round; opacity: .4; }
+.scene-art .s-drift { animation: s-drift 26s ease-in-out infinite alternate; } @keyframes s-drift { to { transform: translateX(70px); } }
+.scene-art .s-far { fill: color-mix(in srgb, var(--p) 62%, #d98d5b); opacity: .75; } .scene-art .s-near { fill: color-mix(in srgb, var(--p) 55%, #04100f); } .scene-art .s-water { fill: color-mix(in srgb, var(--p) 45%, #020a0a); }
+.scene-art .s-win { fill: #ffd58a; } .scene-art .s-tw { animation: s-tw 9s steps(1) infinite; } @keyframes s-tw { 0%, 58% { opacity: 1; } 59%, 100% { opacity: .1; } }
+.scene-art .s-shimmer rect { fill: #ffc477; opacity: .75; transform-origin: center; animation: s-shim 4s ease-in-out infinite; } @keyframes s-shim { 50% { transform: scaleX(.4); opacity: .3; } }
+.scene-art .s-sway { transform-origin: 50% 100%; animation: s-sway 6s ease-in-out infinite alternate; } @keyframes s-sway { from { transform: rotate(-3deg); } to { transform: rotate(4deg); } }

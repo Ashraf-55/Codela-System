@@ -1,0 +1,4 @@
+:is(.tsite[data-dv="2"], .scene-box.scene-box)[data-product="learning"] { --board: color-mix(in srgb, var(--color-primary) 46%, #06211c); --chalk: #ffd35c; --hero-bg: radial-gradient(circle at 30% 40%, color-mix(in srgb, var(--color-primary) 60%, #06211c), var(--board) 65%); --hero-fg: #fbfaf0; --hero-soft: #d5ece6; }
+.scene-art .s-chalk { fill: none; stroke: #f7f6ea; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; animation: s-draw 1.5s ease-out both; }
+.scene-art .s-ck2 { stroke: #ffd35c; } .scene-art .s-ck3 { stroke: #9be3d5; stroke-width: 5; } .scene-art .s-ckf { fill: #f7f6ea; } .scene-art .s-ckf2 { fill: #ffd35c; } .scene-art .s-ckf3 { fill: #9be3d5; } .scene-art .s-frame { fill: #8a5a2b; }
+.scene-art .s-orbit { transform-box: view-box; animation: s-spin 40s linear infinite; }

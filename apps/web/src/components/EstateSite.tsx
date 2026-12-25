@@ -4,7 +4,8 @@ import { parseAmount } from '@codela/shared/src/money';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
-import { EstateMap, validCoord } from '@/components/EstateMap';
+import dynamic from 'next/dynamic';
+import { validCoord } from '@/lib/coord';
 
 interface Named { id: string; name: string }
 export interface EProject { id: string; name: string; locationId?: string; developer?: string; description?: string; status?: string; deliveryDate?: string }
@@ -12,6 +13,7 @@ export interface EBroker { id: string; name: string; phone?: string; email?: str
 interface Prop { id: string; title: string; purpose: 'sale' | 'rent'; typeId?: string; locationId?: string; projectId?: string; price: number; area?: number; bedrooms?: number; bathrooms?: number; floor?: number; description?: string; features?: string; images?: { url: string; caption?: string }[]; featured?: boolean; address?: string; lat?: string; lng?: string; mapUrl?: string; mapEmbedUrl?: string; videoUrl?: string }
 interface Unit { id: string; projectId: string; unitNumber: string; floor?: number; area?: number; bedrooms?: number; bathrooms?: number; price?: number }
 type Target = { kind: 'propertyId' | 'unitId'; id: string; label: string };
+const EstateMap = dynamic(() => import('@/components/EstateMap').then((m) => m.EstateMap), { ssr: false }); // the map library and its styles load only when the map is opened
 const L = (locale: Locale) => (ar: string, en: string) => (locale === 'ar' ? ar : en);
 const safeImg = (u?: string) => (u && (/^https:\/\//.test(u) || /^\/api\/v1\/public\/files\/[0-9a-f-]{36}$/.test(u)) ? u : undefined);
 const safeEmbed = (u?: string) => (u && /^https:\/\/www\.google\.com\/maps\/embed\?[^\s"'<>]+$/.test(u) ? u : undefined);

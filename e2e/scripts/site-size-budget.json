@@ -1,57 +1,57 @@
 {
   "/login": {
-    "html": 10,
-    "css": 56,
-    "js": 494
+    "html": 47,
+    "css": 77,
+    "js": 499
   },
   "/sites/demo-medical": {
-    "html": 60,
-    "css": 52,
-    "js": 503
+    "html": 63,
+    "css": 59,
+    "js": 520
   },
   "/sites/demo-realestate": {
-    "html": 59,
-    "css": 66,
-    "js": 503
+    "html": 74,
+    "css": 58,
+    "js": 520
   },
   "/sites/demo-ecommerce": {
-    "html": 48,
-    "css": 49,
-    "js": 503
+    "html": 57,
+    "css": 57,
+    "js": 520
   },
   "/sites/demo-restaurant": {
-    "html": 56,
-    "css": 51,
-    "js": 503
+    "html": 73,
+    "css": 59,
+    "js": 520
   },
   "/sites/demo-automotive": {
-    "html": 57,
-    "css": 49,
-    "js": 503
+    "html": 65,
+    "css": 58,
+    "js": 520
   },
   "/sites/demo-learning": {
-    "html": 49,
-    "css": 50,
-    "js": 503
+    "html": 53,
+    "css": 57,
+    "js": 520
   },
   "/sites/demo-construction": {
-    "html": 44,
-    "css": 49,
-    "js": 503
+    "html": 50,
+    "css": 56,
+    "js": 520
   },
   "/sites/demo-booking": {
-    "html": 63,
-    "css": 52,
-    "js": 503
+    "html": 74,
+    "css": 59,
+    "js": 520
   },
   "/sites/demo-fleet": {
-    "html": 72,
-    "css": 49,
-    "js": 503
+    "html": 81,
+    "css": 57,
+    "js": 520
   },
   "/sites/demo-business": {
-    "html": 44,
-    "css": 52,
-    "js": 503
+    "html": 59,
+    "css": 59,
+    "js": 520
   }
 }

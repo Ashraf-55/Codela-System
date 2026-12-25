@@ -28,4 +28,4 @@ export function proxy(req: NextRequest) {
   return done(NextResponse.rewrite(url, { request: { headers } }));
 }
 // files in public/ are the same on every host: without the exclusion a business's own domain answered 404 for its web fonts
-export const config = { matcher: ['/((?!_next/static|_next/image|fonts/|identity/|sw.js|favicon.ico|icon.svg).*)'] };
+export const config = { matcher: ['/((?!_next/static|_next/image|fonts/|identity/|scene/|sw.js|favicon.ico|icon.svg).*)'] };

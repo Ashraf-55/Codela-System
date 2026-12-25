@@ -1,0 +1,6 @@
+:is(.tsite[data-dv="2"], .scene-box.scene-box)[data-product="ecommerce"] { --hero-bg: #fff; --hero-fg: #1b1230; --hero-soft: #574f6b; }
+.scene-art .s-c1 { fill: var(--p); } .scene-art .s-c2 { fill: var(--a); } .scene-art .s-c3 { fill: #ffc531; } .scene-art .s-c4 { fill: #ff8fa6; } .scene-art .s-c5 { fill: color-mix(in srgb, var(--p) 45%, #120a26); } .scene-art .s-pat { fill: #fff; opacity: .22; }
+.scene-art .s-bob { animation: s-float 5s ease-in-out infinite; } .scene-art .s-tilt { transform-origin: center; animation: s-tilt 6s ease-in-out infinite; } @keyframes s-tilt { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+.scene-art .s-tile { transform-origin: center; animation: s-tile 12s cubic-bezier(.7, 0, .2, 1) infinite; } @keyframes s-tile { 0%, 40% { transform: rotate(0); } 50%, 90% { transform: rotate(180deg); } 100% { transform: rotate(360deg); } }
+.scene-art .s-swing { transform-box: view-box; animation: s-swing 4s ease-in-out infinite alternate; } @keyframes s-swing { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
+.scene-art .s-hand { stroke: #fff; stroke-width: 7; stroke-linecap: round; transform-origin: 50% 100%; } .scene-art .s-hand2 { animation: s-spin 14s linear infinite; }

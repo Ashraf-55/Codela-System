@@ -1,0 +1,5 @@
+:is(.tsite[data-dv="2"], .scene-box.scene-box)[data-product="medical"] { --hero-bg: linear-gradient(180deg, #f7fdfe, #dff2f5); --hero-fg: #0c2731; --hero-soft: #45616b; }
+.scene-art .s-line { fill: none; stroke-linecap: round; } .scene-art .s-p { stroke: var(--p); }
+.scene-art .s-beat { transform-origin: center; animation: s-beat 1.2s ease-in-out infinite; } @keyframes s-beat { 0%, 45%, 100% { transform: scale(1); } 15% { transform: scale(1.22); } 30% { transform: scale(1.06); } }
+.scene-art .s-ecg { fill: none; stroke-width: 6; stroke-linejoin: round; stroke-linecap: round; } .scene-art .s-t3l { stroke: color-mix(in srgb, var(--p) 16%, #fff); stroke-width: 3; }
+.scene-art .s-run { stroke: var(--a); stroke-dasharray: 34 66; animation: s-run 4.8s linear infinite; } @keyframes s-run { from { stroke-dashoffset: 34; } to { stroke-dashoffset: -66; } }

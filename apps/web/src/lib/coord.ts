@@ -1,0 +1,1 @@
+export const validCoord = (lat?: string, lng?: string) => { const a = Number(lat), b = Number(lng); return !!lat && !!lng && Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180; };

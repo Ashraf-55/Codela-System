@@ -17,12 +17,12 @@ describe('product identity', () => {
   });
   it('the drawing colours and the reduced-motion switch are there for every product', () => {
     const css = readFileSync(join(SRC, 'components/site2/scene.css'), 'utf8');
-    for (const s of slugs) expect(css, s).toContain(`.scene-box.scene-box)[data-product="${s}"]`);
+    for (const s of slugs) { const own = readFileSync(join(PUB, 'scene', `${s}.css`), 'utf8'); expect(own, s).toContain(`.scene-box.scene-box)[data-product="${s}"]`); for (const [, name] of own.matchAll(/animation: (s-\w+)/g)) expect(own + css, `${s}: ${name}`).toContain(`@keyframes ${name} `); }
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{ \.scene-art \* \{ animation: none/);
   });
   it('public files are served as they are on a business’s own domain (its web fonts used to answer 404 there)', () => {
     const re = new RegExp(`^${config.matcher[0]}$`);
-    for (const f of ['/sw.js', ...['fonts', 'identity'].flatMap((d) => readdirSync(join(PUB, d)).filter((x) => existsSync(join(PUB, d, x))).slice(0, 3).map((x) => `/${d}/${x}`))]) expect(re.test(f), f).toBe(false);
+    for (const f of ['/sw.js', ...['fonts', 'identity', 'scene'].flatMap((d) => readdirSync(join(PUB, d)).filter((x) => existsSync(join(PUB, d, x))).slice(0, 3).map((x) => `/${d}/${x}`))]) expect(re.test(f), f).toBe(false);
     for (const page of ['/', '/table', '/order']) expect(re.test(page), page).toBe(true);
   });
   it('menu pages and numbers get an existing icon that fits them', () => {

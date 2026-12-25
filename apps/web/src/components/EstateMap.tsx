@@ -1,10 +1,10 @@
 'use client';
 import 'leaflet/dist/leaflet.css';
+import { validCoord } from '@/lib/coord';
 import { useEffect, useRef } from 'react';
 import type { Locale } from '@/lib/i18n';
 
 export interface MapProp { id: string; title: string; price: number; purpose: string; lat?: string; lng?: string }
-export const validCoord = (lat?: string, lng?: string) => { const a = Number(lat), b = Number(lng); return !!lat && !!lng && Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180; };
 
 /** Interactive map (Leaflet + OpenStreetMap tiles) of the listings that have real coordinates. Listings without coordinates are never plotted, only counted by the caller. */
 export function EstateMap({ rows, href, money, locale }: { rows: MapProp[]; href: (id: string) => string; money: (n: number) => string; locale: Locale }) {

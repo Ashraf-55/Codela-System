@@ -26,8 +26,10 @@ function realestate() {
   const far = [[0, 90, 230], [84, 70, 310], [160, 110, 200], [276, 64, 380], [346, 96, 260], [450, 80, 330], [536, 110, 220], [652, 70, 290], [728, 120, 190], [854, 80, 240], [940, 120, 170], [1066, 70, 230], [1142, 110, 160], [1258, 80, 210], [1344, 96, 150]];
   const near = [[-10, 130, 330, 5], [136, 104, 450, 4], [256, 150, 280, 5], [422, 92, 520, 3], [528, 140, 360, 5], [684, 100, 250, 4]];
   const base = 640; let k = 0;
-  const windows = near.map(([x, w, h, cols]) => { const step = (w - 20) / cols; const rows = Math.floor((h - 40) / 38);
-    return times(rows, (r) => times(cols, (c) => { const lit = (k = (k * 7 + 5) % 23) % 3; if (lit === 0) return ''; return `<rect class="${lit === 1 ? 's-win' : 's-win s-tw'}" ${lit === 2 ? delay((k % 11) * -0.9) : ''} x="${r1(x + 14 + c * step)}" y="${base - h + 26 + r * 38}" width="${r1(step - 10)}" height="20"/>`; }).join('')).join(''); }).join('');
+  const lit: string[] = ['', '', '', '']; // the windows as four outlines: one always lit, three that go on and off in turn
+  for (const [x, w, h, cols] of near) { const step = (w - 20) / cols; for (let r = 0; r < Math.floor((h - 40) / 38); r++) for (let c = 0; c < cols; c++) {
+    k = (k * 7 + 5) % 23; if (k % 3) lit[k % 3 === 1 ? 0 : 1 + (k % 4) % 3] += `M${Math.round(x + 14 + c * step)} ${base - h + 26 + r * 38}h${Math.round(step - 10)}v20h-${Math.round(step - 10)}z`; } }
+  const windows = lit.map((d, i) => `<path class="s-win${i ? ' s-tw' : ''}" ${i ? delay(i * -3) : ''} d="${d}"/>`).join('');
   const palm = (x: number, y: number, s: number) => `<g class="s-ink" transform="translate(${x} ${y}) scale(${s})"><path d="M-5 0c6-50 0-90 8-130h7c-4 50 4 80 0 130z"/><g class="s-sway">${[-160, -125, -90, -55, -20].map((a) => `<path transform="translate(6 -130) rotate(${a + 90})" d="M0 0c-14-26-12-56 0-78 12 22 14 52 0 78z"/>`).join('')}</g></g>`;
   return `<circle class="s-sun" cx="560" cy="400" r="150"/><circle class="s-glow" cx="560" cy="400" r="260"/><path class="s-cloud s-drift" d="M80 170h210M180 194h170M860 130h180M930 152h210"/>
   <g class="s-far">${far.map(([x, w, h]) => `<rect x="${x}" y="${base - h}" width="${w}" height="${h}"/>`).join('')}</g>
@@ -130,7 +132,8 @@ function business() {
 const SCENES: Record<string, () => string> = { medical, realestate, ecommerce, restaurant, automotive, learning, construction, booking, fleet, business };
 /** `close` frames just the subject, for boxes smaller than a full-width hero. */
 export function Scene({ product, close }: { product: string; close?: boolean }) {
-  return <svg className="scene-art" data-scene={product} viewBox={close ? '0 0 900 760' : '0 0 1440 760'} preserveAspectRatio={close ? 'xMidYMid slice' : 'xMinYMid slice'} aria-hidden="true" focusable="false" dangerouslySetInnerHTML={{ __html: (SCENES[product] ?? business)().replace(/>\s+</g, '><') }} />;
+  const name = SCENES[product] ? product : 'business';
+  return <><link rel="stylesheet" href={`/scene/${name}.css`} precedence="scene" /><svg className="scene-art" data-scene={name} viewBox={close ? '0 0 900 760' : '0 0 1440 760'} preserveAspectRatio={close ? 'xMidYMid slice' : 'xMinYMid slice'} aria-hidden="true" focusable="false" dangerouslySetInnerHTML={{ __html: SCENES[name]().replace(/>\s+</g, '><') }} /></>;
 }
 /** A panel in the product's colours with its drawing at the end side: the dashboard greeting and the products on the Codela pages. */
 export function SceneBox({ product, className = '', children }: { product: string; className?: string; children: ReactNode }) {
