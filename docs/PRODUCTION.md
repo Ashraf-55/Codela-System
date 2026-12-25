@@ -72,7 +72,7 @@ Rehearse once a month on a staging machine: `npx tsx scripts/restore-drill.mts` 
 | The same with the archive downloaded back from an S3-compatible server (RustFS) | Runs in the `drill` job of the `restore-drill` workflow (weekly and on changes) |
 | **Recovery time on your real data** | **Not measured**: it grows with the database and uploads size and the download from your bucket. Run `npm run dr:drill` with your `BACKUP_S3_*` settings on a spare machine before going live and write the time down |
 | **Data loss (RPO)** | At most one backup interval: daily with `codela-backup.timer`. Run backups more often if a day of data is too much to lose |
-| A real server rebuild, DNS switch, PostgreSQL | **Never run**: no production servers and no PostgreSQL driver yet |
+| A real server rebuild, DNS switch | **Never run**: no production servers yet |
 
 ### 5.4 Database upgrades and rollback (plan M-3)
 - On start, the API compares the migrations it ships with the ones already applied (`__drizzle_migrations`). When a database that already has data is about to get new migrations, it first writes `codela-premigrate-YYYYMMDD-HHMMSS-at-<last migration>.db` to `BACKUP_DIR` (integrity-checked, after a free-space check; the newest `BACKUP_KEEP` are kept) and logs `pre-migration backup written`.
@@ -112,7 +112,7 @@ Several API processes can serve the same database behind Caddy (`deploy/Caddyfil
 |---|---|
 | Shared rate-limit counters, window reset, pruning; two app instances sharing one sign-in limit; sessions valid on the other instance; the non-migrating instance refusing to start while a migration is pending | Passed in Vitest on every push (`rate-limit-store.test.ts`, `multi-instance.test.ts` part 1) |
 | Two real API processes behind Caddy 2.10.2 (`deploy/Caddyfile.api-pool`): both answer, one session, the 31st wrong sign-in from one visitor is refused across both while another visitor is not, the pool keeps answering after one instance stops | Passed locally and in the `multi-instance` job of the `restore-drill` workflow. The same test fails with `RATE_LIMIT_STORE=memory` (the 31st attempt gets through) |
-| The same on **PostgreSQL** | **Not run yet**: it needs the PostgreSQL driver (in progress). The test takes `MULTI_INSTANCE_DATABASE_URL` and passes it to both processes as `DATABASE_URL`; until then both use one SQLite file, which only stands in for it |
+| The same on **PostgreSQL** | Run by hand on 2026-12-25: two API processes on one PostgreSQL 16 shared the session, and 10 simultaneous bookings of one slot (5 rounds) gave one booking each time. The first case of `multi-instance.test.ts` (an instance waits, exit 75, until the other has migrated) is about SQLite migrations and does not apply to a database filled by `db:to-pg` |
 | Instances on **separate machines** / your production servers | **Never run**: no servers yet |
 
 ## 6. Logging & monitoring

@@ -42,3 +42,4 @@
 - **Fixed:** several copies into one new PostgreSQL server at once failed on creating the search extension; they take turns now.
 - **Fixed (phones):** the search box in the dashboard's top bar was squeezed to a dot. The browser sweep now checks that every screen fills the width of a phone.
 - **Speed:** each drawing's styles load only where it is shown, dashboard styles left the public sites, and the estate map library loads when the map is opened.
+- **Colours:** the dashboard menu, cards, borders and banner take their colours from one palette per product, so they match each other and all change with the light / dark button (the menu used to keep a fixed dark colour). Dark mode is readable on every screen, is kept after a reload, and opens without a white flash. The accessibility test covers it.
