@@ -71,7 +71,7 @@ ul.ticks li::before { content: "✓"; color: var(--color-primary); font-weight: 
 @media print { .print-area { position: absolute; inset: 0; box-shadow: none !important; border: 0 !important; } }
 @media print { .no-print { display: none !important; } }
 @media (max-width: 520px) { .topbar { flex-wrap: wrap; padding-inline: 12px; row-gap: 8px; } }
-@media (max-width: 520px) { .topbar > * { min-width: 0; } }
+@media (max-width: 520px) { .topbar > * { min-width: 0; } .topbar .searchbox { order: 1; flex: 1 1 110px; } } /* the search box shares the second row instead of being squeezed out of the first */
 .sidebar details.nav-group { margin-top: 6px; }
 .sidebar details.nav-group > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--radius); font-weight: 700; font-size: .85rem;  }
 .sidebar details.nav-group > summary::-webkit-details-marker { display: none; }
