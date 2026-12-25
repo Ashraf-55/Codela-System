@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { watch } from './helpers';
+import { notice, watch } from './helpers';
 
 /**
  * Company sign-in (SSO) sits beside the password login as a secondary link, so the login page keeps exactly one sign-in
@@ -18,7 +18,7 @@ for (const [locale, width, dir] of [['ar', 390, 'rtl'], ['en', 1440, 'ltr']] as 
     await expect(page.getByRole('heading', { name: locale === 'ar' ? 'الدخول بحساب الشركة' : 'Company sign-in' })).toBeVisible();
     await page.getByLabel(locale === 'ar' ? 'عنوان النشاط' : 'Business address').fill('no-such-business-e2e');
     await page.getByRole('button', { name: locale === 'ar' ? 'متابعة لصفحة دخول الشركة' : 'Continue to your company sign-in' }).click();
-    await expect(page.getByRole('alert')).toBeVisible(); await expect(page).toHaveURL(/\/login\/sso$/); // nothing leaves the site for an unknown business
+    await expect(notice(page)).toBeVisible(); await expect(page).toHaveURL(/\/login\/sso$/); // nothing leaves the site for an unknown business
     await page.getByRole('link', { name: locale === 'ar' ? 'الدخول بالبريد وكلمة المرور' : 'Log in with e-mail and password' }).click(); await page.waitForURL(/\/login$/);
     expect(problems).toEqual([]);
     await ctx.close();

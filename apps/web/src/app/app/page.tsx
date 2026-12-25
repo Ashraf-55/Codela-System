@@ -1,4 +1,5 @@
 'use client';
+import { dateFmt } from '@/lib/i18n';
 import { Icon } from '@/components/site2/Icon';
 import { Outlook } from '@/components/app/Outlook';
 import { SceneBox } from '@/components/site2/Scene';
@@ -49,7 +50,7 @@ export default function Dashboard() {
   return (
     <>
       <SceneBox product={app.me.tenant.productSlug} className="dash-hero">
-        <p>{new Date().toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p><h1>{t('dashboard')} · {app.me.tenant.name}</h1>
+        <p>{dateFmt(new Date(), locale, { weekday: 'long', day: 'numeric', month: 'long' })}</p><h1>{t('dashboard')} · {app.me.tenant.name}</h1>
         <div className="row">{(QUICK[app.me.tenant.productSlug] ?? []).filter((q) => !q.href.includes('/e/') || app.entity(q.href.split('/')[3])?.canCreate).map((q, i) => <Link key={q.href} className={`btn sm${i === 0 ? ' primary' : ''}`} href={q.href}>{locale === 'ar' ? q.ar : q.en}</Link>)}
           {!QUICK[app.me.tenant.productSlug] && app.entities.filter((e) => e.canCreate).slice(0, 3).map((e) => <Link key={e.key} className="btn sm primary" href={newRecordHref(e.key)}>+ {app.label(e)}</Link>)}</div></SceneBox>
       {app.can('tenant.settings') && <GettingStarted />}
