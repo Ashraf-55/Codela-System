@@ -3,14 +3,14 @@ import { deflateSync } from 'node:zlib';
 import request from 'supertest';
 import { createDb, seedPlatform, withTransaction } from '@codela/db';
 import { createApp } from './app';
-import { databaseFile, loadEnv } from './env';
+import { databaseFile, loadEnv, sqliteOnly } from './env';
 import { productOf } from './products/routes';
 import { makeHookCtx } from './products/store';
 
 // LOCAL DEMO DATA ONLY.   npm run seed:demo
 // Never runs with NODE_ENV=production (plan rule 9). Creates one demo business per product (demo-<product>) with a few Arabic records.
 // Safe to re-run: existing demo businesses are skipped. Login: demo-<product>@demo.local / DEMO_PASSWORD (default below, local use only).
-loadEnv();
+loadEnv(); sqliteOnly('seed:demo');
 if (process.env.NODE_ENV === 'production') { console.error('[seed:demo] refused: NODE_ENV=production. Demo data is never created in production.'); process.exit(1); }
 const PASSWORD = process.env.DEMO_PASSWORD ?? 'Demo-Pass-2026!';
 const PRODUCTS = ['medical', 'realestate', 'ecommerce', 'restaurant', 'automotive', 'learning', 'construction', 'booking', 'fleet', 'business'];

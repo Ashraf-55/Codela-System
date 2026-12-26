@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# One image, two processes: `api` (Express + SQLite) and `web` (Next.js). docker-compose.yml starts each with its own command.
+# One image, two processes: `api` (Express) and `web` (Next.js). docker-compose.yml starts each with its own command.
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
@@ -19,7 +19,7 @@ FROM node:22-bookworm-slim AS run
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 COPY --from=build --chown=node:node /app /app
-# data (SQLite, uploads, backups) lives on a volume, never inside the image
+# data (uploads, backups) lives on a volume, never inside the image
 RUN mkdir -p /app/data && chown -R node:node /app/data
 USER node
 EXPOSE 3000 4000

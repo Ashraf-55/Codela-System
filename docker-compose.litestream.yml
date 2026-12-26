@@ -1,3 +1,4 @@
+# For an install on SQLite only (no DATABASE_URL); PostgreSQL does not use it.
 # Optional: docker compose -f docker-compose.yml -f docker-compose.litestream.yml up -d
 # Restore (with `api` STOPPED, onto a path that does not exist yet):
 #   docker compose -f docker-compose.yml -f docker-compose.litestream.yml run --rm litestream restore -config /etc/litestream.yml -o /app/data/restored.db /app/data/codela.db

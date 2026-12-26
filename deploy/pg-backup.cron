@@ -1,4 +1,5 @@
-# Encrypted PostgreSQL backup every 6 hours. Edit the path, keep PG_URL and BACKUP_* in that folder's .env (chmod 600), then:
+# Encrypted backup (database + uploaded files) every 6 hours, for a server without systemd timers. With DATABASE_URL set it backs up PostgreSQL.
+# Edit the path, keep DATABASE_URL and BACKUP_* in that folder's .env (chmod 600), then:
 #   crontab deploy/pg-backup.cron        (replaces the user's crontab; or paste the line with `crontab -e`)
-# flock stops two runs overlapping. Check /var/log/codela-pg-backup.log, and alert if no new archive appears.
-0 */6 * * * cd /opt/codela && set -a && . ./.env && set +a && flock -n /tmp/codela-pg-backup.lock npm run -s db:pg -- archive now >> /var/log/codela-pg-backup.log 2>&1
+# Two runs never overlap (job_runs). Check /var/log/codela-backup.log, and alert if no new archive appears.
+0 */6 * * * cd /opt/codela && npm run -s backup >> /var/log/codela-backup.log 2>&1

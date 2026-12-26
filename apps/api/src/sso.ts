@@ -208,11 +208,11 @@ export async function liveCheckIssuer(issuer: string): Promise<{ ok: boolean; is
 // ---------- CLI: npm run sso:live-check -- <business address> | --issuer <url> ----------
 // Checks the REAL provider a business configured (discovery + signing keys). Exit 2 = not configured, 1 = provider not usable, 0 = OK.
 async function cli(args: string[]) {
-  const { databaseFile, loadEnv } = await import('./env'); const { createDb } = await import('@codela/db'); loadEnv();
+  const { loadEnv } = await import('./env'); const { openDatabase } = await import('./database'); loadEnv();
   const at = args.indexOf('--issuer'); let issuer = at >= 0 ? args[at + 1] ?? '' : '';
   if (!issuer) {
     const slug = args.find((a) => !a.startsWith('--')); if (!slug) { console.log('[sso:live-check] Not configured: give a business address (npm run sso:live-check -- <address>) or --issuer <url>.'); process.exit(2); }
-    const db = createDb(databaseFile()); const t = await getOne(db.select({ id: tenants.id }).from(tenants).where(eq(tenants.slug, slug))); const c = t ? await ssoConfigOf(db, t.id) : undefined;
+    const { db } = await openDatabase(); const t = await getOne(db.select({ id: tenants.id }).from(tenants).where(eq(tenants.slug, slug))); const c = t ? await ssoConfigOf(db, t.id) : undefined;
     if (!c) { console.log(`[sso:live-check] Not configured: business "${slug}" has no company sign-in settings (Settings > Company sign-in).`); process.exit(2); }
     issuer = c.issuer; if (!c.enabled) console.log('[sso:live-check] Note: company sign-in is saved but switched off for this business.');
     if (!secretsKeyReady() || !(c.secret && unseal(c.secret))) console.log('[sso:live-check] WARNING: the client secret cannot be read with this server\'s SECRETS_KEY; sign-in will not work until it is saved again.');

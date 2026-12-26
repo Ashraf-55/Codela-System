@@ -1,9 +1,9 @@
-# H-5 (experimental): the suite on a real PostgreSQL. SQLite (verify.yml) stays the supported database.
+# The suite on a real PostgreSQL (what production runs on), then the life of a production database: first start, two servers, backup, restore, upgrade.
 name: postgres
 on:
   workflow_dispatch:
   push:
-    paths: ['packages/db/**', 'apps/api/src/**', '.github/workflows/postgres.yml']
+    paths: ['packages/db/**', 'apps/api/src/**', 'scripts/pg-*', 'scripts/migrate-to-pg.mts', '.github/workflows/postgres.yml']
 permissions:
   contents: read
 jobs:
@@ -28,3 +28,13 @@ jobs:
           --exclude '**/backup.test.ts' --exclude '**/performance.test.ts' --exclude '**/upgrade*.test.ts'
           --exclude '**/schema-integrity.test.ts' --exclude '**/pg-migrate.test.ts' --exclude '**/tenant-scope.test.ts'
           --exclude '**/node_modules/**'
+      - name: Two servers on one empty database
+        env: { PGPASSWORD: t, MULTI_INSTANCE_DATABASE_URL: 'postgres://t:t@127.0.0.1:5432/multi' }
+        run: |
+          for d in multi drill_a drill_b; do psql -h 127.0.0.1 -U t -d t -c "create database $d"; done
+          npx vitest run apps/api/test/multi-instance.test.ts
+      - name: First start, encrypted backup, restore, upgrade
+        env: { DRILL_PG_A: 'postgres://t:t@127.0.0.1:5432/drill_a', DRILL_PG_B: 'postgres://t:t@127.0.0.1:5432/drill_b' }
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age
+          bash scripts/pg-backup-drill.sh

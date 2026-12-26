@@ -11,7 +11,7 @@
 # - Uploaded files: on one machine the local folder is shared; on several machines set UPLOAD_STORAGE=s3 (docs/PRODUCTION.md §5b).
 [Unit]
 Description=Codela API instance on port %i
-After=network.target
+After=network.target postgresql.service
 
 [Service]
 Type=simple

@@ -7,7 +7,7 @@ Status: describes what is **actually implemented** (see docs/archive/FINAL_REPOR
 |---|---|
 | Web | Next.js 16 (App Router) · React 19 · TypeScript · plain CSS with design tokens (logical properties, RTL/LTR, light/dark) |
 | API | Node ≥ 22 · Express 4 · TypeScript (tsx) · zod 4 validation · helmet · express-rate-limit |
-| Data | SQLite (better-sqlite3) via **Drizzle ORM** + generated SQL migrations (`packages/db/migrations`, applied automatically at startup) |
+| Data | PostgreSQL in production, SQLite in development and tests, via **Drizzle ORM** + generated SQL migrations (`packages/db/migrations`; `docs/PRODUCTION.md` 3b and 5.4) |
 | Tests | Vitest + Supertest (API/integration), `scripts/smoke.sh` (HTTP smoke through the real Next proxy) |
 | Tooling | ESLint 9 + typescript-eslint, `tsc --noEmit` |
 
@@ -26,7 +26,7 @@ docs/               this documentation
 ```
 
 ## 3. Request flow
-`Browser → Next (same origin) → /api/v1/[...path] route handler (cookie + CSRF header + tenant host forwarding) → Express API → SQLite`.
+`Browser → Next (same origin) → /api/v1/[...path] route handler (cookie + CSRF header + tenant host forwarding) → Express API → PostgreSQL`.
 Tenant public websites are server-rendered by Next (`/sites/[slug]`, or any non-Codela host via middleware rewrite) using the API's public endpoints; the API resolves the tenant **only** from a verified custom domain or `<slug>.<ROOT_DOMAIN>`.
 
 ## 4. Key design decisions

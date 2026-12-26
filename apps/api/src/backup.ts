@@ -1,14 +1,16 @@
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import Database from 'better-sqlite3';
+import pg from 'pg';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { Decrypter, Encrypter } from 'age-encryption';
 import * as tar from 'tar';
-import { backupKeep, defaultBackupDir, migrationStatus, snapshotSqlite, type Db } from '@codela/db';
-import { databaseFile, loadEnv, REPO_ROOT } from './env';
+import { backupKeep, defaultBackupDir, migrationStatus, openPgDb, pgOf, pgToSqlite, snapshotSqlite, type Db } from '@codela/db';
+import { databaseFile, loadEnv, postgresUrl, REPO_ROOT } from './env';
 import { putObject, s3ConfigFromEnv, type S3Config } from './s3';
 import { storageFor, storageFromEnv, useStorage, type FileStorage } from './uploads';
 import { runJob } from './jobs';
@@ -135,6 +137,14 @@ export async function createBackup(o: BackupOptions): Promise<{ file: string; ma
   } finally { rmSync(stage, { recursive: true, force: true }); rmSync(`${dest}.partial`, { force: true }); }
 }
 
+/** The same archive from the live PostgreSQL database: one consistent snapshot of it, verified row by row, is what goes in. It restores with `npm run restore`, then `npm run db:to-pg`. */
+export async function backupPostgres(url: string, o: Omit<BackupOptions, 'dbFile'>): Promise<Awaited<ReturnType<typeof createBackup>>> {
+  const work = mkdtempSync(path.join(tmpdir(), 'codela-pg-')); // the plain copy lives only here and is removed below
+  const client = new pg.Client({ connectionString: url }); await client.connect();
+  try { const dbFile = path.join(work, 'codela.db'); await pgToSqlite(client, dbFile); return await createBackup({ ...o, dbFile }); }
+  finally { await client.end(); rmSync(work, { recursive: true, force: true }); }
+}
+
 export class RestoreError extends Error {}
 
 export interface RestoreOptions {
@@ -237,7 +247,7 @@ async function cli(args: string[]) {
   if (args[0] === 'restore') {
     const [from, to] = args.slice(1).filter((a, i, all) => !a.startsWith('--') && !(all[i - 1] ?? '').startsWith('--'));
     if (!from || !to) { console.error('[restore] usage: npm run restore -- <backup.tar.age | backup.db> <new-database.db> [--uploads <new-folder>] [--identity <age-key-file>]'); process.exit(1); }
-    if (from.endsWith('.db')) { const f = await restoreDatabase(path.resolve(from), path.resolve(to)); console.log(`[restore] wrote ${f}. Set DATABASE_FILE to it and start the API.`); return; }
+    if (from.endsWith('.db')) { const f = await restoreDatabase(path.resolve(from), path.resolve(to)); console.log(`[restore] wrote ${f}. Set DATABASE_FILE to it and start the API, or move it into an empty PostgreSQL: npm run db:to-pg -- ${f}`); return; }
     const idFile = flag(args, '--identity') ?? process.env.BACKUP_AGE_IDENTITY_FILE;
     const identity = idFile ? (readFileSync(path.resolve(idFile), 'utf8').split('\n').find((l) => l.startsWith('AGE-SECRET-KEY-')) ?? '') : undefined;
     const up = flag(args, '--uploads');
@@ -245,14 +255,20 @@ async function cli(args: string[]) {
     console.log(`[restore] verified and wrote ${r.db} (${Object.values(r.manifest.tables).reduce((a, b) => a + b, 0)} rows, last migration ${r.manifest.lastMigration})${up ? ` and ${r.uploads} files to ${path.resolve(up)}` : ` (${r.uploads} files not restored: add --uploads <new-folder>)`}. Set DATABASE_FILE${up ? ' and UPLOAD_DIR' : ''} to them and start the API.`);
     return;
   }
-  const src = databaseFile(); if (!existsSync(src)) { console.error(`[backup] database not found: ${src}`); process.exit(1); }
   useStorage(uploadDir, storageFromEnv(uploadDir));
-  const opts: BackupOptions = { dbFile: src, uploadDir, outDir: defaultBackupDir(), keep: backupKeep(), recipient: process.env.BACKUP_AGE_RECIPIENT ?? null, s3: s3ConfigFromEnv('BACKUP') };
-  // recorded in job_runs (start, end, result) and never run twice at once; the database is opened without applying migrations
-  const sqlite = new Database(src); sqlite.pragma('busy_timeout = 5000'); const db = drizzle(sqlite) as unknown as Db;
+  const opts = { uploadDir, outDir: defaultBackupDir(), keep: backupKeep(), recipient: process.env.BACKUP_AGE_RECIPIENT ?? null, s3: s3ConfigFromEnv('BACKUP') };
+  const url = postgresUrl(); let db: Db; let make: () => ReturnType<typeof createBackup>;
+  if (url) {
+    if (!opts.recipient?.trim()) throw new Error('BACKUP_AGE_RECIPIENT is not set: a PostgreSQL backup is only written encrypted');
+    db = await openPgDb(url); make = () => backupPostgres(url, opts);
+  } else {
+    const src = databaseFile(); if (!existsSync(src)) { console.error(`[backup] database not found: ${src}`); process.exit(1); }
+    const sqlite = new Database(src); sqlite.pragma('busy_timeout = 5000'); db = drizzle(sqlite) as unknown as Db; make = () => createBackup({ dbFile: src, ...opts }); // opened without applying migrations
+  }
+  // recorded in job_runs (start, end, result) and never run twice at once
   let out: Awaited<ReturnType<typeof createBackup>> | undefined;
-  const r = await runJob(db, 'backup', async () => { out = await createBackup(opts); return Object.keys(out.manifest.uploads).length; }, { ttlMs: 6 * 3600_000 });
-  sqlite.close();
+  const r = await runJob(db, 'backup', async () => { out = await make(); return Object.keys(out.manifest.uploads).length; }, { ttlMs: 6 * 3600_000 });
+  if (url) await pgOf(db)!.pool.end(); else db.$client?.close();
   if (!r.ran) { console.error('[backup] another backup is running'); process.exit(1); }
   if (r.status === 'failed') { console.error(`[backup] failed: ${r.error}`); process.exit(1); }
   console.log(JSON.stringify({ time: new Date().toISOString(), level: 'info', msg: 'backup written', file: out!.file, encrypted: out!.encrypted, uploaded: out!.uploadedKey, files: Object.keys(out!.manifest.uploads).length, missingFiles: out!.manifest.missingUploads.length, ms: out!.ms }));

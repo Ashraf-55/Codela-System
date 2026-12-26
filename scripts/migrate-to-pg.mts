@@ -2,12 +2,14 @@
 // The SQLite file is opened read-only and is never changed. The PostgreSQL database must be empty.
 import Database from 'better-sqlite3';
 import pg from 'pg';
+import { loadEnv, postgresUrl } from '../apps/api/src/env';
 import { migrateToPg, verifyCopy } from '../packages/db/src/pg-migrate';
 
-const [file, flag] = process.argv.slice(2);
-if (!file || !process.env.PG_URL) { console.error('Usage: PG_URL=... npm run db:to-pg -- <sqlite file> [--verify-only]'); process.exit(2); }
+loadEnv(); // PG_URL, or DATABASE_URL from .env
+const [file, flag] = process.argv.slice(2); const url = process.env.PG_URL ?? postgresUrl();
+if (!file || !url) { console.error('Usage: PG_URL=... npm run db:to-pg -- <sqlite file> [--verify-only]'); process.exit(2); }
 const src = new Database(file, { readonly: true, fileMustExist: true });
-const client = new pg.Client({ connectionString: process.env.PG_URL });
+const client = new pg.Client({ connectionString: url });
 await client.connect();
 try {
   const report = await (flag === '--verify-only' ? verifyCopy : migrateToPg)(src, client);

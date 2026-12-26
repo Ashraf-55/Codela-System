@@ -1,16 +1,26 @@
-# Production-style stack: Caddy (automatic HTTPS) -> web (Next.js) -> api (Express + SQLite).
-# 1) cp .env.example .env and fill it in (CSRF_SECRET, ROOT_DOMAIN, provider keys...)   2) set DOMAIN / ROOT_DOMAIN below or in .env   3) docker compose up -d --build
-# SQLite = ONE api instance only (do not scale `api`). Back up the `codela-data` volume (see `npm run backup` and docs/PRODUCTION.md).
+# Production-style stack: Caddy (automatic HTTPS) -> web (Next.js) -> api (Express) -> db (PostgreSQL).
+# 1) cp .env.example .env and fill it in (CSRF_SECRET, POSTGRES_PASSWORD, ROOT_DOMAIN, provider keys...)   2) set DOMAIN / ROOT_DOMAIN below or in .env   3) docker compose up -d --build
+# Back up with `docker compose exec api npm run backup` (database + files, encrypted; docs/PRODUCTION.md 5). An older install that ran on SQLite is not
+# switched silently: the api refuses to start until its data is moved with `npm run db:to-pg` (docs/PRODUCTION.md 3b).
 services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment: { POSTGRES_USER: codela, POSTGRES_DB: codela, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}" }
+    shm_size: 256m
+    volumes: ["codela-pg:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U codela"], interval: 10s, timeout: 5s, retries: 10 }
   api:
     build: { context: ., args: { API_URL: "http://api:4000", ROOT_DOMAIN: "${ROOT_DOMAIN:-localhost}" } }
     command: ["npm", "run", "start:api"]
     restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
     env_file: .env
     environment:
       NODE_ENV: production
       PORT: "4000"
-      DATABASE_FILE: /app/data/codela.db
+      DATABASE_URL: postgres://codela:${POSTGRES_PASSWORD}@db:5432/codela
+      DATABASE_FILE: /app/data/codela.db   # only looked at to refuse an install whose data was not moved yet
       UPLOAD_DIR: /app/data/uploads
       BACKUP_DIR: /app/data/backups
       TRUST_PROXY: "1"            # exactly one proxy hop in front of the api is trusted (the web container)
@@ -38,4 +48,4 @@ services:
     ports: ["80:80", "443:443"]
     environment: { DOMAIN: "${DOMAIN:-localhost}", ROOT_DOMAIN: "${ROOT_DOMAIN:-localhost}" }
     volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy-data:/data", "caddy-config:/config"]
-volumes: { codela-data: {}, caddy-data: {}, caddy-config: {} }
+volumes: { codela-pg: {}, codela-data: {}, caddy-data: {}, caddy-config: {} }

@@ -68,7 +68,7 @@ async function main() {
       const source = new Database(file);
       try { if (!(await migrateToPg(source, client)).ok) throw new Error('the PostgreSQL copy does not match'); } finally { source.close(); await client.end(); }
       await new Promise((r) => setTimeout(r, 1500)); // the port is free once the first server has gone
-      child = spawn('npx', ['tsx', 'src/server.ts'], { cwd: apiDir, detached: true, stdio: 'ignore', env: { ...process.env, DATABASE_FILE: file, DATABASE_URL: process.env.LOAD_PG_URL, PG_EXPERIMENTAL: '1', CSRF_SECRET: 'loadtest-secret-loadtest-secret-loadtest', PORT: String(PORT), E2E_RELAX_RATE_LIMITS: '1', NODE_ENV: 'development' } });
+      child = spawn('npx', ['tsx', 'src/server.ts'], { cwd: apiDir, detached: true, stdio: 'ignore', env: { ...process.env, DATABASE_FILE: file, DATABASE_URL: process.env.LOAD_PG_URL, CSRF_SECRET: 'loadtest-secret-loadtest-secret-loadtest', PORT: String(PORT), E2E_RELAX_RATE_LIMITS: '1', NODE_ENV: 'development' } });
       for (let i = 0; i < 120; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 500)); if (i === 119) throw new Error('API did not start on PostgreSQL'); }
       console.log('[loadtest] running against PostgreSQL');
     }

@@ -1,12 +1,13 @@
-/** H-5 stage 2: the same drizzle schema and queries, answered by PostgreSQL. Experimental: SQLite stays the supported database. */
+/** H-5 stage 2: the same drizzle schema and queries, answered by PostgreSQL. Production runs on it (DATABASE_URL); SQLite is for development, tests and small installs. */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { SQL } from 'drizzle-orm';
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 import pg from 'pg';
 import type { Db } from './client';
-import { readJournal } from './migration-backup';
+import { MigrationsPendingError, readJournal } from './migration-backup';
 import { toPg } from './pg-dialect';
+import { PG_APP_NAME } from './pg-setup';
 import * as schema from './schema';
 
 /** SQLite functions the queries use. Booleans read back as 1/0, as SQLite's json_extract does. */
@@ -122,18 +123,18 @@ export async function pgTransaction<T>(db: Db, pool: pg.Pool, fn: (tx: Db) => T 
   } finally { if (!cur) client.release(); }
 }
 
-/** Open a PostgreSQL database that `db:to-pg` already filled. It never creates or upgrades a schema. */
+/** Open a PostgreSQL database that `db:to-pg` already filled. It never creates or upgrades a schema (pg-setup.ts and pg-export.ts do). */
 export async function openPgDb(url: string): Promise<Db> {
   // connections are kept for half an hour of quiet (the default, 10 seconds, meant a cold connection for most visitors);
   // one bad plan must not hold a connection (and the writers' lock) for minutes
-  const pool = new pg.Pool({ ...PG_POOL, connectionString: url, statement_timeout: 30_000, idle_in_transaction_session_timeout: 60_000, idleTimeoutMillis: 30 * 60_000, max: Number(process.env.PG_POOL_MAX) || 10 });
+  const pool = new pg.Pool({ ...PG_POOL, application_name: PG_APP_NAME, connectionString: url, statement_timeout: 30_000, idle_in_transaction_session_timeout: 60_000, idleTimeoutMillis: 30 * 60_000, max: Number(process.env.PG_POOL_MAX) || 10 });
   pool.on('error', (e) => console.error('PostgreSQL connection lost:', e.message)); // an idle drop must not crash the API
   const r = await pool.query("select to_regclass('tenants') is not null as ok");
   if (!r.rows[0].ok) { await pool.end(); throw new Error('The PostgreSQL database is empty: copy the data first (npm run db:to-pg)'); }
   // newer code on an older schema would fail at random: refuse to start instead
   const meta = await pool.query("select value from codela_meta where key = 'migrations'");
   const applied = Math.max(0, ...(JSON.parse(meta.rows[0]?.value ?? '[]') as { created_at: number }[]).map((m) => Number(m.created_at)));
-  if (readJournal().some((e) => e.when > applied)) { await pool.end(); throw new Error('PostgreSQL schema is behind this version: stop the API and run `npm run db:pg -- upgrade <new-file.db>`'); }
+  if (readJournal().some((e) => e.when > applied)) { await pool.end(); throw new MigrationsPendingError('PostgreSQL schema is behind this version: stop every API instance and run `npm run db:pg -- upgrade <new-file.db>` (docs/PRODUCTION.md 7)'); }
   // the first statement on a new connection loads what PostgreSQL knows about `records` (hundreds of indexes): done here, not while a user waits
   await Promise.all(Array.from({ length: pool.options.max }, () => pool.query('insert into records select * from records where false'))); // reads and adds nothing
   return createPgDb(pool);

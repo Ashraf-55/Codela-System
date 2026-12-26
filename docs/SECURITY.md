@@ -23,7 +23,7 @@ Production dependencies: **0 vulnerabilities**. Dev tooling: 11 *moderate* advis
 * No account lockout / MFA / password reset / email verification (rate limiting only). Needs an email provider.
 * No CSP header on the web app (the design-token `<style>` is inline); add a nonce-based CSP before production.
 * `SameSite=Lax` cookies + CSRF token only; no origin check beyond that.
-* SQLite is single-writer; no encryption at rest (use disk encryption / move to a managed DB).
+* The database is not encrypted at rest by the app: use an encrypted disk or a managed PostgreSQL.
 * End-customer accounts (storefront buyers, students, booking customers) do not exist; public flows are code+phone based.
 * Sandbox billing must never be enabled in production (`PAYMENT_PROVIDER` unset ⇒ checkout returns 501).
 * Live payment provider, SMS/WhatsApp/email providers and SSL automation are **unverified/absent** (boundaries only).

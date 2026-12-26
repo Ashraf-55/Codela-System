@@ -1,7 +1,7 @@
 # Copy to /etc/systemd/system/, adjust User and WorkingDirectory, then: systemctl daemon-reload && systemctl enable --now codela-api
 [Unit]
 Description=Codela API
-After=network.target
+After=network.target postgresql.service
 
 [Service]
 Type=simple

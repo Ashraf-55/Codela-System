@@ -1,6 +1,6 @@
 # DATABASE
 
-Engine: SQLite (better-sqlite3) through Drizzle ORM. Schema: `packages/db/src/schema.ts`. Migrations: `packages/db/migrations` (0000–0018, additive; the journal and the SQL files are checked one-to-one by `schema-integrity.test.ts`). Details of every table: `DATABASE_SCHEMA.md`; audit: `DATABASE_AUDIT.md`.
+Engine: PostgreSQL in production (`DATABASE_URL`), SQLite (better-sqlite3) for development and tests, both through Drizzle ORM and the same queries (`packages/db/src/pg-db.ts` translates). Schema: `packages/db/src/schema.ts`. Migrations: `packages/db/migrations` (0000–0018, additive; the journal and the SQL files are checked one-to-one by `schema-integrity.test.ts`). Details of every table: `DATABASE_SCHEMA.md`; audit: `DATABASE_AUDIT.md`.
 
 * **Core platform tables** are relational: tenants, users, memberships, roles/permissions, sessions, products, plans, add-ons, subscriptions, billing invoices/transactions, manual payments, files, domains, tenant sites, notifications, outbox, audit logs, search index, platform staff and leads.
 * **Product business data** (patients, orders, shipments, ...) lives in ONE `records` table (`tenant_id`, `entity_type`, `code`, `unique_key`, JSON `data`). Every access is tenant-predicated; references, uniqueness, immutability and state machines are enforced in the product framework, and every tenant-owned table has an index starting with `tenant_id` (tested).

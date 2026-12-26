@@ -11,7 +11,7 @@ import { afterAll, describe, expect, it } from 'vitest';
  * both, a session and the sign-in limit are shared, the limit counts per visitor (X-Forwarded-For kept from the web app),
  * and the pool keeps serving when one instance stops.
  *
- * Database: MULTI_INSTANCE_DATABASE_URL (the PostgreSQL the launch runs on, once the PostgreSQL driver is in) is passed to both
+ * Database: MULTI_INSTANCE_DATABASE_URL (an EMPTY PostgreSQL database, what production runs on) is passed to both
  * processes as DATABASE_URL; without it both use one temporary SQLite file, which only stands in for it.
  * Caddy: CADDY_BIN or `caddy` on the PATH, version 2.7 or later (trusted_proxies); without one the Caddy part is skipped and says so.
  */
@@ -59,7 +59,7 @@ describe(`two API instances on one database (${dbEnv.DATABASE_URL ? 'DATABASE_UR
     pa = await freePort(); pb = await freePort();
     const early = api(pb, { MIGRATE_ON_START: '0' });
     expect(await early.exited).toBe(75);
-    expect(early.out.join('')).toMatch(/API not started yet: \d+ migration\(s\) .* are not applied yet/);
+    expect(early.out.join('')).toMatch(/API not started yet: (\d+ migration\(s\) .* are not applied yet|the PostgreSQL database is empty)/);
     a = api(pa, { MIGRATE_ON_START: '1' }); await up(`http://127.0.0.1:${pa}/api/v1/health`, a);
     b = api(pb, { MIGRATE_ON_START: '0' }); await up(`http://127.0.0.1:${pb}/api/v1/health`, b);
   }, 120_000);

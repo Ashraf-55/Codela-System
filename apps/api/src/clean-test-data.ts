@@ -2,7 +2,7 @@ import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { auditLogs, createDb, records, withTransaction } from '@codela/db';
 import { backupDatabase } from './backup';
-import { databaseFile, loadEnv, REPO_ROOT } from './env';
+import { databaseFile, loadEnv, REPO_ROOT, sqliteOnly } from './env';
 import { removeFromIndex } from './search';
 
 // Removes leftover test values from live accounts (plan 3.9 / 4.5), e.g. "hvgfgvbjn" in a property-type list.
@@ -11,7 +11,7 @@ import { removeFromIndex } from './search';
 //   npm run clean:test-data -- --names a,b --apply   explicit values (default: hvgfgvbjn)
 //   npm run clean:test-data -- --suspected           also list keyboard-mash looking names (review only, never deleted)
 // A record that another record points to is never deleted: it is reported so you can decide.
-loadEnv();
+loadEnv(); sqliteOnly('clean:test-data');
 const arg = (n: string) => process.argv.includes(n);
 const names = (process.argv.find((a, i) => process.argv[i - 1] === '--names') ?? 'hvgfgvbjn').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const apply = arg('--apply');

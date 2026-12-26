@@ -7,7 +7,7 @@ Internet → reverse proxy (Caddy/nginx, terminates HTTPS) → Next.js (`:3000`)
 ## 2. Environment (`.env`, see `.env.example`)
 `NODE_ENV=production`, `CSRF_SECRET` (≥ 32 random chars), `PAYMENT_PROVIDER=paymob` + Paymob keys, provider keys (Resend/Twilio/WhatsApp), `WEB_HOSTS` (your product domains), `ROOT_DOMAIN`, `API_URL=http://127.0.0.1:4000`.
 Proxy trust: API `TRUST_PROXY=loopback` (Next and API on the same host); Web `WEB_TRUST_PROXY_HOPS=1` when exactly one reverse proxy sits in front of Next.js. Wrong values either break rate limiting (all users share one IP) or let clients spoof IPs: test with two different clients.
-`PORTAL_REQUIRE_EMAIL_VERIFICATION` must stay on. Persist `DATABASE_FILE` and `UPLOAD_DIR` on a real disk outside the repo/web root.
+`PORTAL_REQUIRE_EMAIL_VERIFICATION` must stay on. `DATABASE_URL`: 3b. Persist `UPLOAD_DIR` on a real disk outside the repo/web root.
 
 ## 3. HTTPS / domains (Caddy example)
 ```
@@ -16,6 +16,19 @@ codela.example.com, *.codela.example.com {
 }
 ```
 Wildcard certificates need a DNS-challenge plugin. Tenant custom domains: DNS TXT verification exists in the product, but automatic certificate issuance for them is NOT implemented (use Caddy On-Demand TLS with an `ask` endpoint, or a CDN). Until configured, do not promise customers HTTPS on their own domains.
+
+## 3b. The database: PostgreSQL
+Production runs on PostgreSQL 16. Set `DATABASE_URL=postgres://codela:<password>@127.0.0.1:5432/codela` in `.env` (docker compose: only `POSTGRES_PASSWORD`). Without it the API runs on the SQLite file and says so in the log: that is for development.
+- **New server:** `sudo -u postgres createuser -P codela && sudo -u postgres createdb -O codela codela`. The first start of the API sets up the empty database. The search index needs the `pg_trgm` extension (package `postgresql-contrib`; a database owner may create it); without it search works, slowly.
+- **Moving existing SQLite data:** stop the API, `npm run db:to-pg -- data/codela.db` (compares every table and every business, and writes nothing if one differs), then start. If the SQLite file still holds businesses and the PostgreSQL database is empty, the API refuses to start.
+- **Back to SQLite:** `npm run db:pg -- backup <new-file.db>` writes a verified SQLite file.
+- **Keep it private:** listen on localhost or a private network, never the internet; the disk encryption of 5.2 applies to PostgreSQL's data folder.
+
+| | Status |
+|---|---|
+| The whole test suite; two servers started on one empty database; first start, encrypted backup, restore into another database, upgrade | Runs in the `postgres` workflow on every change to the API or the database (`scripts/pg-backup-drill.sh`) |
+| Browser tests (227 passed, 3 need a platform admin account) and the load test (100,000 records, 200 users, 9 of 9) | Run by hand on 2026-12-26 |
+| `docker-compose.yml` with its PostgreSQL service, and a real server | **Never run**: no Docker here and no server yet |
 
 ## 4. Build & run
 ```
@@ -41,7 +54,7 @@ With `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_AC
 1. Copy the archive to the machine (from `data/backups` or the bucket) and the private key file (only for the restore; delete it afterwards).
 2. `npm run restore -- codela-YYYYMMDD-HHMMSS.tar.age data/restored/codela.db --uploads data/restored/uploads --identity /path/codela-backup-key.txt`
    It decrypts, then checks **before writing anything**: every hash in the manifest, the database integrity check, every row count per table and per company, and every file. A wrong key, a damaged or changed archive stops it with nothing written. It writes only to a **new** database file and a **new** (or empty) uploads folder.
-3. Stop the API, point `DATABASE_FILE` and `UPLOAD_DIR` at the restored ones, start the API, sign in and open a few records.
+3. Stop the API, move the restored database into an EMPTY PostgreSQL database (`npm run db:to-pg -- data/restored/codela.db`), point `DATABASE_URL` and `UPLOAD_DIR` at the restored ones, start the API, sign in and open a few records. (On SQLite: point `DATABASE_FILE` at the restored file.)
 Older single-file backups (`codela-*.db`) still restore with `npm run restore -- <file.db> <new.db>`.
 Rehearse once a month on a staging machine: `npx tsx scripts/restore-drill.mts` runs the whole cycle (demo data → backup → restore → compare) and also downloads the archive back from the bucket when `BACKUP_S3_*` is set.
 
@@ -60,8 +73,8 @@ Rehearse once a month on a staging machine: `npx tsx scripts/restore-drill.mts` 
 
 ### 5.3a Disaster recovery (the server is lost)
 1. New server: install as in §4, put the same `.env` on it (keep a copy of `.env` and the backup key **off** the server, e.g. in a password manager — without the key the backups cannot be opened).
-2. Download the latest archive from the bucket and restore it as in §5.1 (new locations only), point `DATABASE_FILE` / `UPLOAD_DIR` at them.
-3. Start the API (it applies any pending migration, with its own pre-migration backup), then the web app, then switch DNS.
+2. Download the latest archive from the bucket and restore it as in §5.1 (new locations only), move it into the new, empty PostgreSQL with `npm run db:to-pg` and point `UPLOAD_DIR` at the files.
+3. Start the API, then the web app, then switch DNS.
 4. Check: every business owner can sign in and a stored file opens.
 
 `npm run dr:drill` rehearses steps 2–4 on a copy: it backs up, writes a change **after** the backup, restores into new folders, starts a fresh API on the restored copy, signs in every demo business, downloads a restored file and compares its bytes, and confirms the later change is gone (that is the data you lose). It writes the measured times to `DR_REPORT` (default: the drill folder).
@@ -75,6 +88,9 @@ Rehearse once a month on a staging machine: `npx tsx scripts/restore-drill.mts` 
 | A real server rebuild, DNS switch | **Never run**: no production servers yet |
 
 ### 5.4 Database upgrades and rollback (plan M-3)
+**On PostgreSQL:** after deploying code with new migrations, stop every API instance and run `npm run db:pg -- upgrade data/backups/upgrade-<date>.db`, then start. It refuses while an API is connected, keeps the previous data as schema `codela_old_…` until you drop it, and leaves PostgreSQL unchanged if anything differs. The API does not start on an older schema (exit 75, with this instruction in the log). The whole database is copied, so the pause grows with it: rehearse it on a restored backup first. To go back: restore the backup taken before the upgrade, with the older code.
+
+**On SQLite:**
 - On start, the API compares the migrations it ships with the ones already applied (`__drizzle_migrations`). When a database that already has data is about to get new migrations, it first writes `codela-premigrate-YYYYMMDD-HHMMSS-at-<last migration>.db` to `BACKUP_DIR` (integrity-checked, after a free-space check; the newest `BACKUP_KEEP` are kept) and logs `pre-migration backup written`.
 - If that copy cannot be made (disk full, folder not writable) **the API does not start** and no migration is applied. The log line reads `API not started: pre-migration backup failed: … pending migration(s) (…) were NOT applied`. Fix the cause and start again.
 - Every push tests the upgrade from demo snapshots of older versions (`packages/db/test/snapshots/`, demo data only): all later migrations apply, no table loses rows, `PRAGMA integrity_check` is `ok`, `foreign_key_check` is empty, and the ten demo owners sign in. New migrations that `DROP`, `DELETE`, or `UPDATE` without `WHERE` fail the tests unless the owner approved them and the statement carries `-- migration-approved: <who, when, why>`.
@@ -112,14 +128,14 @@ Several API processes can serve the same database behind Caddy (`deploy/Caddyfil
 |---|---|
 | Shared rate-limit counters, window reset, pruning; two app instances sharing one sign-in limit; sessions valid on the other instance; the non-migrating instance refusing to start while a migration is pending | Passed in Vitest on every push (`rate-limit-store.test.ts`, `multi-instance.test.ts` part 1) |
 | Two real API processes behind Caddy 2.10.2 (`deploy/Caddyfile.api-pool`): both answer, one session, the 31st wrong sign-in from one visitor is refused across both while another visitor is not, the pool keeps answering after one instance stops | Passed locally and in the `multi-instance` job of the `restore-drill` workflow. The same test fails with `RATE_LIMIT_STORE=memory` (the 31st attempt gets through) |
-| The same on **PostgreSQL** | Run by hand on 2026-12-25: two API processes on one PostgreSQL 16 shared the session, and 10 simultaneous bookings of one slot (5 rounds) gave one booking each time. The first case of `multi-instance.test.ts` fails there: it waits for an instance to refuse a database that is not migrated, and a database filled by `db:to-pg` is already up to date. On PostgreSQL the refusal is in `openPgDb` (older schema: does not start, asks for `npm run db:pg -- upgrade`) |
+| The same on **PostgreSQL** | Two servers on one empty database, one sets it up and the other waits: `postgres` workflow. By hand (2026-12-26): one session on both, and 10 simultaneous bookings of one slot gave one booking each time. The part behind Caddy has **not** been run on PostgreSQL |
 | Instances on **separate machines** / your production servers | **Never run**: no servers yet |
 
 ## 6. Logging & monitoring
 The API logs unhandled errors to stdout (`[api] unhandled error METHOD path message`, no bodies/secrets); collect with journald/pm2 logs. No error-tracking service (Sentry etc.) is integrated; add one if needed.
 
 ## 7. Upgrade procedure
-Back up (`npm run backup`) → `git pull`/new zip → `npm ci` → `npm run check` → restart API (migrations run on start, after an automatic pre-migration copy; 5.4) → restart web. Rollback: 5.4.
+Back up (`npm run backup`) → `git pull`/new zip → `npm ci` → `npm run check` → stop the API → `npm run db:pg -- upgrade …` when the API says the schema is behind (5.4) → start the API → restart web. Rollback: 5.4.
 
 ## 8. Go-live checklist
 - [ ] Staging run of `npm run check` and a manual walk-through
@@ -136,8 +152,8 @@ Back up (`npm run backup`) → `git pull`/new zip → `npm ci` → `npm run chec
 Set `SENTRY_DSN` (Sentry, GlitchTip or self-hosted). Without it nothing is sent. The API reports unhandled 5xx errors, `unhandledRejection` and `uncaughtException`; the web app reports server-side render / route-handler errors (`instrumentation.ts`). Only error type, scrubbed message (e-mails, tokens, query strings removed), stack, method and path leave the server — never headers, cookies or bodies. Identical errors are sent at most once a minute, max 30 a minute. This is a small Sentry-protocol client, not the official SDK (no breadcrumbs / traces). Not verified against a live Sentry project.
 
 ## Running it (pick one)
-* **Docker:** `cp .env.example .env` (fill CSRF_SECRET etc.), `DOMAIN=app.example.com ROOT_DOMAIN=example.com docker compose up -d --build`. Caddy gets HTTPS certificates for `DOMAIN` automatically; tenant subdomains need a wildcard certificate (DNS challenge, see `deploy/Caddyfile`). Data lives in the `codela-data` volume.
+* **Docker:** `cp .env.example .env` (fill CSRF_SECRET etc.), `DOMAIN=app.example.com ROOT_DOMAIN=example.com docker compose up -d --build`. Caddy gets HTTPS certificates for `DOMAIN` automatically; tenant subdomains need a wildcard certificate (DNS challenge, see `deploy/Caddyfile`). Data lives in the `codela-pg` (database) and `codela-data` (files, backups) volumes.
 * **pm2:** `npm ci && npm run build && pm2 start deploy/ecosystem.config.cjs && pm2 save && pm2 startup`.
 * **systemd:** copy `deploy/systemd/*` to `/etc/systemd/system/`, edit `User` / `WorkingDirectory`, `systemctl enable --now codela-api codela-web codela-backup.timer`.
-* Always: ONE api instance (SQLite), a reverse proxy in front (`TRUST_PROXY=1`, `WEB_TRUST_PROXY_HOPS=1`), `BACKUP_AGE_RECIPIENT` + `BACKUP_S3_*` set so backups leave the machine encrypted (5).
+* Always: `DATABASE_URL` set (3b), a reverse proxy in front (`TRUST_PROXY=1`, `WEB_TRUST_PROXY_HOPS=1`), `BACKUP_AGE_RECIPIENT` + `BACKUP_S3_*` set so backups leave the machine encrypted (5).
 * None of these files was executed in the authoring environment (no Docker, no network). Treat the first deployment as the test and read the logs.
