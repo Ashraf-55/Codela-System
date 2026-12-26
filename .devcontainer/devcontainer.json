@@ -1,0 +1,11 @@
+// "Try Codela in the browser": GitHub Codespaces builds this, fills ten demo businesses and opens the website. For trying only, never production.
+{
+  "name": "Codela trial",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22-bookworm",
+  "hostRequirements": { "cpus": 2, "memory": "8gb" },
+  "updateContentCommand": "bash scripts/try-online.sh prepare",
+  "postStartCommand": "bash scripts/try-online.sh start",
+  "waitFor": "postStartCommand",
+  "forwardPorts": [3000],
+  "portsAttributes": { "3000": { "label": "Codela", "onAutoForward": "openBrowser" }, "4000": { "label": "API (internal)", "onAutoForward": "ignore" } }
+}

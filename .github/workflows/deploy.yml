@@ -3,7 +3,7 @@ name: deploy
 on:
   workflow_dispatch:
   push:
-    paths: ['deploy/**', 'Dockerfile', '.dockerignore', 'docker-compose.yml', 'package-lock.json', '.github/workflows/deploy.yml']
+    paths: ['deploy/**', 'Dockerfile', '.dockerignore', 'docker-compose.yml', '.devcontainer/**', 'scripts/try-online.sh', 'package-lock.json', '.github/workflows/deploy.yml']
 permissions:
   contents: read
 jobs:
@@ -38,3 +38,21 @@ jobs:
           sudo docker compose exec -T api sh -c 'ls -l /app/data/backups/*.tar.age'
       - if: failure()
         run: sudo docker compose logs --tail 200
+  trial: # the copy people open in GitHub Codespaces
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - run: npx -y @devcontainers/cli@0 up --workspace-folder . --remote-env CODESPACE_NAME=trial
+      - name: The website answers on its Codespaces address and every demo business signs in
+        run: |
+          cat > /tmp/t.sh <<'T'
+          set -e
+          h='host: trial-3000.app.github.dev'
+          curl -sf -H "$h" http://127.0.0.1:3000/login | grep -q '<form'
+          for p in medical realestate ecommerce restaurant automotive learning construction booking fleet business; do
+            curl -sf -o /dev/null -H "$h" -H 'content-type: application/json' -d "{\"email\":\"demo-$p@demo.local\",\"password\":\"Demo-Pass-2026!\"}" http://127.0.0.1:3000/api/v1/auth/login
+            echo "$p ok"
+          done
+          T
+          npx -y @devcontainers/cli@0 exec --workspace-folder . bash -c "$(cat /tmp/t.sh)"
