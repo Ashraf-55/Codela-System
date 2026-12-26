@@ -3,7 +3,7 @@ import pg from 'pg';
 import { afterAll } from 'vitest';
 import type { Db } from '../packages/db/src/client';
 import { setDbFactory } from '../packages/db/src/client';
-import { createPgDb } from '../packages/db/src/pg-db';
+import { createPgDb, PG_POOL } from '../packages/db/src/pg-db';
 import { migrateToPg } from '../packages/db/src/pg-migrate';
 
 const url = process.env.TEST_PG_URL!;
@@ -19,7 +19,7 @@ setDbFactory((open, file) => {
   const known = byFile.get(file); if (known) return known;
   const template = open(); const name = `t_${process.pid}_${Math.random().toString(36).slice(2, 10)}`;
   used.push(name);
-  const pool = new pg.Pool({ connectionString: url, options: `-c search_path=${name}`, max: 4, idleTimeoutMillis: 100, allowExitOnIdle: true });
+  const pool = new pg.Pool({ ...PG_POOL, connectionString: url, options: `-c search_path=${name}`, max: 4, idleTimeoutMillis: 100, allowExitOnIdle: true });
   let ready: Promise<unknown> | undefined;
   const init = () => (ready ??= (async () => {
     const c = await pool.connect();

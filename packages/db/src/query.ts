@@ -96,6 +96,9 @@ export async function withTransaction<T>(db: Db, fn: (tx: Db) => T | Promise<T>)
   }
 }
 
+/** Is this async call chain inside a withTransaction? Such code must not wait for another request (that one may be waiting for its turn). */
+export const inTransaction = (db: Db): boolean => { const h = pgOf(db); return h ? !!h.tx.getStore() : scope.getStore()?.client === db.$client; };
+
 /** A unique-key violation, on either database (the PostgreSQL error arrives wrapped, as the cause). */
 export function isUniqueViolation(e: unknown): boolean {
   const x = e as { message?: string; cause?: { code?: string } } | undefined;

@@ -140,7 +140,7 @@ export async function createRecord(c: Ctx, def: EntityDef, input: unknown, opts:
       await def.afterSave?.(ctx, { action: 'create', record: rec });
       await syncParty(db, c.tenantId, def.key, rec);
       await db.insert(auditLogs).values({ action: 'record.created', tenantId: c.tenantId, actorId: c.userId, entity: def.key, entityId: rec.id });
-      const created = (await getRecord(db, c.tenantId, rec.id))!; // webhooks and automation rules, same transaction; a rule may have changed the record
+      const created = def.afterSave ? (await getRecord(db, c.tenantId, rec.id))! : rec; // webhooks and automation rules, same transaction; a hook or a rule may have changed the record
       return await recordEvent(c, db, def, 'created', created) ? (await getRecord(db, c.tenantId, rec.id))! : created;
     });
   } catch (e) { throw isUniqueViolation(e) ? new HttpError(409, 'CONFLICT', `${def.labelEn} already exists`) : e; }
@@ -172,7 +172,7 @@ export async function updateRecord(c: Ctx, def: EntityDef, id: string, input: un
       await def.afterSave?.(ctx, { action: 'update', record: rec, previous: existing });
       await syncParty(db, c.tenantId, def.key, rec);
       await db.insert(auditLogs).values({ action: 'record.updated', tenantId: c.tenantId, actorId: c.userId, entity: def.key, entityId: id });
-      const updated = (await getRecord(db, c.tenantId, id))!;
+      const updated = def.afterSave ? (await getRecord(db, c.tenantId, id))! : rec;
       return await recordEvent(c, db, def, 'updated', updated, existing) ? (await getRecord(db, c.tenantId, id))! : updated;
     });
   } catch (e) { throw isUniqueViolation(e) ? new HttpError(409, 'CONFLICT', `${def.labelEn} already exists`) : e; }

@@ -1,6 +1,6 @@
 import { countActiveKeys } from './connect/api-keys';
 import { and, count, eq, inArray } from 'drizzle-orm';
-import { automationRules, webhookEndpoints, addOns, customers, records, memberships, plans, subscriptionEvents, subscriptions, tenantAddOns, tenants, type Db, getOne } from '@codela/db';
+import { automationRules, webhookEndpoints, addOns, customers, records, memberships, plans, subscriptionEvents, subscriptions, tenantAddOns, tenants, type Db, getOne, inTransaction } from '@codela/db';
 import { accessLevel, tick, type Sub, type SubStatus } from '@codela/shared';
 import { HttpError } from './errors';
 
@@ -71,17 +71,28 @@ export async function assertWritable(db: Db, tenantId: string) {
 }
 /** Records used per business, between exact counts: every passed check adds to it, so it never runs behind this process's own writes.
  *  Counting every record of a big business on each write was the largest cost of a write (plan 4.4); near the limit, or after 30s, it is counted exactly again. */
+/** The count under way per business: people saving at the same moment share one instead of each counting everything. */
+const counting = new Map<string, Promise<unknown>>();
 const recordEstimate = new Map<string, { n: number; at: number }>();
 const ESTIMATE_MS = 30_000; const NEAR = 0.95;
 export async function assertWithinLimit(db: Db, tenantId: string, key: LimitKey, adding = 1) {
   const e = await getEntitlements(db, tenantId, new Date(), 'none'); // limits only; the count below is the one that matters
   const limit = e.limits[key];
   if (typeof limit !== 'number') return;
-  const est = key === 'maxRecords' ? recordEstimate.get(tenantId) : undefined; const now = Date.now();
-  if (est && now - est.at < ESTIMATE_MS && est.n + adding <= limit * NEAR) { est.n += adding; return; }
-  const used = (await usage(db, tenantId, key))[key];
-  if (used + adding > limit) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', `Plan limit reached for ${LIMIT_NAMES[key]} (${limit}). Upgrade your plan or add an add-on.`);
-  if (key === 'maxRecords') recordEstimate.set(tenantId, { n: used + adding, at: now });
+  const fits = () => {
+    const est = key === 'maxRecords' ? recordEstimate.get(tenantId) : undefined;
+    if (!est || Date.now() - est.at >= ESTIMATE_MS || est.n + adding > limit * NEAR) return false;
+    est.n += adding; return true;
+  };
+  if (fits()) return;
+  const underWay = key === 'maxRecords' && !inTransaction(db) ? counting.get(tenantId) : undefined;
+  if (underWay) { await underWay.catch(() => undefined); if (fits()) return; } // near the limit everybody still counts exactly
+  const counted = usage(db, tenantId, key).then((u) => {
+    const n = u[key]!; if (key === 'maxRecords' && n + adding <= limit) recordEstimate.set(tenantId, { n: n + adding, at: Date.now() });
+    return n;
+  });
+  if (key === 'maxRecords' && !counting.has(tenantId)) { counting.set(tenantId, counted); const done = () => { counting.delete(tenantId); }; counted.then(done, done); }
+  if ((await counted) + adding > limit) throw new HttpError(403, 'PLAN_LIMIT_EXCEEDED', `Plan limit reached for ${LIMIT_NAMES[key]} (${limit}). Upgrade your plan or add an add-on.`);
 }
 export const tenantProduct = async (db: Db, tenantId: string) => (await getOne(db.select({ p: tenants.productSlug }).from(tenants).where(eq(tenants.id, tenantId))))?.p;
 

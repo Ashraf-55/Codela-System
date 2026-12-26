@@ -51,18 +51,35 @@ function inTurn<T>(client: pg.PoolClient, job: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/** Every pool uses this: statements already sent do not wait for each other's answers (a write travels with its savepoint in one trip). */
+export const PG_POOL = { pipeline: true };
+
+/**
+ * `records` carries one partial index per searchable field (hundreds), and planning any query on it looks at all of them (about 2 ms).
+ * A lookup or change by id is always the same plan, so it is prepared once per connection. Other queries keep a plan for their own values.
+ */
+const byId = new Map<string, string>();
+export function preparedName(text: string): string | undefined {
+  const known = byId.get(text); if (known) return known;
+  if (byId.size >= 100 || !/^\s*(select|update)\b/i.test(text) || !/\bwhere \(?"records"\."id" = \$\d+( and "records"\."tenant_id" = \$\d+)?\)?(\s+(limit|returning)\b[^()]*)?\s*$/i.test(text) || !/^\s*(select [^()]* from|update) "records"/i.test(text)) return undefined;
+  const name = `rec_${byId.size}`; byId.set(text, name); return name;
+}
+
 export function createPgDb(pool: pg.Pool, ready: Promise<unknown> = Promise.resolve()): Db {
   const tx = new AsyncLocalStorage<pg.PoolClient>();
   const send = async (text: string, params: unknown[], array: boolean) => {
     await ready;
-    const run = (on: pg.Pool | pg.PoolClient) => on.query({ text: toPg(text, params), values: params, types, ...(array ? { rowMode: 'array' } : {}) } as pg.QueryConfig);
+    const sqlText = toPg(text, params); const name = preparedName(sqlText);
+    const run = (on: pg.Pool | pg.PoolClient) => on.query({ text: sqlText, values: params, types, ...(name ? { name } : {}), ...(array ? { rowMode: 'array' } : {}) } as pg.QueryConfig);
     const client = tx.getStore();
     if (!client) return run(pool);
     if (!/^\s*(insert|update|delete)\b/i.test(text)) return inTurn(client, () => run(client));
     // PostgreSQL aborts the whole transaction on an error the code catches (a duplicate key); SQLite does not
     return inTurn(client, async () => {
-      await client.query('savepoint w');
-      try { const r = await run(client); await client.query('release savepoint w'); return r; } catch (e) { await client.query('rollback to savepoint w'); throw e; }
+      const [, r, released] = await Promise.allSettled([client.query('savepoint w'), run(client), client.query('release savepoint w')]);
+      if (released.status === 'rejected') await client.query('rollback to savepoint w');
+      if (r.status === 'rejected') throw r.reason;
+      return r.value;
     });
   };
   const db = drizzle(async (text, params, method) => {
@@ -91,21 +108,25 @@ export async function pgTransaction<T>(db: Db, pool: pg.Pool, fn: (tx: Db) => T 
   const client = cur ?? await pool.connect();
   const [open, ok, undo] = cur ? ['savepoint s', 'release savepoint s', 'rollback to savepoint s'] : ['begin', 'commit', 'rollback'];
   try {
-    await client.query(open);
-    if (!cur) {
-      const tenant = writerScope.getStore();
-      // one statement: the schema-wide lock (shared inside a scope, exclusive outside), then the business's own lock
-      if (tenant) await client.query('select pg_advisory_xact_lock_shared(hashtext(current_schema()), 0), pg_advisory_xact_lock(hashtext(current_schema()), hashtext($1))', [tenant]);
-      else await client.query('select pg_advisory_xact_lock(hashtext(current_schema()), 0)');
-    }
-    try { const out = await h.tx.run(client, async () => await fn(db)); await queues.get(client); await client.query(ok); return out; } catch (e) { await queues.get(client); await client.query(undo); throw e; }
+    try {
+      if (cur) await client.query(open);
+      else {
+        const tenant = writerScope.getStore();
+        // one statement: the schema-wide lock (shared inside a scope, exclusive outside), then the business's own lock
+        await Promise.all([client.query(open), tenant
+          ? client.query('select pg_advisory_xact_lock_shared(hashtext(current_schema()), 0), pg_advisory_xact_lock(hashtext(current_schema()), hashtext($1))', [tenant])
+          : client.query('select pg_advisory_xact_lock(hashtext(current_schema()), 0)')]);
+      }
+      const out = await h.tx.run(client, async () => await fn(db)); await queues.get(client); await client.query(ok); return out;
+    } catch (e) { await queues.get(client); await client.query(undo); throw e; } // also when the lock was not granted in time: the connection goes back clean
   } finally { if (!cur) client.release(); }
 }
 
 /** Open a PostgreSQL database that `db:to-pg` already filled. It never creates or upgrades a schema. */
 export async function openPgDb(url: string): Promise<Db> {
+  // connections are kept for half an hour of quiet (the default, 10 seconds, meant a cold connection for most visitors);
   // one bad plan must not hold a connection (and the writers' lock) for minutes
-  const pool = new pg.Pool({ connectionString: url, statement_timeout: 30_000, idle_in_transaction_session_timeout: 60_000, max: Number(process.env.PG_POOL_MAX) || 10 });
+  const pool = new pg.Pool({ ...PG_POOL, connectionString: url, statement_timeout: 30_000, idle_in_transaction_session_timeout: 60_000, idleTimeoutMillis: 30 * 60_000, max: Number(process.env.PG_POOL_MAX) || 10 });
   pool.on('error', (e) => console.error('PostgreSQL connection lost:', e.message)); // an idle drop must not crash the API
   const r = await pool.query("select to_regclass('tenants') is not null as ok");
   if (!r.rows[0].ok) { await pool.end(); throw new Error('The PostgreSQL database is empty: copy the data first (npm run db:to-pg)'); }
@@ -113,5 +134,7 @@ export async function openPgDb(url: string): Promise<Db> {
   const meta = await pool.query("select value from codela_meta where key = 'migrations'");
   const applied = Math.max(0, ...(JSON.parse(meta.rows[0]?.value ?? '[]') as { created_at: number }[]).map((m) => Number(m.created_at)));
   if (readJournal().some((e) => e.when > applied)) { await pool.end(); throw new Error('PostgreSQL schema is behind this version: stop the API and run `npm run db:pg -- upgrade <new-file.db>`'); }
+  // the first statement on a new connection loads what PostgreSQL knows about `records` (hundreds of indexes): done here, not while a user waits
+  await Promise.all(Array.from({ length: pool.options.max }, () => pool.query('insert into records select * from records where false'))); // reads and adds nothing
   return createPgDb(pool);
 }
