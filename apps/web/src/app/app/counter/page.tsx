@@ -5,7 +5,7 @@ import { intlTag } from '@codela/shared/src/locales';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney } from '@/lib/i18n';
 import { Loading, useApp, useAsync, type Rec } from '@/components/app/AppShell';
-import { dropQueued, enqueueSale, findOffline, isNetworkError, loadCatalog, queued, refreshCatalog, searchParts, syncQueued, type CatalogPart, type QueuedSale } from '@/lib/offline-counter';
+import { dropQueued, enqueueSale, findOffline, isNetworkError, loadCatalog, namedLike, queued, refreshCatalog, searchParts, syncQueued, type CatalogPart, type QueuedSale } from '@/lib/offline-counter';
 
 interface Alt { id: string; sku: string; name: string; price: number; inStock: boolean }
 interface Found { id: string; sku: string; name: string; price: number; wholesalePrice: number | null; stock: number; shelf?: string; alternatives?: Alt[] }
@@ -51,12 +51,15 @@ export default function Counter() {
     e.preventDefault(); const c = code.trim(); if (!c) return; setMsg(null); const clear = () => { setCode((x) => (x.trim() === c ? '' : x)); input.current?.focus(); }; // whatever was typed or scanned meanwhile stays
     const done = (p: Found) => { add(p); clear(); };
     const local = () => { const p = findOffline(slug, c); if (p) { setOnline(false); done(p); return true; } return false; };
-    // not a code: one part with this name is added, several stay in the list to choose from
-    const byName = () => { if (found.length === 1) { void pick(found[0]); clear(); return true; } if (found.length > 1) { setMsg({ ok: true, text: t('اختر القطعة من القائمة.', 'Choose the part from the list.') }); return true; } return false; };
+    // not a code: the one part with this name is added, anything less certain stays in the list to choose from
+    const byName = () => { if (found.length === 1 && namedLike(found[0], c)) { void pick(found[0]); clear(); return true; } if (found.length) { setMsg({ ok: true, text: t('اختر القطعة من القائمة.', 'Choose the part from the list.') }); return true; } return false; };
     if (!navigator.onLine && (local() || byName())) return;
+    // the copy on this device knows the code or the name: no need to ask the server whether it exists. Digits may be a new barcode, so those are asked first
+    const known = findOffline(slug, c); if (known) { void pick(known); return clear(); }
+    if (!/\p{N}/u.test(c) && byName()) return;
     try {
       done((await api<Found>(`/tenant/auto/lookup?code=${encodeURIComponent(c)}`)).data);
-    } catch (x) { const missing = x instanceof ApiError && x.status === 404; if (isNetworkError(x) && local()) return; if ((missing || isNetworkError(x)) && byName()) return; setMsg({ ok: false, text: missing ? t('لا توجد قطعة بهذا الاسم أو الكود.', 'No part with this name or code.') : (x as Error).message }); }
+    } catch (x) { const missing = x instanceof ApiError && x.status === 404; if (isNetworkError(x) && local()) return; if ((missing || isNetworkError(x)) && byName()) return; setMsg({ ok: false, text: missing ? /^PM-\d+$/i.test(c) ? t(`${c} رقم حركة مخزون وليس كود قطعة. ابحث باسم القطعة أو كودها.`, `${c} is a stock movement number, not a part code. Search by the part's name or code.`) : t('لا توجد قطعة بهذا الاسم أو الكود.', 'No part with this name or code.') : (x as Error).message }); }
   }
   async function sell() {
     setBusy(true); setMsg(null);

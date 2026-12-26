@@ -13,7 +13,8 @@ export const loadCatalog = (slug: string) => read<{ at: string; parts: CatalogPa
 export async function refreshCatalog(slug: string) { const r = await api<CatalogPart[]>('/tenant/auto/catalog'); const c = { at: new Date().toISOString(), parts: r.data }; write(ck(slug), c); return c; }
 export function findOffline(slug: string, code: string): CatalogPart | undefined {
   const c = loadCatalog(slug); const x = code.trim(); if (!c || !x) return undefined;
-  return c.parts.find((p) => p.codes.includes(x)) ?? c.parts.find((p) => p.sku === x) ?? c.parts.find((p) => p.oemNumber === x);
+  const exact = c.parts.find((p) => p.codes.includes(x)) ?? c.parts.find((p) => p.sku === x) ?? c.parts.find((p) => p.oemNumber === x); if (exact) return exact;
+  const low = x.toLowerCase(), same = c.parts.filter((p) => [p.sku, p.oemNumber, ...p.codes].some((v) => String(v ?? '').toLowerCase() === low)); return same.length === 1 ? same[0] : undefined; // "of-100" is OF-100
 }
 /** Arabic is typed in several ways: أ إ آ ا, ى ي, ة ه, with or without marks. All of them find the same part. */
 const plain = (v: unknown) => String(v ?? '').toLowerCase().normalize('NFKD').replace(/\p{M}|\u0640/gu, '').replace(/\u0649/g, '\u064a').replace(/\u0629/g, '\u0647').trim();
@@ -22,6 +23,8 @@ export function searchParts(parts: CatalogPart[], text: string): CatalogPart[] {
   const words = plain(text).split(/\s+/).filter(Boolean);
   return parts.filter((p) => { const hay = [p.name, p.sku, p.oemNumber, ...p.codes].map(plain).join(' '); return words.every((w) => hay.includes(w)); }).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
 }
+/** Is this text part of the part's name (and not of a code)? Only then may Enter add it without a second look: half a barcode must never pick a part. */
+export const namedLike = (p: CatalogPart, text: string) => plain(text).split(/\s+/).every((w) => plain(p.name).includes(w));
 /** What this device already sold offline comes off its copy of the stock, so the next offline sale sees what is really left. */
 function takeFromCatalog(slug: string, lines: { partId: string; qty: number }[]) {
   const c = loadCatalog(slug); if (!c) return;
