@@ -3,6 +3,7 @@ import { Icon } from '@/components/site2/Icon';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
+import { safeEmbed } from '@/lib/map-embed';
 
 export interface Doc { id: string; name: string; bio?: string; specialtyId?: string; consultationFee?: number; image?: string; branchId?: string }
 export interface Branch { id: string; name: string; address?: string; phone?: string; hours?: string; mapUrl?: string; mapEmbedUrl?: string }
@@ -14,7 +15,6 @@ interface Art { id: string; title: string; summary?: string; body: string }
 const DAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']; const DAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const today = () => new Date().toISOString().slice(0, 10);
 const safePhoto = (u?: string) => (u && (/^https:\/\//.test(u) || /^\/api\/v1\/public\/files\/[0-9a-f-]{36}$/.test(u)) ? u : undefined);
-const safeEmbed = (u?: string) => (u && /^https:\/\/www\.google\.com\/maps\/embed\?[^\s"'<>]+$/.test(u) ? u : undefined);
 const L = (locale: Locale) => (ar: string, en: string) => (locale === 'ar' ? ar : en);
 
 function Avatar({ d, size = 72 }: { d: Doc; size?: number }) {

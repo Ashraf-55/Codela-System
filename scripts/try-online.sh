@@ -12,10 +12,10 @@ case "${1:-}" in
   prepare)
     npm ci; NODE_ENV=production npm run build; mkdir -p data/try; npm run -s seed:demo ;;
   start)
-    up 4000/api/v1/ready || setsid nohup npm run start:api > data/try/api.log 2>&1 < /dev/null &
+    mkdir -p data/try; up 4000/api/v1/ready || setsid nohup npm run start:api > data/try/api.log 2>&1 < /dev/null &
     up 3000/login || NODE_ENV=production setsid nohup npm run start:web > data/try/web.log 2>&1 < /dev/null &
     for _ in $(seq 60); do up 4000/api/v1/ready && up 3000/login && break; sleep 1; done
-    up 3000/login && up 4000/api/v1/ready || { tail -30 data/try/api.log data/try/web.log; exit 1; }
+    up 3000/login && up 4000/api/v1/ready || { tail -n 30 data/try/api.log data/try/web.log; exit 1; }
     [ "$host" = localhost ] && url=http://localhost:3000 || url="https://$host"
     printf '\nCodela: %s/login\nE-mail: demo-medical@demo.local (or demo-restaurant, demo-ecommerce, demo-realestate, ...)\nPassword: Demo-Pass-2026!\n' "$url" ;;
   *) echo "usage: scripts/try-online.sh prepare|start"; exit 2 ;;

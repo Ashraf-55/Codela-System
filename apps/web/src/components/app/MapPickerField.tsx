@@ -27,7 +27,7 @@ export function MapPickerField({ lat, lng, onPick }: { lat: string; lng: string;
   return (
     <div className="stack" style={{ gridColumn: '1 / -1', gap: 6 }}>
       <b>{ar ? 'الموقع على الخريطة' : 'Location on the map'}</b>
-      <div ref={el} role="application" aria-label={ar ? 'اضغط على الخريطة لتحديد الموقع' : 'Click the map to set the location'} data-testid="map-picker" style={{ height: 260, borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border)' }} />
+      <div ref={el} role="application" aria-label={ar ? 'اضغط على الخريطة لتحديد الموقع' : 'Click the map to set the location'} data-testid="map-picker" style={{ isolation: 'isolate', height: 260, borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border)' }} />
       <span className="hint">{has ? `${lat}, ${lng}` : ar ? 'اضغط على الخريطة لتحديد المكان (اختياري)' : 'Click the map to place the pin (optional)'}</span>
     </div>
   );

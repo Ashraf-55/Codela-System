@@ -6,6 +6,7 @@ import { ApiError, api } from '@/lib/api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
 import dynamic from 'next/dynamic';
 import { validCoord } from '@/lib/coord';
+import { safeEmbed } from '@/lib/map-embed';
 
 interface Named { id: string; name: string }
 export interface EProject { id: string; name: string; locationId?: string; developer?: string; description?: string; status?: string; deliveryDate?: string }
@@ -14,9 +15,9 @@ interface Prop { id: string; title: string; purpose: 'sale' | 'rent'; typeId?: s
 interface Unit { id: string; projectId: string; unitNumber: string; floor?: number; area?: number; bedrooms?: number; bathrooms?: number; price?: number }
 type Target = { kind: 'propertyId' | 'unitId'; id: string; label: string };
 const EstateMap = dynamic(() => import('@/components/EstateMap').then((m) => m.EstateMap), { ssr: false }); // the map library and its styles load only when the map is opened
+const PlaceMap = dynamic(() => import('@/components/EstateMap').then((m) => m.PlaceMap), { ssr: false });
 const L = (locale: Locale) => (ar: string, en: string) => (locale === 'ar' ? ar : en);
 const safeImg = (u?: string) => (u && (/^https:\/\//.test(u) || /^\/api\/v1\/public\/files\/[0-9a-f-]{36}$/.test(u)) ? u : undefined);
-const safeEmbed = (u?: string) => (u && /^https:\/\/www\.google\.com\/maps\/embed\?[^\s"'<>]+$/.test(u) ? u : undefined);
 const safeLink = (u?: string) => (u && /^https:\/\//.test(u) ? u : undefined);
 const today = () => new Date().toISOString().slice(0, 10);
 const STATUS: Record<string, [string, string]> = { planning: ['قيد التخطيط', 'Planning'], under_construction: ['قيد الإنشاء', 'Under construction'], ready: ['جاهز', 'Ready'], delivered: ['تم التسليم', 'Delivered'] };
@@ -112,7 +113,7 @@ export function EstateSite({ locations, types, projects, brokers, locale, curren
         <div className="grid g2" style={{ alignItems: 'start' }}>
           <div className="stack">{safeImg(open.images?.[gal]?.url) ? <img src={safeImg(open.images?.[gal]?.url)} alt={open.images?.[gal]?.caption || open.title} style={{ width: '100%', maxHeight: 420, objectFit: 'cover', borderRadius: 12 }} /> : <div className="img-ph" aria-hidden="true"><Icon name="house" size={96} /></div>}
             {(open.images?.length ?? 0) > 1 && <div className="row" style={{ flexWrap: 'wrap' }}>{open.images!.map((im, i) => safeImg(im.url) && <button key={i} type="button" onClick={() => setGal(i)} aria-label={`${t('صورة', 'Image')} ${i + 1}`} style={{ all: 'unset', cursor: 'pointer', outline: gal === i ? '2px solid var(--color-primary)' : 'none', borderRadius: 6 }}><img src={safeImg(im.url)} alt="" width={64} height={48} style={{ objectFit: 'cover', borderRadius: 6 }} /></button>)}</div>}
-            {safeEmbed(open.mapEmbedUrl) ? <iframe title={t('الموقع على الخريطة', 'Map')} src={safeEmbed(open.mapEmbedUrl)} width="100%" height="260" style={{ border: 0, borderRadius: 12 }} loading="lazy" referrerPolicy="no-referrer-when-downgrade" /> : null}</div>
+            {validCoord(open.lat, open.lng) ? <PlaceMap id={open.id} title={open.title} lat={open.lat} lng={open.lng} locale={locale} /> : safeEmbed(open.mapEmbedUrl) ? <iframe title={t('الموقع على الخريطة', 'Map')} src={safeEmbed(open.mapEmbedUrl)} width="100%" height="260" style={{ border: 0, borderRadius: 12 }} loading="lazy" referrerPolicy="no-referrer-when-downgrade" /> : null}</div>
           <div className="stack"><b className="mono" style={{ fontSize: '1.5rem' }}>{money(open.price)}{open.purpose === 'rent' ? ` / ${t('شهر', 'mo')}` : ''}</b>
             <p className="muted">{[name(locations, open.locationId), name(types, open.typeId), open.address].filter(Boolean).join(' · ')}</p><p>{specs(open)}{open.floor != null ? `  ·  ${t('الدور', 'Floor')} ${open.floor}` : ''}</p>
             {open.description && <p style={{ whiteSpace: 'pre-wrap' }}>{open.description}</p>}{!!feats(open.features).length && <ul className="small">{feats(open.features).map((f, i) => <li key={i}>{f}</li>)}</ul>}

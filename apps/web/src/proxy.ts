@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { MAP_FRAMES } from '@/lib/map-embed';
 
 // Hosts that serve the Codela product itself; every other host is a tenant website (custom domain or <slug>.<ROOT_DOMAIN>).
 const MAIN = (process.env.WEB_HOSTS ?? 'localhost,127.0.0.1').split(',').map((h) => h.trim().toLowerCase());
@@ -9,7 +10,7 @@ const STRICT = process.env.CSP_STRICT !== '0';
 const DEV = process.env.NODE_ENV !== 'production';
 
 function strictCsp(nonce: string): string {
-  return ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${DEV ? " 'unsafe-eval'" : ''}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https:", "font-src 'self' data:", "frame-src https://www.google.com/maps/",
+  return ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${DEV ? " 'unsafe-eval'" : ''}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https:", "font-src 'self' data:", `frame-src ${MAP_FRAMES.join(' ')}`,
     `connect-src 'self'${DEV ? ' ws: wss:' : ''}`, "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'"].join('; ');
 }
 

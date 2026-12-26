@@ -5,13 +5,13 @@ import { contrastRatio } from '@codela/design';
 import { FontLinks } from '@/components/FontLinks';
 import { serverApi, siteHost } from '@/lib/server-api';
 import { fmtMoney, type Locale } from '@/lib/i18n';
+import { safeEmbed } from '@/lib/map-embed';
 
 export const dynamic = 'force-dynamic';
 interface Site { brand: Record<string, any>; locale: Locale; currency: string; productSlug: string }
 const SAFE = /^#[0-9a-fA-F]{6}$/; const onColor = (bg: string) => (contrastRatio('#ffffff', bg) >= 4.5 ? '#ffffff' : '#0b1b2b');
 const DAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']; const DAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const safeImg = (u?: string) => (u && (/^https:\/\//.test(u) || /^\/api\/v1\/public\/files\/[0-9a-f-]{36}$/.test(u)) ? u : undefined);
-const safeEmbed = (u?: string) => (u && /^https:\/\/www\.google\.com\/maps\/embed\?[^\s"'<>]+$/.test(u) ? u : undefined);
 
 async function load(slug: string, id: string) {
   const h = await siteHost(slug); const site = await serverApi<Site>('/public/site', h); if (!site.data || site.data.productSlug !== 'medical') return null;

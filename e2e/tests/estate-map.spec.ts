@@ -25,6 +25,7 @@ test('Estate: map plots only listings with real coordinates, rejects bad ones, l
   const link = page.locator('.leaflet-popup-content a'); await expect(link).toBeVisible();
   const href = await link.getAttribute('href'); expect(href).toMatch(new RegExp(`^/sites/${slug}/properties/(${a}|${b})$`));
   await link.click(); await expect(page).toHaveURL(new RegExp(`/properties/(${a}|${b})$`)); await expect(page.getByRole('heading', { level: 1 })).toContainText('flat with coordinates'); // shareable URL of the property
+  await expect(page.getByTestId('estate-map')).toBeVisible(); await expect(page.locator('.leaflet-marker-icon')).toHaveCount(1); // the property's own page shows its place on the map
   // filters apply to the map as well
   await page.goto(`/sites/${slug}`); await page.getByRole('button', { name: /^(map|خريطة)$/i }).click(); await page.getByLabel(/keyword|بحث بالكلمة/i).fill('Alpha');
   await expect(page.locator('.leaflet-marker-icon')).toHaveCount(1);
