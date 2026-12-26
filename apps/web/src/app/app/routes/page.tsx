@@ -5,6 +5,7 @@ import 'leaflet/dist/leaflet.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { ErrorBox, Loading, useApp, useAsync } from '@/components/app/AppShell';
+import { streetTiles } from '@/lib/map-tiles';
 
 interface Stop { shipmentId: string; code: string | null; lat: number; lng: number; eta: string; km: number; recipientName: string; window: string | null }
 interface Route { driverId: string; driverName: string; vehicleId: string; plate: string; km: number; backKm: number; minutes: number; cost: number; loadPct: number; end: string; stops: Stop[] }
@@ -104,7 +105,7 @@ function RouteMap({ plan, label }: { plan: Plan; label: string }) {
     if (!el.current) return; let map: import('leaflet').Map | undefined; let dead = false;
     void import('leaflet').then((L) => {
       if (dead || !el.current) return; const b = plan.branch; map = L.map(el.current, { scrollWheelZoom: false });
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
+      streetTiles(L).addTo(map);
       const pts: [number, number][] = [[b.lat, b.lng]];
       L.marker([b.lat, b.lng], { icon: L.divIcon({ className: 'or-depot', html: '<span>🏢</span>', iconSize: [34, 34], iconAnchor: [17, 17] }), keyboard: false, title: b.name }).addTo(map);
       plan.routes.forEach((r, i) => { const c = colorOf(i); const line: [number, number][] = [[b.lat, b.lng], ...r.stops.map((s) => [s.lat, s.lng] as [number, number]), [b.lat, b.lng]];

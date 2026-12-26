@@ -2,6 +2,7 @@
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef } from 'react';
 import { useI18n } from '../Providers';
+import { streetTiles } from '@/lib/map-tiles';
 
 export const osmLink = (lat: number, lng: number) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`;
 export const osmEmbed = (lat: number, lng: number) => { const d = 0.004; return `https://www.openstreetmap.org/export/embed.html?bbox=${lng - d}%2C${lat - d}%2C${lng + d}%2C${lat + d}&layer=mapnik&marker=${lat}%2C${lng}`; };
@@ -14,7 +15,7 @@ export function MapPickerField({ lat, lng, onPick }: { lat: string; lng: string;
     void import('leaflet').then((L) => {
       if (dead || !el.current) return; const a = Number(lat), b = Number(lng); const has = lat !== '' && lng !== '' && Number.isFinite(a) && Number.isFinite(b);
       map = L.map(el.current, { scrollWheelZoom: false }).setView(has ? [a, b] : [26.8, 30.8], has ? 15 : 5);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
+      streetTiles(L).addTo(map);
       const icon = L.divIcon({ className: 'est-pin', html: '<span></span>', iconSize: [22, 22], iconAnchor: [11, 22] });
       let marker = has ? L.marker([a, b], { icon, keyboard: false }).addTo(map) : undefined;
       map.on('click', (ev: import('leaflet').LeafletMouseEvent) => { const la = Math.round(ev.latlng.lat * 1e6) / 1e6, ln = Math.round(ev.latlng.lng * 1e6) / 1e6; if (marker) marker.setLatLng([la, ln]); else marker = L.marker([la, ln], { icon, keyboard: false }).addTo(map!); pick.current(la, ln); });

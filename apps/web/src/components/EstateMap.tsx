@@ -3,6 +3,7 @@ import 'leaflet/dist/leaflet.css';
 import { validCoord } from '@/lib/coord';
 import { useEffect, useMemo, useRef } from 'react';
 import type { Locale } from '@/lib/i18n';
+import { streetTiles } from '@/lib/map-tiles';
 
 export interface MapProp { id: string; title: string; price?: number; purpose?: string; lat?: string; lng?: string }
 
@@ -13,7 +14,7 @@ export function EstateMap({ rows, href, money, locale }: { rows: MapProp[]; href
     const plotted = rows.filter((r) => validCoord(r.lat, r.lng)); if (!el.current) return; let map: import('leaflet').Map | undefined; let dead = false;
     void import('leaflet').then((L) => {
       if (dead || !el.current) return; map = L.map(el.current, { scrollWheelZoom: false }).setView([26.8, 30.8], 5); // Egypt overview until we fit the markers
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
+      streetTiles(L).addTo(map);
       const pts: [number, number][] = [];
       for (const r of plotted) {
         const ll: [number, number] = [Number(r.lat), Number(r.lng)]; pts.push(ll);

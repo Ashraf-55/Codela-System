@@ -31,3 +31,12 @@ test('Estate: map plots only listings with real coordinates, rejects bad ones, l
   await expect(page.locator('.leaflet-marker-icon')).toHaveCount(1);
   await page.getByRole('button', { name: /^(list|قائمة)$/i }).click(); await expect(page.getByText('Alpha flat with coordinates').first()).toBeVisible();
 });
+
+// GitHub Codespaces, a proxy or a browser setting can strip the site's name from every request of the page; the map service then answers "403 Access blocked"
+test('Estate: the map tiles say which site they come from even when the page itself is told not to', async ({ browser }) => {
+  const { ctx } = await business(browser, 'realestate', { name: 'Tiles' }); const page = await ctx.newPage(); const referers: (string | undefined)[] = [];
+  await page.route('**/app/**', async (route) => { if (route.request().resourceType() !== 'document') return route.fallback(); const r = await route.fetch(); await route.fulfill({ response: r, headers: { ...r.headers(), 'referrer-policy': 'no-referrer' } }); });
+  await page.route('https://tile.openstreetmap.org/**', async (route) => { referers.push((await route.request().allHeaders()).referer); await route.abort(); });
+  await page.goto('/app/property-new'); await expect(page.getByTestId('map-picker')).toBeVisible();
+  await expect.poll(() => referers.length).toBeGreaterThan(0); expect(referers.every((r) => r === `${new URL(page.url()).origin}/`), String(referers[0])).toBe(true);
+});

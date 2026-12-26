@@ -48,3 +48,4 @@
 - **Installation in one command:** `deploy/install.sh <domain>` on a clean Ubuntu 24.04 server (Docker, random secrets, HTTPS, admin); the `deploy` workflow installs it on a clean machine and checks the running site, a restart, an update and a backup.
 - **Try it in the browser:** `.devcontainer` opens a private trial copy with the ten demo businesses in GitHub Codespaces (`scripts/try-online.sh`); the `deploy` workflow checks it. For trying only, on SQLite.
 - **Maps on business sites:** a property's own page and its quick view show the place on the map (the page used to refuse the very link the system builds, so nothing appeared); the same for a clinic branch placed with the map picker. The demo properties now have places.
+- **Maps no longer show "403 Access blocked"** when a proxy or the browser hides the site's name: the map tiles send it themselves (one shared layer for the four maps).
