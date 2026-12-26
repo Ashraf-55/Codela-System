@@ -157,12 +157,12 @@ describe('double-entry books for Business (step 4)', () => {
     await testRun(db, "delete from records where entity_type in ('journalEntry','ledgerAccount','ledgerEntry')");
     // more history than a hook may load at once: income of 10 each, never posted to the books
     const n = FIND_MAX_ROWS + 50; const old = '2024-01-01T00:00:00.000Z';
-    await withTransaction(db, async () => { for (let i = 0; i < n; i++) (await runQuery(db.insert(records).values({ tenantId: g.tenantId, entityType: 'ledgerEntry', data: { type: 'income', amount: 10, date: '2024-01-01', source: 'old' }, createdAt: old }))); });
+    await withTransaction(db, async () => { for (let at = 0; at < n; at += 500) await runQuery(db.insert(records).values(Array.from({ length: Math.min(500, n - at) }, () => { return { tenantId: g.tenantId, entityType: 'ledgerEntry', data: { type: 'income', amount: 10, date: '2024-01-01', source: 'old' }, createdAt: old }; }))); });
     const e = await g.create('expense', { category: 'rent', amount: 500, date: '2026-01-03' }); expect(e.status, JSON.stringify(e.body)).toBe(201); expect((await acct(g)).started).toBe(false); // still held back until the books are opened
     const t0 = performance.now(); const o = await g.post('/api/v1/tenant/business/books/open', {}); const ms = performance.now() - t0;
     expect(o.status, JSON.stringify(o.body)).toBe(201); expect(o.body.data).toMatchObject({ cash: n * 10 - 500, receivables: 0 }); expect(ms).toBeLessThan(1000);
     // a long-running set of books: opening again is refused as "already open", not a server error
-    await withTransaction(db, async () => { for (let i = 0; i < n; i++) (await runQuery(db.insert(records).values({ tenantId: g.tenantId, entityType: 'journalEntry', data: { memo: 'old', source: 'x', refId: `x${i}`, lines: [] }, createdAt: old }))); });
+    await withTransaction(db, async () => { for (let at = 0; at < n; at += 500) await runQuery(db.insert(records).values(Array.from({ length: Math.min(500, n - at) }, (_, k) => { const i = at + k; return { tenantId: g.tenantId, entityType: 'journalEntry', data: { memo: 'old', source: 'x', refId: `x${i}`, lines: [] }, createdAt: old }; }))); });
     expect((await g.post('/api/v1/tenant/business/books/open', {})).body.error?.code).toBe('BOOKS_STARTED');
   });
 });
