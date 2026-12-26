@@ -12,3 +12,4 @@ data/
 apps/web/AGENTS.md
 scenario-shots/
 deliverables/**/*.zip
+docs/qa/evidence/test-results/*/
