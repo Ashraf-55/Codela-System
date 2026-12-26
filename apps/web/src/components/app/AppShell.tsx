@@ -94,7 +94,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     [P === 'booking' && ctx.can('appointments.create'), '/app/book', L('حجز جديد', 'New booking')],
     [P === 'booking' && ctx.can('inventory.read'), '/app/salon-stock', L('المخزون حسب الفرع', 'Stock by branch')],
     [P === 'learning' && ctx.can('timetable.read'), '/app/timetable', L('جدول الحصص', 'Timetable')],
-    [P === 'automotive' && ctx.can('sales.create'), '/app/counter', L('كاشير المحل', 'Parts counter')],
+    [P === 'automotive' && ctx.can('sales.create'), '/app/counter', L('نقطة البيع', 'Point of sale')],
     [P === 'automotive' && ctx.can('eInvoice.read'), '/app/e-invoice', L('الفاتورة الإلكترونية', 'E-invoicing')],
     [P === 'restaurant' && ctx.can('recipes.read'), '/app/food-cost', L('تكلفة الأصناف', 'Food cost')],
     [P === 'restaurant' && ctx.can('kitchen.read'), '/app/kitchen', L('شاشة المطبخ', 'Kitchen')],

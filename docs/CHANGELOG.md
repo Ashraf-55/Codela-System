@@ -49,3 +49,4 @@
 - **Try it in the browser:** `.devcontainer` opens a private trial copy with the ten demo businesses in GitHub Codespaces (`scripts/try-online.sh`); the `deploy` workflow checks it. For trying only, on SQLite.
 - **Maps on business sites:** a property's own page and its quick view show the place on the map (the page used to refuse the very link the system builds, so nothing appeared); the same for a clinic branch placed with the map picker. The demo properties now have places.
 - **Maps no longer show "403 Access blocked"** when a proxy or the browser hides the site's name: the map tiles send it themselves (one shared layer for the four maps).
+- **Auto point of sale** (was "Parts counter", same name as the restaurant's now): the parts are listed to tap, and found by name as well as by barcode, SKU or OEM number, also offline.
