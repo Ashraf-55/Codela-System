@@ -28,7 +28,8 @@ Production runs on PostgreSQL 16. Set `DATABASE_URL=postgres://codela:<password>
 |---|---|
 | The whole test suite; two servers started on one empty database; first start, encrypted backup, restore into another database, upgrade | Runs in the `postgres` workflow on every change to the API or the database (`scripts/pg-backup-drill.sh`) |
 | Browser tests (227 passed, 3 need a platform admin account) and the load test (100,000 records, 200 users, 9 of 9) | Run by hand on 2026-12-26 |
-| `docker-compose.yml` with its PostgreSQL service, and a real server | **Never run**: no Docker here and no server yet |
+| `docker-compose.yml` with its PostgreSQL service (`deploy/install.sh`: first start, HTTPS with a test certificate, restart, update, backup) | Runs in the `deploy` workflow |
+| A real server with a real domain and certificate | **Never run** yet |
 
 ## 4. Build & run
 ```
@@ -152,6 +153,7 @@ Back up (`npm run backup`) → `git pull`/new zip → `npm ci` → `npm run chec
 Set `SENTRY_DSN` (Sentry, GlitchTip or self-hosted). Without it nothing is sent. The API reports unhandled 5xx errors, `unhandledRejection` and `uncaughtException`; the web app reports server-side render / route-handler errors (`instrumentation.ts`). Only error type, scrubbed message (e-mails, tokens, query strings removed), stack, method and path leave the server — never headers, cookies or bodies. Identical errors are sent at most once a minute, max 30 a minute. This is a small Sentry-protocol client, not the official SDK (no breadcrumbs / traces). Not verified against a live Sentry project.
 
 ## Running it (pick one)
+* **One command (recommended):** on a clean Ubuntu 24.04 server whose domain already points at it: `sudo bash deploy/install.sh saas.example.com`. It installs Docker, writes `.env` with random secrets, starts everything and creates the platform admin; run it again after `git pull` to update. The `deploy` workflow does exactly this on a clean machine.
 * **Docker:** `cp .env.example .env` (fill CSRF_SECRET etc.), `DOMAIN=app.example.com ROOT_DOMAIN=example.com docker compose up -d --build`. Caddy gets HTTPS certificates for `DOMAIN` automatically; tenant subdomains need a wildcard certificate (DNS challenge, see `deploy/Caddyfile`). Data lives in the `codela-pg` (database) and `codela-data` (files, backups) volumes.
 * **pm2:** `npm ci && npm run build && pm2 start deploy/ecosystem.config.cjs && pm2 save && pm2 startup`.
 * **systemd:** copy `deploy/systemd/*` to `/etc/systemd/system/`, edit `User` / `WorkingDirectory`, `systemctl enable --now codela-api codela-web codela-backup.timer`.
