@@ -16,6 +16,7 @@ jobs:
         run: sudo ADMIN_EMAIL=admin@install.test ADMIN_PASSWORD='Admin-Pass-12345' bash deploy/install.sh localhost
       - name: The site works through HTTPS, and keeps its data over a restart and an update
         run: |
+          set -x
           b=https://localhost; json='content-type: application/json'
           login() { curl -ksf -o /dev/null -X POST $b/api/v1/auth/login -H "$json" -d '{"email":"owner@install.test","password":"Str0ng-Pass!1"}'; }
           up() { for _ in $(seq 60); do curl -ksf -o /dev/null $b/api/v1/health && return; sleep 2; done; return 1; }
@@ -23,10 +24,11 @@ jobs:
           for p in / /login /pricing; do test "$(curl -ks -o /dev/null -w '%{http_code}' $b$p)" = 200; done
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = 308
           curl -ksf -o /dev/null -X POST $b/api/v1/auth/register-business -H "$json" -d '{"businessName":"Install","slug":"install","productSlug":"medical","name":"Owner","email":"owner@install.test","password":"Str0ng-Pass!1"}'
-          login
+          csrf=$(curl -ksf -c /tmp/jar -X POST $b/api/v1/auth/login -H "$json" -d '{"email":"owner@install.test","password":"Str0ng-Pass!1"}' | jq -r .data.csrfToken)
+          curl -ksf -o /dev/null -b /tmp/jar -X POST $b/api/v1/tenant/site/publish -H "x-csrf-token: $csrf"
           test "$(curl -ks -o /dev/null -w '%{http_code}' $b/sites/install)" = 200
           echo "database and API are not reachable from outside"
-          ! curl -s -m 3 http://localhost:4000/api/v1/health; ! (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null
+          for port in 3000 4000 5432; do if (exec 3<>/dev/tcp/127.0.0.1/$port) 2> /dev/null; then echo "port $port is open"; exit 1; fi; done
           test "$(stat -c %a .env)" = 600
           sudo docker compose logs api | grep '"db":"postgresql"'
           sudo docker compose restart; up; login
