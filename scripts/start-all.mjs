@@ -7,7 +7,7 @@
 //    Hostinger, connections between processes on 127.0.0.1 are refused (ECONNREFUSED), and listen() calls in the
 //    entry process are captured by the host.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -44,8 +44,7 @@ process.env.HEAVY_WORKERS = val(process.env.HEAVY_WORKERS, '1'); // shared plans
 
 let handler = (_req, res) => { res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'retry-after': '10' });
   res.end('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="10"><title>Codela</title><body style="font-family:system-ui;display:grid;place-items:center;min-height:90vh;color:#334"><div><h1>Codela is starting…</h1><p>This page refreshes by itself.</p></div>'); };
-const h = (v) => String(v ?? '-').split(',').map((x) => createHash('sha256').update('t' + process.env.CSRF_SECRET + x.trim()).digest('hex').slice(0, 5)).join(',');
-const server = createServer((req, res) => { if (req.url === '/hop-check') log(`hops pid=${process.pid} xff=${h(req.headers['x-forwarded-for'])} real=${h(req.headers['x-real-ip'])}`); handler(req, res); });
+const server = createServer((req, res) => handler(req, res));
 const webPort = Number(val(process.env.PORT, '3000')); // read once: the API's env loader may add variables later
 server.listen(webPort, () => log(`listening on ${webPort}`)); // first thing: the host waits for this
 let stopping = false;
