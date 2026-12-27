@@ -7,7 +7,7 @@
 //    Hostinger, connections between processes on 127.0.0.1 are refused (ECONNREFUSED), and listen() calls in the
 //    entry process are captured by the host.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -39,11 +39,13 @@ if (!val(process.env.SECRETS_KEY)) {
 if (process.env.PAYMENT_PROVIDER === 'sandbox' && process.env.ALLOW_SANDBOX_PAYMENTS !== '1') { delete process.env.PAYMENT_PROVIDER; log('PAYMENT_PROVIDER=sandbox ignored on a public server: payments are manual'); }
 // Hostinger's web server appends the visitor's own address last (checked on the live site), so sign-in limits count each visitor and a forged header changes nothing
 if (hb.length > 1) process.env.WEB_TRUST_PROXY_HOPS = val(process.env.WEB_TRUST_PROXY_HOPS, '1');
+if (hb.length > 1) process.env.RATE_LIMIT_STORE = val(process.env.RATE_LIMIT_STORE, 'database'); // the host may run several copies of this process: they share one count
 process.env.HEAVY_WORKERS = val(process.env.HEAVY_WORKERS, '1'); // shared plans cap threads
 
 let handler = (_req, res) => { res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'retry-after': '10' });
   res.end('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="10"><title>Codela</title><body style="font-family:system-ui;display:grid;place-items:center;min-height:90vh;color:#334"><div><h1>Codela is starting…</h1><p>This page refreshes by itself.</p></div>'); };
-const server = createServer((req, res) => handler(req, res));
+const h = (v) => String(v ?? '-').split(',').map((x) => createHash('sha256').update('t' + process.env.CSRF_SECRET + x.trim()).digest('hex').slice(0, 5)).join(',');
+const server = createServer((req, res) => { if (req.url === '/hop-check') log(`hops pid=${process.pid} xff=${h(req.headers['x-forwarded-for'])} real=${h(req.headers['x-real-ip'])}`); handler(req, res); });
 const webPort = Number(val(process.env.PORT, '3000')); // read once: the API's env loader may add variables later
 server.listen(webPort, () => log(`listening on ${webPort}`)); // first thing: the host waits for this
 let stopping = false;
