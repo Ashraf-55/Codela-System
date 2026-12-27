@@ -51,6 +51,7 @@
 - [`ENVIRONMENT_SETUP.md`](ENVIRONMENT_SETUP.md) — Environment variables
 - [`DEPLOYMENT.md`](DEPLOYMENT.md) — Deployment
 - [`PRODUCTION.md`](PRODUCTION.md) — Production operations, backups
+- [HOSTINGER.md](HOSTINGER.md): trying the system on shared hosting: publish, settings, data, limits
 
 ## 6. الاختبارات والجودة
 

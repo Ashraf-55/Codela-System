@@ -7,6 +7,7 @@
 * Known gaps: see docs/archive/FINAL_REPORT.md.
 
 ## Unreleased — fixes from the engineering audit (2026-11-10)
+- Shared hosting: the whole system runs in one process (`scripts/start-all.mjs`, docs/HOSTINGER.md); `scripts/hosting-branch.sh` publishes it. The API starts from one place, `apps/api/src/build.ts`.
 - **Security:** `trust proxy` is no longer `true` (fixes ERR_ERL_PERMISSIVE_TRUST_PROXY). New `apps/api/src/trust-proxy.ts` (default `loopback`, hop counts, CIDRs; rejects `true`/`*`). The Next.js API proxy no longer relays the browser's X-Forwarded-For; it derives one client IP from `WEB_TRUST_PROXY_HOPS` (`apps/web/src/lib/client-ip.ts`).
 - **Tooling:** `npm run create-admin` works (workspace script added); friendly errors for duplicate admin / invalid input.
 - **Next.js 16:** `middleware.ts` renamed to `proxy.ts` (deprecation warning). `allowedDevOrigins` added for dev HMR WebSocket; `tsconfig.tsbuildinfo` removed from the repo and git-ignored.
