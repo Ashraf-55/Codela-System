@@ -37,6 +37,8 @@ if (!val(process.env.SECRETS_KEY)) {
 }
 // A public address must never hand out paid plans for free: the sandbox gateway is for development only
 if (process.env.PAYMENT_PROVIDER === 'sandbox' && process.env.ALLOW_SANDBOX_PAYMENTS !== '1') { delete process.env.PAYMENT_PROVIDER; log('PAYMENT_PROVIDER=sandbox ignored on a public server: payments are manual'); }
+// Hostinger's web server appends the visitor's own address last (checked on the live site), so sign-in limits count each visitor and a forged header changes nothing
+if (hb.length > 1) process.env.WEB_TRUST_PROXY_HOPS = val(process.env.WEB_TRUST_PROXY_HOPS, '1');
 process.env.HEAVY_WORKERS = val(process.env.HEAVY_WORKERS, '1'); // shared plans cap threads
 
 let handler = (_req, res) => { res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'retry-after': '10' });
