@@ -1,0 +1,3 @@
+module.exports=[24489,a=>{"use strict";var b=a.i(87924);let c={facebook:{color:"#1877f2",short:"FB"},instagram:{color:"#d62976",short:"IG"},tiktok:{color:"#111111",short:"TT"},youtube:{color:"#ff0000",short:"YT"},linkedin:{color:"#0a66c2",short:"in"},x:{color:"#222222",short:"X"},snapchat:{color:"#a68f00",short:"SC"},website:{color:"#0f766e",short:"WEB"},google:{color:"#34a853",short:"G"},other:{color:"#64748b",short:"•"}};a.s(["f",0,({p:a})=>(0,b.jsx)("span",{className:"ptag",title:a,style:{background:(c[a]??c.other).color},children:(c[a]??c.other).short})])}];
+
+//# sourceMappingURL=apps_web_src_components_PlatformTag_tsx_0dpzw7m54_tit._.js.map

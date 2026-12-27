@@ -1,0 +1,13 @@
+{
+  "sorted_middleware": [],
+  "middleware": {},
+  "instrumentation": {
+    "files": [
+      "server/edge/chunks/node_modules_next_dist_esm_build_templates_edge-wrapper_03d--lcd82kxe.js",
+      "server/edge/chunks/apps_web_src_instrumentation_ts_03z41vj7hq_vl._.js",
+      "server/edge/chunks/turbopack-node_modules_next_dist_esm_build_templates_edge-wrapper_1e_34ocwj_50n.js"
+    ],
+    "name": "instrumentation"
+  },
+  "functions": {}
+}

@@ -1,0 +1,3 @@
+{
+  "/app/patient/[id]/page": "app/app/patient/[id]/page.js"
+}
