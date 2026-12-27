@@ -37,12 +37,13 @@ if (!val(process.env.SECRETS_KEY)) {
 }
 // A public address must never hand out paid plans for free: the sandbox gateway is for development only
 if (process.env.PAYMENT_PROVIDER === 'sandbox' && process.env.ALLOW_SANDBOX_PAYMENTS !== '1') { delete process.env.PAYMENT_PROVIDER; log('PAYMENT_PROVIDER=sandbox ignored on a public server: payments are manual'); }
+// Hostinger's web server appends the visitor's own address last (checked on the live site), so sign-in limits count each visitor and a forged header changes nothing
+if (hb.length > 1) process.env.WEB_TRUST_PROXY_HOPS = val(process.env.WEB_TRUST_PROXY_HOPS, '1');
 process.env.HEAVY_WORKERS = val(process.env.HEAVY_WORKERS, '1'); // shared plans cap threads
 
 let handler = (_req, res) => { res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'retry-after': '10' });
   res.end('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="10"><title>Codela</title><body style="font-family:system-ui;display:grid;place-items:center;min-height:90vh;color:#334"><div><h1>Codela is starting…</h1><p>This page refreshes by itself.</p></div>'); };
-const short = (v) => String(v ?? '-').split(',').map((x) => x.trim().split(/[.:]/)[0]).join(' , ');
-const server = createServer((req, res) => { if (req.url === '/hop-check') log(`hops xff=[${short(req.headers['x-forwarded-for'])}] real=[${short(req.headers['x-real-ip'])}] names=${Object.keys(req.headers).filter((k) => /ip|forward|hcdn|via/.test(k)).join(' ')} peer=${short(req.socket.remoteAddress)}`); handler(req, res); });
+const server = createServer((req, res) => handler(req, res));
 const webPort = Number(val(process.env.PORT, '3000')); // read once: the API's env loader may add variables later
 server.listen(webPort, () => log(`listening on ${webPort}`)); // first thing: the host waits for this
 let stopping = false;
